@@ -1,12 +1,16 @@
 # Testing and validation
 
+## 0.8.8
+
+This release uses the processing code and Unity asset GUIDs tested in 0.8.8-beta.1. Basic VRChat model functions passed a client smoke test before promotion. The 149 Editor cases and the Windows bundle readback below cover the promoted audio fix.
+
 ## 0.8.8-beta.1
 
 - All 149 Editor cases passed on Unity 6000.0.67f1 with Avatar SDK 3.11.0-beta.1. The mixed-resource cases cover both modes, including file imports for audio first encountered during SDK completion after native textures have been saved.
 - The Windows test avatar retained 291 AudioClips and all 326 populated Animator audio slots after SDK preprocessing and in the reopened LZMA bundle. The build used 291 native audio copies and 199 file-imported texture copies. All 145 Animator audio behaviour slots aligned with the full reference bundle.
 - All 213 clips shared by the reproduced failure and the fix in the same Editor session have identical encoded payloads and playback metadata. Comparing the fix to the older complete baseline found 17 encoded payload differences and identical playback metadata. The 322 texture records, 3,750 material texture slot records, and 161 sampled mip levels matched the older baseline. The test covers local bundle content. VRChat client audio playback still needs its own check.
 
-## 0.8.7
+## 0.8.7 (withdrawn)
 
 The release ships the processing code and Unity asset GUIDs from 0.8.7-beta.3. The basic VRChat model-function smoke test was completed before promotion. The 137 Unity Editor cases and Windows bundle comparison below cover the promoted code. PC-to-mobile synchronization and runtime texture streaming still need separate client checks.
 
