@@ -1,6 +1,15 @@
 # Changelog
 
-## 0.8.7 — 2026-11-23
+## 0.8.8 — 2026-11-30
+
+- Promote the tested 0.8.8-beta.1 fix for missing Animator audio references in Unity 6.0 Windows builds.
+- Carry forward synced parameter name preservation, fewer redundant build scans, and stage timings in build reports.
+
+## 0.8.8-beta.1 — 2026-11-23
+
+- Preserve Animator audio references in Unity 6.0 Windows builds that mix imported audio and textures by using one native copy route per build.
+
+## 0.8.7 (withdrawn) — 2026-11-23
 
 - Preserve network-synced parameter names and their PhysBone families in both modes. Keep readable source and names for Thry/Poiyomi shaders that are still unlocked at SDK completion.
 - Reduce repeated hierarchy lookups, resource scans and eligible Unity 6.0 Windows texture imports. Show stage timings and texture copy counts in build reports.
