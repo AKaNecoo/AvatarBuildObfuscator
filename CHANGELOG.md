@@ -9,7 +9,7 @@
 
 - Preserve Animator audio references in Unity 6.0 Windows builds that mix imported audio and textures by using one native copy route per build.
 
-## 0.8.7 (withdrawn) — 2026-11-23
+## 0.8.7 — 2026-11-23 (Release withdrawn)
 
 - Preserve network-synced parameter names and their PhysBone families in both modes. Keep readable source and names for Thry/Poiyomi shaders that are still unlocked at SDK completion.
 - Reduce repeated hierarchy lookups, resource scans and eligible Unity 6.0 Windows texture imports. Show stage timings and texture copy counts in build reports.
