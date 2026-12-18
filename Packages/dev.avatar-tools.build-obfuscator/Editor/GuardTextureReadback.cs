@@ -26,7 +26,8 @@ namespace AvatarTools.Obfuscation.Editor
             {
                 for (int mip = 0; mip < texture.mipmapCount; mip++)
                     if (!TextureBlockRotation.SupportsSize(Math.Max(1, texture.width >> mip), Math.Max(1, texture.height >> mip))) return false;
-                return texture.isReadable || SystemInfo.copyTextureSupport != CopyTextureSupport.None;
+                return texture.isReadable || (SystemInfo.copyTextureSupport != CopyTextureSupport.None &&
+                    SystemInfo.graphicsDeviceType != GraphicsDeviceType.Null && RgbaWorkingBytes(texture) <= 256L * 1024 * 1024);
             }
             switch (texture.format)
             {
@@ -50,6 +51,14 @@ namespace AvatarTools.Obfuscation.Editor
             return bytes;
         }
 
+        private static Material CreateMipReader()
+        {
+            var shader = AssetDatabase.LoadAssetAtPath<Shader>(AssetDatabase.GUIDToAssetPath(
+                "168f32a1dd4646c1b00682f424fe4b18"));
+            if (shader == null || !shader.isSupported) throw new InvalidOperationException("GPU mip readback shader unavailable");
+            return new Material(shader) { hideFlags = HideFlags.HideAndDontSave };
+        }
+
         private Texture2D RotateProfileTexture(Texture2D source)
         {
             if (source.isReadable && BytesPerPixel(source.format) != 0) return RotateTexture(source);
@@ -58,9 +67,6 @@ namespace AvatarTools.Obfuscation.Editor
             if (streaming && (!owned.Contains(source) || source.loadedMipmapLevel != 0))
                 throw new InvalidOperationException("Streaming texture is not an owned, fully resident build copy");
             int previousRequest = source.requestedMipmapLevel;
-            var shader = UnityEditor.AssetDatabase.LoadAssetAtPath<Shader>(UnityEditor.AssetDatabase.GUIDToAssetPath(
-                "168f32a1dd4646c1b00682f424fe4b18"));
-            if (shader == null || !shader.isSupported) throw new InvalidOperationException("GPU mip readback shader unavailable");
             bool srgb = GraphicsFormatUtility.IsSRGBFormat(source.graphicsFormat);
             bool reencode = source.format == TextureFormat.BC7;
             var copy = new Texture2D(source.width, source.height, reencode ? TextureFormat.RGBA32 : source.format, source.mipmapCount, !srgb);
@@ -70,7 +76,7 @@ namespace AvatarTools.Obfuscation.Editor
             bool previousSrgb = GL.sRGBWrite;
             try
             {
-                reader = new Material(shader) { hideFlags = HideFlags.HideAndDontSave };
+                reader = CreateMipReader();
                 if (streaming) source.requestedMipmapLevel = 0;
                 for (int mip = 0; mip < source.mipmapCount; mip++)
                 {
