@@ -1,8 +1,18 @@
 # Testing and validation
 
+## 0.8.9-beta.2
+
+The same 220 synthetic Editor cases passed in Linear and Gamma color spaces on Unity 6000.0.67f1, Windows x64, Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4.
+
+- An Animator float parameter named `blendShape.Decoy` lost its curve in the previous release when pruning a matching empty shape. Its curve now survives and follows the renamed parameter.
+- Two synchronized groups of three and two inputs became two outputs. Three independent inputs stayed separate. Sampled positions, normals and tangents matched in both modes. Additional cases cover shared clips under different Animator roots, manual exclusions and an MMD-protected mesh.
+- Removing a zero-weight shape left all three base vertex streams byte-identical. Both Windows AssetBundles reloaded successfully. Sampling the merged clip at 0.25 and 0.75 seconds reproduced the expected weight and position. Audio, menu icons and material mask references also passed.
+
+These checks do not establish full-avatar build times, external animation compatibility or VRChat client behavior. Unity 2022.3 was not rerun for this beta.
+
 ## 0.8.9-beta.1
 
-All 214 synthetic Editor cases passed on Unity 6000.0.67f1, Windows x64, Direct3D 11 (Gamma), Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4.
+All 214 synthetic Editor cases passed on Unity 6000.0.67f1, Windows x64, Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. The Gamma run used the source tree. The Linear rerun used the package files from the released ZIP.
 
 - In both modes, local menu parameters stayed linked to the Animator with asset renaming disabled. Reloaded Windows AssetBundles retained menu icons, shared reflection and MatCap masks, Animator audio references and empty audio slots.
 - Comparison checks detected a broken nested Animator path even with a matching path at the avatar root. They sampled both a merged pair and an unrelated renderer. The unsaved source mesh and its weights survived closing the comparison.

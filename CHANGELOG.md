@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.9-beta.2 — 2026-12-18
+
+- Fix accidental removal or remapping of Animator parameters whose names begin with `blendShape.`.
+- Merge groups of identically driven single-frame shapes with the existing opt-in setting. Sample the entire group during comparison and report reductions separately from empty shapes.
+- Index animation bindings once per build, skip zero-weight baking and retain unchanged base vertex streams.
+
 ## 0.8.9-beta.1 — 2026-12-18
 
 - Keep local menu controls and Animator parameters linked when asset renaming is off.
