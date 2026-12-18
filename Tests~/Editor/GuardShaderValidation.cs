@@ -13,7 +13,6 @@ namespace AvatarTools.Obfuscation.Validation
 {
     public static partial class GuardValidation
     {
-        // Opt-in integration tests: requires the exact upstream shader packages in TESTING.md.
         public static string RunCompressedMips(string output)
         {
             results = new Results();
@@ -41,6 +40,7 @@ namespace AvatarTools.Obfuscation.Validation
             return json;
         }
 
+        // Opt-in integration tests: requires the exact upstream shader packages in TESTING.md.
         public static string RunShaders(string output)
         {
             results = new Results();
