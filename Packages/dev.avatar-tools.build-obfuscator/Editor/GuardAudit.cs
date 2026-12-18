@@ -56,7 +56,7 @@ namespace AvatarTools.Obfuscation.Editor
             if (!settings.EmbedNotice && !settings.EmbedFingerprint) return;
             string fingerprint = settings.EmbedFingerprint ? report.BuildFingerprint : "";
             string notice = settings.EmbedNotice ? OwnershipNotice.Create(settings.RightsHolder, settings.RightsContact,
-                settings.UserName, settings.UsageRestrictions, fingerprint) : "";
+                names.PublicLabel, settings.UsageRestrictions, fingerprint) : "";
             // Every material in this set is independently owned. Tags are data, not shader instructions.
             foreach (var material in owned.OfType<Material>())
             {

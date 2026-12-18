@@ -90,12 +90,15 @@ namespace AvatarTools.Obfuscation.Validation
             var marker = root.GetComponent<AvatarBuildObfuscator>(); marker.renameAssets = false;
             marker.embedOwnershipNotice = marker.embedBuildFingerprint = true;
             marker.rightsHolder = "Example holder"; marker.rightsContact = "https://example.org";
+            marker.userName = "avtr_12345678-1234-1234-1234-123456789abc";
             marker.usageRestrictions = "No redistribution";
             var report = Process(root); var copy = r.sharedMaterial;
             Check(copy != source && source.GetTag(GuardProcessor.NoticeTag, false, "") == "", "Source material tagged");
             string notice = copy.GetTag(GuardProcessor.NoticeTag, false, "");
             Check(notice.Contains(OwnershipNotice.Chinese) && notice.Contains(OwnershipNotice.English) && notice.Contains(OwnershipNotice.Japanese), "Three-language declaration missing");
             Check(notice.Contains("Example holder") && notice.Contains("No redistribution") && notice.Contains("has not verified"), "Owner declaration misrepresented");
+            Check(notice.Contains("Resource label: " + marker.userName.Substring(0, 32) + "\n") &&
+                !notice.Contains(marker.userName), "Notice discloses more than the public name prefix");
             Check(copy.GetTag(GuardProcessor.FingerprintTag, false, "") == report.BuildFingerprint, "Material fingerprint missing");
             Check(root.GetComponentsInChildren<Transform>(true).Any(t => t.name.Contains(report.BuildFingerprint)), "Hierarchy fingerprint missing");
             Check(!notice.Contains("Assets/") && !notice.Contains("Library/"), "Private source map leaked");

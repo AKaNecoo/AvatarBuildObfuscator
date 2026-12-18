@@ -16,7 +16,7 @@ namespace AvatarTools.Obfuscation.Editor
         public const string Alphabet = "\u00CC\u00CD\u00CE\u00CF";
         public const int SuffixLength = 64;
         private readonly byte[] key;
-        private readonly string prefix;
+        public string PublicLabel { get; }
         private ulong counter;
 
         public UsernameNameGenerator(string userName) : this(userName, null) { }
@@ -30,9 +30,8 @@ namespace AvatarTools.Obfuscation.Editor
                 if (safe.Length >= 32) break;
                 safe.Append(char.IsLetterOrDigit(c) || c == '_' || c == '-' ? c : '_');
             }
-            prefix = safe.ToString().Trim('_');
-            if (prefix.Length == 0) prefix = "User";
-            prefix += "_";
+            PublicLabel = safe.ToString().Trim('_');
+            if (PublicLabel.Length == 0) PublicLabel = "User";
             using (var sha = SHA256.Create())
             {
                 if (buildSalt == null) key = sha.ComputeHash(Encoding.UTF8.GetBytes("AvatarBuildObfuscator/names/v2\0" + normalized));
@@ -75,7 +74,8 @@ namespace AvatarTools.Obfuscation.Editor
         {
             var hash = NextHash();
             // Four distinct code points encode two bits each: 64 glyphs, 128 bits.
-            var result = new StringBuilder(prefix, prefix.Length + SuffixLength);
+            var result = new StringBuilder(PublicLabel, PublicLabel.Length + 1 + SuffixLength);
+            result.Append('_');
             for (int i = 0; i < 16; i++)
                 for (int shift = 6; shift >= 0; shift -= 2) result.Append(Alphabet[(hash[i] >> shift) & 3]);
             return result.ToString();
