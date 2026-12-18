@@ -89,6 +89,14 @@ namespace AvatarTools.Obfuscation.Editor
                 "\n" + T("顶点重排／骨骼表／UV 网格", "Vertex / bone-palette / UV meshes", "頂点・ボーン表・UV メッシュ") + ": " + report.ReorderedMeshes + " / " + report.ReorderedBonePalettes + " / " + report.TransformedUvMeshes +
                 "\n" + T("材质声明／指纹／总材质", "Material notices / fingerprints / total materials", "声明・識別子・全マテリアル") + ": " + report.NoticeMaterials + " / " + report.FingerprintMaterials + " / " + report.OutputMaterials);
             summary.text += "\n" + T("输出对象／网格／贴图", "Output objects / meshes / textures", "出力オブジェクト・メッシュ・テクスチャ") + ": " + report.OutputObjects + " / " + report.OutputMeshes + " / " + report.OutputTextures;
+            if (report.ShapeMergeEnabled || report.PrunedEmptyShapes > 0 || report.FrozenShapes > 0)
+            {
+                summary.text += "\n" + T("烘焙移除／空形变移除／合并减少", "Baked / empty / merged away",
+                    "ベイク削除・空形状削除・統合で削減") + ": " + report.FrozenShapes + " / " +
+                    report.PrunedEmptyShapes + " / " + report.MergedShapePairs;
+                if (report.MergedShapeGroups > 0)
+                    summary.text += "  (" + T("合并组数", "Merged groups", "統合グループ数") + ": " + report.MergedShapeGroups + ")";
+            }
             if (report.NativeTextureCopies > 0)
                 summary.text += "\n" + T("原生贴图副本／文件导入副本", "Native / file-imported texture copies", "ネイティブ・ファイル経由のテクスチャ複製") +
                     ": " + report.NativeTextureCopies + " / " + report.ImportedTextureCopies;

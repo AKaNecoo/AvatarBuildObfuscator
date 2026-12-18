@@ -85,6 +85,7 @@ namespace AvatarTools.Obfuscation.Editor
         public int NativeAudioCopies, NativeTextureCopies;
         public int ShuffledShapeMeshes, ShuffledSiblingGroups, ReorderedGameObjects;
         public int PrunedEmptyShapes, RemovedEmptyShapeCurves, MergedShapePairs, TransformedUvMeshes;
+        public int MergedShapeGroups;
         public int PreservedMmdRenderers, PreservedMmdShapeNames, RenamedMmdShapeNames;
         public int TransformedUvMaterials, TransformedUvTextures, DecodedUvTextures;
         public int LosslessCompressedUvTextures, RecompressedUvTextures;
@@ -110,7 +111,7 @@ namespace AvatarTools.Obfuscation.Editor
             "，MMD 兼容网格 " + PreservedMmdRenderers +
             (PreservedMmdShapeNames + RenamedMmdShapeNames > 0 ? "（形变名保留 " + PreservedMmdShapeNames + " / 改名 " + RenamedMmdShapeNames + "）" : "") +
             "，顺序变化对象 " + ReorderedGameObjects + "，复制对象 " + CopiedObjects +
-            "，空形变移除 " + PrunedEmptyShapes + "，同步形变合并 " + MergedShapePairs + "，UV 变换网格 " + TransformedUvMeshes + "，骨骼索引表重排 " + ReorderedBonePalettes;
+            "，空形变移除 " + PrunedEmptyShapes + "，同步形变合并 " + MergedShapeGroups + " 组，减少 " + MergedShapePairs + " 个形变" + "，UV 变换网格 " + TransformedUvMeshes + "，骨骼索引表重排 " + ReorderedBonePalettes;
         public void Note(string text) { if (!Notes.Contains(text)) Notes.Add(text); }
     }
 
@@ -211,7 +212,7 @@ namespace AvatarTools.Obfuscation.Editor
                 throw new InvalidOperationException("Avatar Guard accepts a build copy, not a prefab asset.");
             renderersByPath.Clear();
             TimeStage("analysis", () => {
-                CollectUsage(); CollectMmdRenderers(); CollectFixedShapeNames(); PlanParameterNames();
+                CollectUsage(); CollectMmdRenderers(); PlanParameterNames();
                 if (settings.ShuffleHierarchy) PlanSiblingOrder();
             });
             TimeStage("blendshapes", () => {
@@ -219,6 +220,7 @@ namespace AvatarTools.Obfuscation.Editor
                 else foreach (var r in root.GetComponentsInChildren<SkinnedMeshRenderer>(true))
                     if (r.sharedMesh != null) report.ShapesBefore += r.sharedMesh.blendShapeCount;
             });
+            shapeCurves.Clear();
             if (!settings.FreezeShapes && !settings.RenameShapes && !settings.ShuffleShapes && !settings.PruneEmptyShapes && !settings.MergeShapes) report.ShapesAfter = report.ShapesBefore;
             if (settings.RenameHierarchy) TimeStage("hierarchy-plan", PlanHierarchy);
             else report.PreservedGameObjects = root.GetComponentsInChildren<Transform>(true).Length;
@@ -438,14 +440,10 @@ namespace AvatarTools.Obfuscation.Editor
             else if (unknownDriver) report.Note(settings.GlobalMode == ProtectionMode.Conservative
                 ? "无法完整确认驱动；保守模式保留形变、层级、参数和状态名，独立资源名称仍处理"
                 : "激进模式继续处理未知驱动；未确认的外部名称依赖可能失效");
-            foreach (var site in clips)
+            for (int siteIndex = 0; siteIndex < clips.Count; siteIndex++)
             {
-                foreach (var binding in AnimationUtility.GetCurveBindings(site.Clip))
-                {
-                    if (!IsShapeBinding(binding)) continue;
-                    foreach (var renderer in ResolveRenderers(site.Root, binding.path))
-                        Mark(animated, renderer, binding.propertyName.Substring(11));
-                }
+                var site = clips[siteIndex];
+                CollectShapeCurves(siteIndex);
                 foreach (var binding in AnimationUtility.GetObjectReferenceCurveBindings(site.Clip))
                 {
                     var frames = AnimationUtility.GetObjectReferenceCurve(site.Clip, binding);
@@ -594,10 +592,10 @@ namespace AvatarTools.Obfuscation.Editor
                 // Aggressive, unrelated names can still change with internal curves.
                 bool keepMmdTable = mmdRenderers.Contains(renderer);
                 bool[] empty;
-                Dictionary<int, int> merges;
-                if (keepMmdTable) { empty = new bool[count]; merges = new Dictionary<int, int>(); }
+                Dictionary<int, List<int>> merges;
+                if (keepMmdTable) { empty = new bool[count]; merges = new Dictionary<int, List<int>>(); }
                 else PlanShapeReductions(renderer, source, names, weights, out empty, out merges);
-                var mergedAway = new HashSet<int>(merges.Values);
+                var mergedAway = new HashSet<int>(merges.Values.SelectMany(group => group));
                 var freeze = new bool[count];
                 var outputNames = (string[])names.Clone();
                 var renameMap = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -671,15 +669,24 @@ namespace AvatarTools.Obfuscation.Editor
                     if (normals.Length == vertices.Length) copy.normals = normals;
                     if (tangents.Length == vertices.Length) copy.tangents = tangents;
                 }
+                Vector3[] ov = null, on = null, ot = null;
+                if (merges.Count != 0)
+                {
+                    ov = new Vector3[source.vertexCount];
+                    on = new Vector3[source.vertexCount];
+                    ot = new Vector3[source.vertexCount];
+                }
                 foreach (int i in retained)
                     for (int frame = 0; frame < source.GetBlendShapeFrameCount(i); frame++)
                     {
                         source.GetBlendShapeFrameVertices(i, frame, dv, dn, dt);
-                        if (merges.TryGetValue(i, out var other))
+                        if (merges.TryGetValue(i, out var members))
                         {
-                            var ov = new Vector3[source.vertexCount]; var on = new Vector3[source.vertexCount]; var ot = new Vector3[source.vertexCount];
-                            source.GetBlendShapeFrameVertices(other, 0, ov, on, ot);
-                            for (int v = 0; v < dv.Length; v++) { dv[v] += ov[v]; dn[v] += on[v]; dt[v] += ot[v]; }
+                            foreach (int other in members)
+                            {
+                                source.GetBlendShapeFrameVertices(other, 0, ov, on, ot);
+                                for (int v = 0; v < dv.Length; v++) { dv[v] += ov[v]; dn[v] += on[v]; dt[v] += ot[v]; }
+                            }
                             if (dv.Any(v => !Finite(v)) || dn.Any(v => !Finite(v)) || dt.Any(v => !Finite(v)))
                                 throw new InvalidOperationException("Non-finite synchronized shape sum");
                         }
@@ -703,7 +710,9 @@ namespace AvatarTools.Obfuscation.Editor
                 UpdateDescriptor(renderer, renameMap, newIndices);
                 report.FrozenShapes += freeze.Count(x => x);
                 report.PrunedEmptyShapes += empty.Count(x => x);
-                report.MergedShapePairs += merges.Count;
+                report.MergedShapeGroups += merges.Count;
+                // Preserve the existing serialized count of redundant inputs folded into leaders.
+                report.MergedShapePairs += mergedAway.Count;
                 report.RenamedShapes += renameMap.Count;
                 if (keepMmdTable)
                 {

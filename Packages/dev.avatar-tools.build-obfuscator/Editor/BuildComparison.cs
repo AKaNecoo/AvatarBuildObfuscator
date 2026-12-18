@@ -34,7 +34,7 @@ namespace AvatarTools.Obfuscation.Editor
         {
             public Renderer renderer;
             public Dictionary<string, string> shapes = new Dictionary<string, string>();
-            public Dictionary<string, string> mergedPartners = new Dictionary<string, string>();
+            public Dictionary<string, string[]> mergedPartners = new Dictionary<string, string[]>();
         }
         private static BuildComparison active;
         private Dictionary<string, Site> capture;
@@ -70,7 +70,7 @@ namespace AvatarTools.Obfuscation.Editor
         }
 
         internal static void RecordShapeChanges(SkinnedMeshRenderer renderer, Dictionary<string, string> renamed,
-            string[] originals, Dictionary<int, int> merges)
+            string[] originals, Dictionary<int, List<int>> merges)
         {
             if (active?.capture == null) return;
             var site = active.capture.Values.FirstOrDefault(s => s.renderer == renderer);
@@ -78,8 +78,9 @@ namespace AvatarTools.Obfuscation.Editor
             foreach (var pair in renamed) site.shapes[pair.Key] = pair.Value;
             foreach (var pair in merges)
             {
-                site.mergedPartners[originals[pair.Key]] = originals[pair.Value];
-                site.shapes.Remove(originals[pair.Value]);
+                var partners = pair.Value.Select(index => originals[index]).ToArray();
+                site.mergedPartners[originals[pair.Key]] = partners;
+                foreach (var partner in partners) site.shapes.Remove(partner);
             }
         }
 
@@ -268,23 +269,27 @@ namespace AvatarTools.Obfuscation.Editor
                 Result.rendererPairs++;
                 CompareMesh(sa, sb, key);
                 int sampled = 0;
-                // Prioritize a merged pair, then sample independent shapes on this renderer.
+                // Prioritize one merged group, then sample independent shapes on this renderer.
                 foreach (var shape in b.mergedPartners.Keys.Take(1).Concat(b.shapes.Keys.Where(s => !b.mergedPartners.ContainsKey(s))))
                 {
                     if (!a.shapes.TryGetValue(shape, out var original)) continue;
                     int ia = sa.sharedMesh.GetBlendShapeIndex(original);
                     int ib = sb.sharedMesh.GetBlendShapeIndex(b.shapes[shape]);
                     if (ia < 0 || ib < 0) continue;
-                    bool merged = b.mergedPartners.TryGetValue(shape, out var partner);
-                    int second = merged ? sa.sharedMesh.GetBlendShapeIndex(partner) : -1;
-                    if (merged && second < 0) { Result.problems.Add("Missing merge partner: " + key + " / " + partner); continue; }
+                    bool merged = b.mergedPartners.TryGetValue(shape, out var partners);
+                    var indices = merged ? partners.Select(sa.sharedMesh.GetBlendShapeIndex).ToArray() : Array.Empty<int>();
+                    if (indices.Any(index => index < 0))
+                    {
+                        Result.problems.Add("Missing merge inputs: " + key + " / " + shape);
+                        continue;
+                    }
                     float wa = sa.GetBlendShapeWeight(ia), wb = sb.GetBlendShapeWeight(ib);
-                    float previousPartner = merged ? sa.GetBlendShapeWeight(second) : 0;
+                    var previous = indices.Select(sa.GetBlendShapeWeight).ToArray();
                     try
                     {
                         float weight = Mathf.Approximately(wa, 37) ? 73 : 37;
                         sa.SetBlendShapeWeight(ia, weight);
-                        if (merged) sa.SetBlendShapeWeight(second, weight);
+                        foreach (int index in indices) sa.SetBlendShapeWeight(index, weight);
                         sb.SetBlendShapeWeight(ib, weight);
                         CompareMesh(sa, sb, key + " / " + shape);
                         Result.shapeSamples++;
@@ -293,7 +298,7 @@ namespace AvatarTools.Obfuscation.Editor
                     finally
                     {
                         sa.SetBlendShapeWeight(ia, wa);
-                        if (merged) sa.SetBlendShapeWeight(second, previousPartner);
+                        for (int i = 0; i < indices.Length; i++) sa.SetBlendShapeWeight(indices[i], previous[i]);
                         sb.SetBlendShapeWeight(ib, wb);
                     }
                     if (++sampled == 4) break;

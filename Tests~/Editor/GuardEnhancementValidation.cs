@@ -37,6 +37,8 @@ namespace AvatarTools.Obfuscation.Validation
             Run("Manual zero shapes and SDK proxy-bound shapes retain names", PreservedEmptyShapes);
             Run("An Animator parameter with a shape-like name survives zero pruning", ShapeLikeAnimatorParameter);
             Run("Removing zero-weight shapes preserves split vertex streams", PreserveSplitStreams);
+            Run("Synchronized groups retain independent curves in Conservative", () => SynchronizedGroups(ProtectionMode.Conservative));
+            Run("Synchronized groups retain independent curves in Aggressive", () => SynchronizedGroups(ProtectionMode.Aggressive));
             Run("Equal dynamic curves merge without changing sampled geometry", () => SynchronizedShapes("equal"));
             Run("Different initial weights prevent dynamic merging", () => SynchronizedShapes("weights"));
             Run("Different animation curves prevent dynamic merging", () => SynchronizedShapes("curves"));
@@ -289,6 +291,77 @@ namespace AvatarTools.Obfuscation.Validation
                 for (int i = 0; i < source.vertexBufferCount; i++)
                     Check(original[0].GetVertexData<byte>(i).ToArray().SequenceEqual(copied[0].GetVertexData<byte>(i).ToArray()),
                         "Vertex stream bytes changed");
+        }
+
+        private static void SynchronizedGroups(ProtectionMode mode)
+        {
+            var root = Root();
+            var marker = root.GetComponent<AvatarBuildObfuscator>();
+            marker.mergeSynchronizedBlendShapes = true;
+            marker.shuffleBlendShapeOrder = true;
+            marker.pruneEmptyBlendShapes = true;
+            marker.preserveBlendShapes = new[] { "Manual" };
+            string[] shapes = { "Upper", "Side", "Middle", "Corner", "Lower", "Manual", "Offset", "Partial" };
+            var mesh = Mesh();
+            for (int i = 0; i < shapes.Length; i++)
+            {
+                var dv = new Vector3[3]; var dn = new Vector3[3]; var dt = new Vector3[3];
+                dv[i % 3] = new Vector3(i * .01f, .05f, -.03f);
+                dn[(i + 1) % 3] = Vector3.right * .01f;
+                dt[(i + 2) % 3] = Vector3.up * .02f;
+                mesh.AddBlendShapeFrame(shapes[i], 100, dv, dn, dt);
+            }
+            var skin = Renderer(root, "Face", mesh);
+            for (int i = 0; i < shapes.Length; i++) skin.SetBlendShapeWeight(i, i == 6 ? 20 : 10);
+            var first = Clip("Face", shapes[0]);
+            var second = Clip("Face", shapes[0], "Second");
+            for (int i = 0; i < shapes.Length; i++)
+            {
+                var binding = EditorCurveBinding.FloatCurve("Face", typeof(SkinnedMeshRenderer), "blendShape." + shapes[i]);
+                float end = i == 1 || i == 3 ? 76 : 50;
+                AnimationUtility.SetEditorCurve(first, binding, AnimationCurve.Linear(0, 0, 1, end));
+                if (i != 7) AnimationUtility.SetEditorCurve(second, binding, AnimationCurve.Linear(0, end, 1, 0));
+            }
+            Controller(root, first).layers[0].stateMachine.AddState("Second").motion = second;
+            var before = Baked(skin);
+            var report = Process(root, mode);
+            var output = skin.sharedMesh;
+            Check(report.MergedShapeGroups == 2 && report.MergedShapePairs == 3 && output.blendShapeCount == 5 && report.ShapesAfter == 5 &&
+                output.GetBlendShapeIndex("Manual") >= 0, "Expected 3+2 to become two groups, leaving three independent inputs");
+            var after = Baked(skin);
+            Check(Difference(before.vertices, after.vertices) < 1e-5f && Difference(before.normals, after.normals) < 1e-5f &&
+                before.tangents.Zip(after.tangents, (x, y) => (x - y).magnitude).Max() < 1e-5f, "Initial pose changed");
+            var copies = root.GetComponent<Animator>().runtimeAnimatorController.animationClips;
+            foreach (var source in new[] { first, second })
+            {
+                var original = AnimationUtility.GetCurveBindings(source);
+                Check(original.Length == (source == first ? 8 : 7), "Source clip changed");
+                var copy = copies.Single(c => AnimationUtility.GetCurveBindings(c).Length == original.Length - 3);
+                var bindings = AnimationUtility.GetCurveBindings(copy);
+                foreach (var binding in bindings)
+                    Check(binding.path == skin.name && output.GetBlendShapeIndex(binding.propertyName.Substring(11)) >= 0,
+                        "Invalid binding after group merge");
+                foreach (var t in new[] { 0f, .37f, 1f })
+                {
+                    skin.sharedMesh = mesh;
+                    for (int i = 0; i < shapes.Length; i++) skin.SetBlendShapeWeight(i, 0);
+                    foreach (var binding in original)
+                        skin.SetBlendShapeWeight(mesh.GetBlendShapeIndex(binding.propertyName.Substring(11)),
+                            AnimationUtility.GetEditorCurve(source, binding).Evaluate(t));
+                    var expected = Baked(skin);
+                    skin.sharedMesh = output;
+                    for (int i = 0; i < output.blendShapeCount; i++) skin.SetBlendShapeWeight(i, 0);
+                    foreach (var binding in bindings)
+                        skin.SetBlendShapeWeight(output.GetBlendShapeIndex(binding.propertyName.Substring(11)),
+                            AnimationUtility.GetEditorCurve(copy, binding).Evaluate(t));
+                    var actual = Baked(skin);
+                    Check(Difference(expected.vertices, actual.vertices) < 1e-5f &&
+                        Difference(expected.normals, actual.normals) < 1e-5f &&
+                        expected.tangents.Zip(actual.tangents, (x, y) => (x - y).magnitude).Max() < 1e-5f,
+                        "A grouped curve changed the sampled pose");
+                }
+            }
+            Check(mesh.blendShapeCount == 8, "Source mesh changed");
         }
 
         private static void SynchronizedShapes(string variant)

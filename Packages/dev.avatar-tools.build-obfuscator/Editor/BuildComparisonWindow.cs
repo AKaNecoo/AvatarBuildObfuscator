@@ -64,7 +64,7 @@ namespace AvatarTools.Obfuscation.Editor
                         "Unsaved assets detected. In-memory comparison only. File import and persistence were skipped.",
                         "未保存アセットを検出したため、メモリ上でのみ比較しました。ファイルのインポートと保存は未検証です。");
                 status.text = outcome + "\n" + T("几何采样／最大位置差／未解析绑定", "Geometry samples / maximum position delta / unresolved bindings", "形状サンプル・最大位置差・未解決のバインド") + ": " + result.geometrySamples + " / " + result.maximumPositionError + " / " + result.missingBindings +
-                    "\n" + T("形变采样数／其中合并对", "Shape samples / including merged pairs", "形状サンプル数・うち統合ペア") + ": " + result.shapeSamples + " / " + result.mergedShapeSamples +
+                    "\n" + T("形变采样数／其中合并组", "Shape samples / including merged groups", "形状サンプル数・うち統合グループ") + ": " + result.shapeSamples + " / " + result.mergedShapeSamples +
                     "\n" + T("源内存未变／源文件未变／检查文件数", "Source memory unchanged / source files unchanged / files checked", "元メモリ不変・元ファイル不変・検査ファイル数") + ": " + result.sourceMemoryUnchanged + " / " + result.sourceFilesUnchanged + " / " + result.sourceFilesChecked +
                     "\n" + (result.error ?? "") + "\n" + string.Join("\n", result.problems);
             }
