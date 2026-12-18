@@ -442,7 +442,7 @@ namespace AvatarTools.Obfuscation.Editor
             {
                 foreach (var binding in AnimationUtility.GetCurveBindings(site.Clip))
                 {
-                    if (!binding.propertyName.StartsWith("blendShape.", StringComparison.Ordinal)) continue;
+                    if (!IsShapeBinding(binding)) continue;
                     foreach (var renderer in ResolveRenderers(site.Root, binding.path))
                         Mark(animated, renderer, binding.propertyName.Substring(11));
                 }
@@ -965,7 +965,7 @@ namespace AvatarTools.Obfuscation.Editor
 
         private EditorCurveBinding MapBinding(EditorCurveBinding binding, Transform relativeRoot)
         {
-            if (binding.propertyName.StartsWith("blendShape.", StringComparison.Ordinal))
+            if (IsShapeBinding(binding))
             {
                 var targets = ResolveRenderers(relativeRoot, sdkResourceCompletion ? MapPath(binding.path, relativeRoot) : binding.path).ToArray();
                 if (targets.Length == 1 && shapeRenames.TryGetValue(targets[0], out var names) &&

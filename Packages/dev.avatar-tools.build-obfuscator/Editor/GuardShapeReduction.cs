@@ -17,12 +17,16 @@ namespace AvatarTools.Obfuscation.Editor
         private readonly Dictionary<SkinnedMeshRenderer, HashSet<string>> removedShapeCurves = new Dictionary<SkinnedMeshRenderer, HashSet<string>>();
         private readonly Dictionary<SkinnedMeshRenderer, HashSet<string>> fixedShapeNames = new Dictionary<SkinnedMeshRenderer, HashSet<string>>();
 
+        // Animator float parameters can also start with "blendShape.".
+        internal static bool IsShapeBinding(EditorCurveBinding binding) =>
+            binding.type == typeof(SkinnedMeshRenderer) && binding.propertyName.StartsWith("blendShape.", StringComparison.Ordinal);
+
         private void CollectFixedShapeNames()
         {
             foreach (var site in clips.Where(s => IsProxy(s.Clip)))
                 foreach (var binding in AnimationUtility.GetCurveBindings(site.Clip))
                 {
-                    if (!binding.propertyName.StartsWith("blendShape.", StringComparison.Ordinal)) continue;
+                    if (!IsShapeBinding(binding)) continue;
                     foreach (var renderer in ResolveRenderers(site.Root, binding.path))
                     {
                         if (!fixedShapeNames.TryGetValue(renderer, out var names)) fixedShapeNames[renderer] = names = new HashSet<string>(StringComparer.Ordinal);
@@ -86,7 +90,7 @@ namespace AvatarTools.Obfuscation.Editor
                 var site = clips[siteIndex];
                 foreach (var binding in AnimationUtility.GetCurveBindings(site.Clip))
                 {
-                    if (!binding.propertyName.StartsWith("blendShape.", StringComparison.Ordinal)) continue;
+                    if (!IsShapeBinding(binding)) continue;
                     var targets = ResolveRenderers(site.Root, binding.path).ToArray();
                     if (!targets.Contains(renderer)) continue;
                     string name = binding.propertyName.Substring(11);
@@ -118,7 +122,7 @@ namespace AvatarTools.Obfuscation.Editor
 
         private bool RemoveShapeBinding(EditorCurveBinding binding, Transform relativeRoot)
         {
-            if (!binding.propertyName.StartsWith("blendShape.", StringComparison.Ordinal)) return false;
+            if (!IsShapeBinding(binding)) return false;
             var targets = ResolveRenderers(relativeRoot, sdkResourceCompletion ? MapPath(binding.path, relativeRoot) : binding.path).ToArray();
             return targets.Length == 1 && removedShapeCurves.TryGetValue(targets[0], out var removed) && removed.Contains(binding.propertyName.Substring(11));
         }

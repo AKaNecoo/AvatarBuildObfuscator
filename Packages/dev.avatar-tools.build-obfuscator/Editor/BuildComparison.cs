@@ -223,7 +223,7 @@ namespace AvatarTools.Obfuscation.Editor
                     foreach (var owner in roots)
                     {
                         var target = AnimationUtility.GetAnimatedObject(owner, binding);
-                        if (target != null && (!binding.propertyName.StartsWith("blendShape.", StringComparison.Ordinal) ||
+                        if (target != null && (!GuardProcessor.IsShapeBinding(binding) ||
                             target is SkinnedMeshRenderer skin && skin.sharedMesh != null &&
                             skin.sharedMesh.GetBlendShapeIndex(binding.propertyName.Substring(11)) >= 0)) continue;
                         Result.missingBindings++;

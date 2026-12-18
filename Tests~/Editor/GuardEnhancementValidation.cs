@@ -34,6 +34,7 @@ namespace AvatarTools.Obfuscation.Validation
             Run("Tiny nonzero deltas are never approximated to zero", TinyShape);
             Run("Native viseme zero shapes retain their contracts", NativeEmptyShape);
             Run("Manual zero shapes and SDK proxy-bound shapes retain names", PreservedEmptyShapes);
+            Run("An Animator parameter with a shape-like name survives zero pruning", ShapeLikeAnimatorParameter);
             Run("Equal dynamic curves merge without changing sampled geometry", () => SynchronizedShapes("equal"));
             Run("Different initial weights prevent dynamic merging", () => SynchronizedShapes("weights"));
             Run("Different animation curves prevent dynamic merging", () => SynchronizedShapes("curves"));
@@ -232,6 +233,35 @@ namespace AvatarTools.Obfuscation.Validation
                 else marker.preserveBlendShapes = new[] { "Empty" };
                 Check(Process(root).PrunedEmptyShapes == 0 && r.sharedMesh.GetBlendShapeIndex("Empty") == 0, "Preserved contract changed");
             }
+        }
+
+        private static void ShapeLikeAnimatorParameter()
+        {
+            const string name = "blendShape.Decoy";
+            var root = Root();
+            var marker = root.GetComponent<AvatarBuildObfuscator>();
+            marker.pruneEmptyBlendShapes = true;
+            marker.renameParameters = true;
+            var mesh = Mesh();
+            mesh.AddBlendShapeFrame("Decoy", 100, new Vector3[3], null, null);
+            var renderer = root.AddComponent<SkinnedMeshRenderer>();
+            renderer.sharedMesh = mesh;
+            var clip = Track(new AnimationClip { name = "DriveParameter" });
+            AnimationUtility.SetEditorCurve(clip, EditorCurveBinding.FloatCurve("", typeof(Animator), name),
+                AnimationCurve.Linear(0, 0, 1, 1));
+            var controller = Controller(root, clip);
+            controller.AddParameter(name, AnimatorControllerParameterType.Float);
+            var report = Process(root);
+            var output = (UnityEditor.Animations.AnimatorController)root.GetComponent<Animator>().runtimeAnimatorController;
+            var copied = output.animationClips.Single();
+            var bindings = AnimationUtility.GetCurveBindings(copied);
+            Check(report.PrunedEmptyShapes == 1 && renderer.sharedMesh.blendShapeCount == 0, "Empty mesh shape remained");
+            Check(bindings.Length == 1 && bindings[0].type == typeof(Animator) &&
+                bindings[0].propertyName == output.parameters.Single().name &&
+                Mathf.Approximately(AnimationUtility.GetEditorCurve(copied, bindings[0]).Evaluate(.5f), .5f),
+                "A parameter curve was mistaken for a mesh shape");
+            Check(mesh.blendShapeCount == 1 && controller.parameters.Single().name == name &&
+                AnimationUtility.GetCurveBindings(clip).Single().propertyName == name, "Original parameter graph changed");
         }
 
         private static void SynchronizedShapes(string variant)
