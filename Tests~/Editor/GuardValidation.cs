@@ -125,6 +125,8 @@ namespace AvatarTools.Obfuscation.Validation
                 () => ParameterGraph(ProtectionMode.Aggressive, true));
             Run("Vertex permutation preserves topology, channels, skinning and dynamic shapes", MeshPermutation);
             Run("Block vertex permutation preserves associations across block boundaries", MeshPermutationBlocks);
+            Run("Vertex permutation keeps sparse in-between frames independent", SparseShapeFrames);
+            Run("An additional vertex stream only pins its own meshes", AdditionalStreams);
             Run("Imported unreadable texture clones retain pixels and importer bytes", () => ImportedTexture(false));
             Run("Imported Crunch texture clones retain pixels and importer bytes", () => ImportedTexture(true));
             Run("NDMF default package output supports unreadable texture copies", () => ImportedTexture(false, true));
@@ -930,6 +932,59 @@ namespace AvatarTools.Obfuscation.Validation
             for (int i = 0; i < originalTriangles.Length; i++)
                 Check(originalVertices[originalTriangles[i]] == output.vertices[output.triangles[i]], "Topology changed");
             Check(mesh.vertices.SequenceEqual(originalVertices) && mesh.triangles.SequenceEqual(originalTriangles), "Source mesh changed");
+        }
+
+        private static void SparseShapeFrames()
+        {
+            var root = Root();
+            var marker = root.GetComponent<AvatarBuildObfuscator>();
+            marker.reorderMeshVertices = true;
+            marker.renameDynamicBlendShapes = marker.freezeUnusedBlendShapes = false;
+            var mesh = Mesh();
+            var delta = new Vector3[3];
+            for (int i = 0; i < 6; i++)
+            {
+                Array.Clear(delta, 0, delta.Length);
+                delta[i % 3] = Vector3.up * (i + 1);
+                mesh.AddBlendShapeFrame("Frame" + i / 2, i % 2 == 0 ? 50 : 100, delta,
+                    i < 2 ? delta : null, i < 2 ? delta : null);
+            }
+            var renderer = Renderer(root, "Body", mesh);
+            var report = Process(root, ProtectionMode.Aggressive);
+            var output = renderer.sharedMesh;
+            Check(report.ReorderedMeshes == 1 && output.blendShapeCount == 3, "Unexpected mesh or shape count");
+            for (int i = 0; i < 6; i++)
+            {
+                var normals = new Vector3[3];
+                var tangents = new Vector3[3];
+                output.GetBlendShapeFrameVertices(i / 2, i % 2, delta, normals, tangents);
+                Check(output.GetBlendShapeFrameWeight(i / 2, i % 2) == (i % 2 == 0 ? 50 : 100), "Frame weight changed");
+                for (int v = 0; v < 3; v++)
+                {
+                    int original = Array.IndexOf(mesh.vertices, output.vertices[v]);
+                    var expected = original == i % 3 ? Vector3.up * (i + 1) : Vector3.zero;
+                    Check(delta[v] == expected && normals[v] == (i < 2 ? expected : Vector3.zero) &&
+                        tangents[v] == (i < 2 ? expected : Vector3.zero), "A delta leaked between frames");
+                }
+            }
+        }
+
+        private static void AdditionalStreams()
+        {
+            var root = Root();
+            root.GetComponent<AvatarBuildObfuscator>().reorderMeshVertices = true;
+            var go = new GameObject("Streamed");
+            go.transform.SetParent(root.transform, false);
+            var filter = go.AddComponent<MeshFilter>();
+            var original = Mesh();
+            filter.sharedMesh = original;
+            var renderer = go.AddComponent<MeshRenderer>();
+            var stream = Mesh();
+            renderer.additionalVertexStreams = stream;
+            Renderer(root, "Unrelated", Mesh());
+            var report = Process(root, ProtectionMode.Aggressive);
+            Check(report.ReorderedMeshes == 1 && filter.sharedMesh.vertices.SequenceEqual(original.vertices) &&
+                renderer.additionalVertexStreams.vertices.SequenceEqual(stream.vertices), "Extra vertex stream lost alignment");
         }
 
         private static void MeshPermutationBlocks()

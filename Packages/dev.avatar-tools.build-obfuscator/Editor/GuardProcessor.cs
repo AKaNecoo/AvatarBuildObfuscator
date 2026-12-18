@@ -134,6 +134,7 @@ namespace AvatarTools.Obfuscation.Editor
             new Dictionary<SkinnedMeshRenderer, Dictionary<string, string>>();
         private readonly List<ClipSite> clips = new List<ClipSite>();
         private readonly HashSet<SkinnedMeshRenderer> meshSwaps = new HashSet<SkinnedMeshRenderer>();
+        private bool hasAnimatedMeshReferences;
         private readonly HashSet<StateMachineBehaviour> behaviours = new HashSet<StateMachineBehaviour>();
         private readonly HashSet<RuntimeAnimatorController> controllers = new HashSet<RuntimeAnimatorController>();
         private readonly Dictionary<SkinnedMeshRenderer, HashSet<string>> animated =
@@ -444,7 +445,10 @@ namespace AvatarTools.Obfuscation.Editor
                 {
                     var frames = AnimationUtility.GetObjectReferenceCurve(site.Clip, binding);
                     if (binding.propertyName == "m_Mesh" || frames.Any(f => f.value is Mesh))
+                    {
+                        hasAnimatedMeshReferences = true;
                         foreach (var renderer in ResolveRenderers(site.Root, binding.path)) meshSwaps.Add(renderer);
+                    }
                 }
             }
         }
