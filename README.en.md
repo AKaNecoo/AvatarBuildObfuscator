@@ -68,18 +68,18 @@ Use `#beta` for test releases.
 
 - The component supports Simplified Chinese, English and Japanese. Switch operations independently or use preservation lists to skip selected Renderer operations.
 - **Subtree mode overrides** let body, clothing and accessories use separate modes. Presets store only operation switches and mode. See the [implementation guide](ARCHITECTURE.md) for shared-resource and other detailed rules.
-- **Show latest build report** searches processing records and preservation reasons, and checks notices/fingerprints. Console messages prefixed with `[Avatar Build Obfuscator]` also report processing counts and preservation reasons.
-- **Test build and comparison** creates temporary copies for sampled checks and cleans them when the window closes; sampling does not replace VRChat functionality tests.
+- **Show latest build report** lets you search past reports, filter objects and shapes by preservation reason, and check notices and fingerprints.
+- **Test build and comparison** checks animation bindings and samples poses and shapes on temporary copies. Closing the window removes the copies. Test the avatar in VRChat as well.
 - Experimental **UV/texture rotation** and **synchronized-shape merging** default off. See the [compatibility matrix](ARCHITECTURE.md#exact-pruning-and-experimental-transforms) for supported configurations.
 
 </details>
 
 ## Notes
 
-- **Public prefix:** Up to 32 characters of your username appear in build output names. New components default to an existing avatar ID; edit it freely, or enter a username if no ID exists. Change it before building if you do not want to publish that value.
-- **Download size:** Obfuscation may increase the avatar's download size, and experimental texture rotation may increase it further. Check the SDK build statistics before uploading.
-- **Protection limits:** Obfuscation does not guarantee protection against extraction. Texture pixels, final geometry and required dynamic BlendShapes remain extractable.
-- **Authorization notice:** Declared rights holders and contacts are published with the notice. It does not authenticate ownership or guarantee that AI will refuse to assist in reverse-engineering the model.
+- **Public prefix** — Up to 32 characters of your username appear in generated names and embedded material notices. New components default to the existing avatar ID. Enter a username if there is no ID or you prefer to keep it private.
+- **Download size** — Obfuscation may increase the avatar's download size, and experimental texture rotation may increase it further. Check the SDK build statistics before uploading.
+- **Protection limits** — Obfuscation does not guarantee protection against extraction. Texture pixels, final geometry and required dynamic BlendShapes remain extractable.
+- **Authorization notice** — The holder, contact information and additional terms you enter are public. The notice cannot verify identity or guarantee that AI will refuse to assist with reverse engineering the model.
 
 ## Update
 
