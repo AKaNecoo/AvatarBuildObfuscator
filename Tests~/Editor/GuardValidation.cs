@@ -116,6 +116,9 @@ namespace AvatarTools.Obfuscation.Validation
             Run("Original Humanoid fallback refuses interacting nested Avatars", HumanoidFallbackNested);
             Run("Local parameters, menu, driver, Animator fields and PhysBone suffixes stay linked",
                 () => ParameterGraph(ProtectionMode.Conservative, false));
+            foreach (ProtectionMode mode in Enum.GetValues(typeof(ProtectionMode)))
+                Run("Parameter links survive disabled resource naming in " + mode,
+                    () => ParameterGraph(mode, false, false));
             Run("Synced parameters and their PhysBone family keep names in Conservative",
                 () => ParameterGraph(ProtectionMode.Conservative, true));
             Run("Synced parameters and their PhysBone family keep names with a different parameter list in Aggressive",
@@ -832,7 +835,7 @@ namespace AvatarTools.Obfuscation.Validation
             }
         }
 
-        private static void ParameterGraph(ProtectionMode mode, bool synced)
+        private static void ParameterGraph(ProtectionMode mode, bool synced, bool renameAssets = true)
         {
             var root = Root(); var clip = Track(new AnimationClip { name = "ParameterCurve" });
             AnimationUtility.SetEditorCurve(clip, EditorCurveBinding.FloatCurve("", typeof(Animator), "Blend"), AnimationCurve.Linear(0, 0, 1, 1));
@@ -859,6 +862,17 @@ namespace AvatarTools.Obfuscation.Validation
             var contact = root.AddComponent<VRC.SDK3.Dynamics.Contact.Components.VRCContactReceiver>(); contact.parameter = "Touch";
             var marker = root.GetComponent<AvatarBuildObfuscator>();
             marker.preserveParameters = new[] { "Keep" };
+            marker.renameAssets = renameAssets;
+            menu.name = "OriginalMenu";
+            parameters.name = "OriginalParameters";
+            var submenu = Track(ScriptableObject.CreateInstance<VRCExpressionsMenu>());
+            submenu.controls.Add(new VRCExpressionsMenu.Control {
+                name = "Slider",
+                subParameters = new[] { new VRCExpressionsMenu.Control.Parameter { name = "Outfit" } }
+            });
+            menu.controls.Add(new VRCExpressionsMenu.Control {
+                type = VRCExpressionsMenu.Control.ControlType.SubMenu, subMenu = submenu
+            });
             marker.randomizeEachBuild = true;
             var report = Process(root, mode);
             var copy = (AnimatorController)root.GetComponent<Animator>().runtimeAnimatorController;
@@ -866,6 +880,16 @@ namespace AvatarTools.Obfuscation.Validation
             var outputName = d.expressionParameters.parameters[0].name;
             Check(synced ? outputName == "Outfit" : UsernameNameGenerator.IsGeneratedName(outputName), "Parameter identity changed incorrectly");
             Check(copy.parameters.Any(p => p.name == outputName), "Parameter definitions disagree");
+            Check(d.expressionsMenu.controls[1].subMenu.controls[0].subParameters[0].name == outputName,
+                "Submenu parameter mapping disagrees with expression parameters");
+            Check(submenu.controls[0].subParameters[0].name == "Outfit", "Source submenu mutated");
+            if (!renameAssets)
+            {
+                Check(d.expressionParameters != parameters && d.expressionsMenu != menu &&
+                    d.expressionsMenu.controls[1].subMenu != submenu, "Expression graph was not isolated");
+                Check(d.expressionParameters.name == "OriginalParameters" && d.expressionsMenu.name == "OriginalMenu",
+                    "Expression asset names changed with resource naming disabled");
+            }
             Check(d.expressionsMenu.controls[0].parameter.name == outputName && d.expressionsMenu.controls[0].name == "Outfit", "Menu binding/visible label wrong");
             Check(copiedState.transitions.Single().conditions.Single().parameter == outputName, "Transition parameter stale");
             var copiedDriver = (VRCAvatarParameterDriver)copiedState.behaviours.Single();

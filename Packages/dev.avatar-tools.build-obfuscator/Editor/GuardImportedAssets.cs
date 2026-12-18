@@ -9,6 +9,7 @@ using System.Text.RegularExpressions;
 using UnityEditor;
 using UnityEditor.Animations;
 using UnityEngine;
+using VRC.SDK3.Avatars.ScriptableObjects;
 using Object = UnityEngine.Object;
 
 namespace AvatarTools.Obfuscation.Editor
@@ -293,7 +294,7 @@ namespace AvatarTools.Obfuscation.Editor
         // do not run geometry, shape, UV or hierarchy transformations a second time.
         internal void FinishSdkBuild()
         {
-            if (settings.RenameAssets || settings.RenameAnimatorInternals)
+            if (settings.RenameAssets || settings.RenameAnimatorInternals || parameterNames.Count != 0)
             {
                 sdkResourceCompletion = true;
                 try
@@ -333,11 +334,19 @@ namespace AvatarTools.Obfuscation.Editor
 
         private void RewriteOwnedAssetReferences(Object asset)
         {
+            bool expressionGraph = asset is VRCExpressionsMenu || asset is VRCExpressionParameters;
             using (var serialized = new SerializedObject(asset))
             {
                 var p = serialized.GetIterator(); bool changed = false;
                 while (p.Next(true))
                 {
+                    // A late control can have been appended to an already-owned menu.
+                    if (expressionGraph && p.propertyType == SerializedPropertyType.String)
+                    {
+                        string mapped = MapSerializedString(asset, p, root.transform);
+                        if (mapped != p.stringValue) { p.stringValue = mapped; changed = true; }
+                        continue;
+                    }
                     if (p.propertyType != SerializedPropertyType.ObjectReference || p.propertyPath == "m_Script") continue;
                     var source = p.objectReferenceValue;
                     if (source == null || source is GameObject || source is Component || source is MonoScript) continue;

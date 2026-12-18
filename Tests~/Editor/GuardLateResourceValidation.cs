@@ -36,9 +36,36 @@ namespace AvatarTools.Obfuscation.Validation
                 }
                 Run("Late Animator internal-name opt-out remains effective: " + mode, () => LateAnimatorGraph(selected, true, false));
                 Run("Late clip on an owned nested Animator retains its binding root: " + mode, () => LateNestedClip(selected));
+                Run("Late controls use the local parameter map with both naming switches off: " + mode,
+                    () => LateLocalParameter(selected));
             }
             Directory.CreateDirectory(Path.GetDirectoryName(output));
             string json = JsonUtility.ToJson(results, true); File.WriteAllText(output, json); return json;
+        }
+
+        private static void LateLocalParameter(ProtectionMode mode)
+        {
+            var root = Root();
+            var marker = root.GetComponent<AvatarBuildObfuscator>();
+            marker.renameAssets = marker.renameAnimatorInternals = false;
+            var descriptor = root.AddComponent<VRCAvatarDescriptor>();
+            var menu = Track(ScriptableObject.CreateInstance<VRCExpressionsMenu>());
+            descriptor.expressionsMenu = menu;
+            descriptor.expressionParameters = Track(ScriptableObject.CreateInstance<VRCExpressionParameters>());
+            descriptor.expressionParameters.parameters = new[] {
+                new VRCExpressionParameters.Parameter { name = "Outfit", networkSynced = false }
+            };
+            Process(root, mode);
+            var mapped = descriptor.expressionParameters.parameters[0].name;
+            Check(UsernameNameGenerator.IsGeneratedName(mapped) && descriptor.expressionsMenu != menu,
+                "Missing independent expression graph");
+            descriptor.expressionsMenu.controls.Add(new VRCExpressionsMenu.Control {
+                name = "Outfit", parameter = new VRCExpressionsMenu.Control.Parameter { name = "Outfit" }
+            });
+            Check(new BuildAuditCompletion().OnPreprocessAvatar(root), "SDK completion failed");
+            var button = descriptor.expressionsMenu.controls.Single();
+            Check(button.parameter.name == mapped && button.name == "Outfit" && menu.controls.Count == 0,
+                "Late menu binding, visible label or source menu changed incorrectly");
         }
 
         private static string LateFolder()

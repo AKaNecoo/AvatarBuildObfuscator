@@ -779,8 +779,11 @@ namespace AvatarTools.Obfuscation.Editor
                 original is Avatar || original is AudioClip || original is Shader || original is VRCExpressionsMenu || original is VRCExpressionParameters;
             if (sharedAssets.TryGetValue(original, out var imported)) return imported;
             if (!animationObject && !namedAsset) return original;
-            // With resource renaming disabled, copy only graphs which may contain renamed shape curves.
-            if (!settings.RenameAssets && !animationObject &&
+            // Expression parameters and menu bindings must follow controller parameters
+            // even when the user wants to keep the names of the assets themselves.
+            bool rewriteExpressions = parameterNames.Count != 0 &&
+                (original is VRCExpressionsMenu || original is VRCExpressionParameters);
+            if (!settings.RenameAssets && !animationObject && !rewriteExpressions &&
                 !((settings.ReorderVertices || settings.TransformUv || settings.ReorderBonePalette && original is Mesh skinned && skinned.isReadable && skinned.bindposes.Length > 1) && original is Mesh) &&
                 !((settings.EmbedNotice || settings.EmbedFingerprint || settings.TransformUv) && original is Material) &&
                 !(settings.TransformUv && original is Texture2D)) return original;
