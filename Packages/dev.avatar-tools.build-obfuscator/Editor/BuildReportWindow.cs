@@ -16,7 +16,7 @@ namespace AvatarTools.Obfuscation.Editor
     {
         private InspectorLanguage language;
         private GuardReport report;
-        private string selectedPath, query = "";
+        private string selectedPath, selectedReason, query = "";
         private VisualElement body;
         private readonly List<AuditEntry> filtered = new List<AuditEntry>();
         private ListView entries;
@@ -110,11 +110,10 @@ namespace AvatarTools.Obfuscation.Editor
             foreach (var note in report.Notes ?? new List<string>()) { var label = new Label(note); label.style.whiteSpace = WhiteSpace.Normal; notes.Add(label); }
             content.Add(notes);
             content.Add(new HelpBox(T("以下是保留项和原始引用，不是成功混淆列表。历史记录的源对象可能已不可定位。", "The list shows retained items and source references, not successful renames. Historical source objects may no longer resolve.", "以下は保持項目と元参照です。改名成功の一覧ではありません。履歴の元オブジェクトは特定できない場合があります。"), HelpBoxMessageType.Info));
-            var search = new ToolbarSearchField { value = query };
-            search.RegisterValueChangedCallback(e => { query = e.newValue; Filter(); });
+            var search = new ToolbarSearchField { value = selectedReason == null ? query : ReasonText(selectedReason) };
+            search.RegisterValueChangedCallback(e => { selectedReason = null; query = e.newValue; Filter(); });
             var reasons = (report.AuditEntries ?? new List<AuditEntry>())
-                .Where(e => (e.category == "retained-object-name" || e.category == "retained-shape-name") &&
-                    !string.IsNullOrEmpty(e.reason))
+                .Where(IsRetainedName)
                 .GroupBy(e => e.reason).OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.Ordinal)
                 .Take(3).ToArray();
             if (reasons.Length > 0)
@@ -124,7 +123,12 @@ namespace AvatarTools.Obfuscation.Editor
                 foreach (var group in reasons)
                 {
                     string label = ReasonText(group.Key);
-                    top.Add(new Button(() => search.value = label) { text = label + " · " + group.Count() });
+                    top.Add(new Button(() =>
+                    {
+                        selectedReason = group.Key;
+                        search.SetValueWithoutNotify(label);
+                        Filter();
+                    }) { text = label + " · " + group.Count() });
                 }
                 content.Add(top);
             }
@@ -217,12 +221,24 @@ namespace AvatarTools.Obfuscation.Editor
             }
         }
 
+        private static bool IsRetainedName(AuditEntry entry) =>
+            (entry.category == "retained-object-name" || entry.category == "retained-shape-name") &&
+            !string.IsNullOrEmpty(entry.reason);
+
         private void Filter()
         {
             filtered.Clear();
-            if (report?.AuditEntries != null) filtered.AddRange(report.AuditEntries.Where(e => string.IsNullOrEmpty(query) ||
-                (e.category + " " + e.type + " " + e.name + " " + e.path + " " + e.reason + " " + ReasonText(e.reason))
-                    .IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0));
+            // A reason button represents an exact category count in any UI language.
+            // Typing in the search box switches back to free text.
+            if (report?.AuditEntries != null)
+            {
+                if (selectedReason != null)
+                    filtered.AddRange(report.AuditEntries.Where(e => IsRetainedName(e) && e.reason == selectedReason));
+                else
+                    filtered.AddRange(report.AuditEntries.Where(e => string.IsNullOrEmpty(query) ||
+                        (e.category + " " + e.type + " " + e.name + " " + e.path + " " + e.reason + " " + ReasonText(e.reason))
+                            .IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0));
+            }
             entries?.Rebuild();
         }
 
