@@ -36,10 +36,10 @@ namespace AvatarTools.Obfuscation.Validation
             }
         }
 
-        private static void SavedMaterialReferences(ProtectionMode mode, bool unreadable, bool rename)
+        private static Shader CreateMaskShader(out string path)
         {
             string suffix = Guid.NewGuid().ToString("N");
-            string path = Folder + "/Fixtures/MaterialReferences_" + suffix + ".shader";
+            path = Folder + "/Fixtures/MaterialReferences_" + suffix + ".shader";
             File.WriteAllText(path, "Shader \"ABO/MaterialReferences" + suffix + "\" { Properties { " +
                 "_MainTex(\"Main\",2D)=\"white\"{} _ReflectionColorTex(\"Reflection\",2D)=\"white\"{} " +
                 "_EmptyTex(\"Empty\",2D)=\"white\"{} _MatCapBlendMask(\"MatCap\",2D)=\"white\"{} " +
@@ -52,6 +52,13 @@ namespace AvatarTools.Obfuscation.Validation
             AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport);
             var shader = AssetDatabase.LoadAssetAtPath<Shader>(path);
             Check(shader != null && !ShaderUtil.ShaderHasError(shader), "Fixture shader failed to compile");
+            return shader;
+        }
+
+        private static void SavedMaterialReferences(ProtectionMode mode, bool unreadable, bool rename)
+        {
+            var shader = CreateMaskShader(out string path);
+            string suffix = Guid.NewGuid().ToString("N");
             var shaderBytes = File.ReadAllBytes(path);
             var root = Root(); var marker = root.GetComponent<AvatarBuildObfuscator>();
             marker.mode = mode; marker.renameAssets = rename; marker.embedBuildFingerprint = true;
