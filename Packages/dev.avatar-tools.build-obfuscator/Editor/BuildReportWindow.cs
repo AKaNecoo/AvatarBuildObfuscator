@@ -58,11 +58,13 @@ namespace AvatarTools.Obfuscation.Editor
         private void RefreshHistory()
         {
             body.Clear();
-            var files = Directory.Exists(BuildMetadataInspection.ReportsFolder) ? new DirectoryInfo(BuildMetadataInspection.ReportsFolder)
-                .GetFiles("*.json").OrderByDescending(f => f.LastWriteTimeUtc).ToArray() : new FileInfo[0];
+            var files = BuildMetadataInspection.ReportHistory().OrderByDescending(f => f.LastWriteTimeUtc).ToArray();
+            string latest = Path.Combine(BuildMetadataInspection.ReportsFolder, "latest.json");
+            if (files.Length == 0 && File.Exists(latest)) files = new[] { new FileInfo(latest) };
             if (files.Length == 0) { body.Add(new HelpBox(InspectorLocalization.Text("noAudit", language), HelpBoxMessageType.Info)); return; }
             int index = Math.Max(0, Array.FindIndex(files, f => f.FullName == selectedPath));
-            var choices = files.Select(f => f.Name).ToList();
+            var choices = files.Select(f => f.LastWriteTime.ToString("yyyy-MM-dd HH:mm:ss") + " · " +
+                Path.GetFileNameWithoutExtension(f.Name)).ToList();
             var history = new PopupField<string>(T("本地历史", "Local history", "ローカル履歴"), choices, index); body.Add(history);
             var content = new VisualElement(); content.style.flexGrow = 1; body.Add(content);
             history.RegisterValueChangedCallback(e => Load(files[history.index].FullName, content));
@@ -108,7 +110,25 @@ namespace AvatarTools.Obfuscation.Editor
             foreach (var note in report.Notes ?? new List<string>()) { var label = new Label(note); label.style.whiteSpace = WhiteSpace.Normal; notes.Add(label); }
             content.Add(notes);
             content.Add(new HelpBox(T("以下是保留项和原始引用，不是成功混淆列表。历史记录的源对象可能已不可定位。", "The list shows retained items and source references, not successful renames. Historical source objects may no longer resolve.", "以下は保持項目と元参照です。改名成功の一覧ではありません。履歴の元オブジェクトは特定できない場合があります。"), HelpBoxMessageType.Info));
-            var search = new ToolbarSearchField { value = query }; search.RegisterValueChangedCallback(e => { query = e.newValue; Filter(); }); content.Add(search);
+            var search = new ToolbarSearchField { value = query };
+            search.RegisterValueChangedCallback(e => { query = e.newValue; Filter(); });
+            var reasons = (report.AuditEntries ?? new List<AuditEntry>())
+                .Where(e => (e.category == "retained-object-name" || e.category == "retained-shape-name") &&
+                    !string.IsNullOrEmpty(e.reason))
+                .GroupBy(e => e.reason).OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.Ordinal)
+                .Take(3).ToArray();
+            if (reasons.Length > 0)
+            {
+                var top = new Foldout { text = T("对象与形变保留原因（点击筛选）",
+                    "Top object and shape retention reasons (click to filter)", "オブジェクトと形状の主な保持理由（クリックで絞り込み）"), value = false };
+                foreach (var group in reasons)
+                {
+                    string label = ReasonText(group.Key);
+                    top.Add(new Button(() => search.value = label) { text = label + " · " + group.Count() });
+                }
+                content.Add(top);
+            }
+            content.Add(search);
             entries = new ListView { itemsSource = filtered, fixedItemHeight = 76, selectionType = SelectionType.Single };
             entries.style.flexGrow = 1;
             entries.makeItem = () =>
@@ -117,8 +137,38 @@ namespace AvatarTools.Obfuscation.Editor
                 var label = new Label(); label.name = "entry"; label.style.flexGrow = 1; label.style.whiteSpace = WhiteSpace.Normal; row.Add(label);
                 var locate = new Button(() => Locate(row.userData as AuditEntry)) { text = T("定位", "Locate", "表示") }; row.Add(locate); return row;
             };
-            entries.bindItem = (row, i) => { var entry = filtered[i]; row.userData = entry; row.Q<Label>("entry").text = entry.category + " · " + entry.type + " · " + entry.name + "\n" + entry.path + "\n" + entry.reason; };
+            entries.bindItem = (row, i) =>
+            {
+                var entry = filtered[i];
+                row.userData = entry;
+                row.Q<Label>("entry").text = entry.category + " · " + entry.type + " · " + entry.name +
+                    "\n" + entry.path + "\n" + ReasonText(entry.reason);
+            };
             content.Add(entries); Filter();
+        }
+
+        private string ReasonText(string reason)
+        {
+            switch (reason)
+            {
+                case RetentionReason.MmdPath: return T("MMD 对象路径", reason, "MMD オブジェクトパス");
+                case RetentionReason.MmdTable: return T("保守模式保留 MMD 整表", reason, "保守モードの MMD 全形状保持");
+                case RetentionReason.MmdName: return T("MMD 兼容形变名称", reason, "MMD 互換の形状名");
+                case RetentionReason.ManualShape: return T("手动保留形变", reason, "手動で保持した形状");
+                case RetentionReason.ExcludedRenderer: return T("已跳过此 Renderer 的形变", reason, "形状処理から除外した Renderer");
+                case RetentionReason.ManualObject: return T("手动保留的子树或祖先", reason, "手動で保持したサブツリーまたは祖先");
+                case RetentionReason.Unknown: return T("保守模式遇到未知驱动", reason, "保守モードの未知の制御");
+                case RetentionReason.MeshSwap: return T("动画切换网格", reason, "アニメーションによるメッシュ切替");
+                case RetentionReason.DuplicatePath: return T("Renderer 路径重复", reason, "Renderer パスの重複");
+                case RetentionReason.Proxy: return T("SDK 代理动画绑定", reason, "SDK プロキシアニメーションの参照");
+                case RetentionReason.Disabled: return T("形变改名已关闭", reason, "形状の改名が無効");
+                case RetentionReason.Layout: return T("形变结构不支持或处理回退", reason, "未対応の形状または処理の中断");
+                case "Avatar root identity": return T("Avatar 根对象", reason, "アバターのルート");
+                case "Object renaming disabled": return T("对象改名已关闭", reason, "オブジェクトの改名が無効");
+                case "SDK, humanoid or fixed-path contract; see build notes":
+                    return T("SDK、骨架或固定路径依赖", reason, "SDK・リグ・固定パスへの依存");
+                default: return reason;
+            }
         }
 
         private void AddTimings(VisualElement content)
@@ -171,7 +221,8 @@ namespace AvatarTools.Obfuscation.Editor
         {
             filtered.Clear();
             if (report?.AuditEntries != null) filtered.AddRange(report.AuditEntries.Where(e => string.IsNullOrEmpty(query) ||
-                (e.category + " " + e.type + " " + e.name + " " + e.path + " " + e.reason).IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0));
+                (e.category + " " + e.type + " " + e.name + " " + e.path + " " + e.reason + " " + ReasonText(e.reason))
+                    .IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0));
             entries?.Rebuild();
         }
 

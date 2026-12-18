@@ -18,12 +18,44 @@ namespace AvatarTools.Obfuscation.Editor
         public string category, type, name, path, reason, sourceGlobalId;
     }
 
+    internal static class RetentionReason
+    {
+        public const string MmdPath = "MMD object path";
+        public const string MmdTable = "Conservative MMD shape table";
+        public const string MmdName = "MMD-compatible shape name";
+        public const string ManualShape = "Explicitly preserved shape";
+        public const string ExcludedRenderer = "Renderer excluded from shape processing";
+        public const string ManualObject = "Explicit preserved subtree or ancestor";
+        public const string Unknown = "Conservative unknown-driver preservation";
+        public const string MeshSwap = "Animated mesh swap";
+        public const string DuplicatePath = "Ambiguous renderer path";
+        public const string Proxy = "SDK proxy animation binding";
+        public const string Disabled = "Shape renaming disabled";
+        public const string Layout = "Unsupported shape layout or processing fallback";
+    }
+
     public sealed partial class GuardProcessor
     {
         public const string NoticeTag = "ABO.AuthorizationNotice", FingerprintTag = "ABO.BuildFingerprint";
         private readonly HashSet<int> sourceAssets = new HashSet<int>();
         private readonly HashSet<string> sourceObjectNames = new HashSet<string>(StringComparer.Ordinal);
         private readonly HashSet<GameObject> metadataObjects = new HashSet<GameObject>();
+        private string historyFileName;
+        private readonly HashSet<Transform> mmdPaths = new HashSet<Transform>();
+        private readonly Dictionary<SkinnedMeshRenderer, string> preservedShapeTables =
+            new Dictionary<SkinnedMeshRenderer, string>();
+
+        private string ShapeRetentionReason(SkinnedMeshRenderer renderer, string name)
+        {
+            if (!settings.RenameShapes) return RetentionReason.Disabled;
+            if (preservedShapeTables.TryGetValue(renderer, out var reason)) return reason;
+            if (settings.PreserveShapes.Contains(name)) return RetentionReason.ManualShape;
+            if (fixedShapeNames.TryGetValue(renderer, out var fixedNames) && fixedNames.Contains(name))
+                return RetentionReason.Proxy;
+            if ((mmdRenderers.Contains(renderer) || settings.ModeFor(renderer) == ProtectionMode.Conservative) &&
+                CompatibilityShape(name)) return RetentionReason.MmdName;
+            return RetentionReason.Layout;
+        }
 
         private void CaptureAuditSources() => CaptureAuditSources(WalkReferencedAssets());
 
@@ -96,9 +128,13 @@ namespace AvatarTools.Obfuscation.Editor
                 string folder = Path.Combine(Path.GetDirectoryName(Application.dataPath), "Library/AvatarBuildObfuscator/Reports");
                 Directory.CreateDirectory(folder);
                 string json = JsonUtility.ToJson(report, true);
+                // Deterministic names also produce a repeatable public fingerprint.
+                // The two stages of this build share a file, separate builds do not.
+                if (historyFileName == null)
+                    historyFileName = report.BuildFingerprint + (report.Randomized ? "" : "-" + Guid.NewGuid().ToString("N")) + ".json";
                 File.WriteAllText(Path.Combine(folder, "latest.json"), json);
-                File.WriteAllText(Path.Combine(folder, report.BuildFingerprint + ".json"), json);
-                foreach (var old in new DirectoryInfo(folder).GetFiles("*.json").Where(f => f.Name != "latest.json")
+                File.WriteAllText(Path.Combine(folder, historyFileName), json);
+                foreach (var old in BuildMetadataInspection.ReportHistory()
                     .OrderByDescending(f => f.LastWriteTimeUtc).Skip(12)) old.Delete();
             }
             catch (Exception e) { Debug.LogWarning("[Avatar Build Obfuscator] Local audit could not be written: " + e.Message); }
@@ -137,8 +173,9 @@ namespace AvatarTools.Obfuscation.Editor
                 if (sourceObjectNames.Contains(t.name) && !UsernameNameGenerator.IsGeneratedName(t.name))
                     Audit("retained-object-name", t, AnimationUtility.CalculateTransformPath(t, root.transform),
                         t == root.transform ? "Avatar root identity" : !settings.RenameHierarchy ? "Object renaming disabled" :
-                        settings.PreserveObjects.Any(p => p != null && (t == p || t.IsChildOf(p) || p.IsChildOf(t))) ? "Explicit preserved subtree or ancestor" :
-                        unknownDriver && settings.ModeFor(t) == ProtectionMode.Conservative ? "Conservative unknown-driver preservation" :
+                        settings.PreserveObjects.Any(p => p != null && (t == p || t.IsChildOf(p) || p.IsChildOf(t))) ? RetentionReason.ManualObject :
+                        mmdPaths.Contains(t) ? RetentionReason.MmdPath :
+                        unknownDriver && settings.ModeFor(t) == ProtectionMode.Conservative ? RetentionReason.Unknown :
                         "SDK, humanoid or fixed-path contract; see build notes");
             }
             // Counts and entries describe the same unchanged output graph.
@@ -166,7 +203,7 @@ namespace AvatarTools.Obfuscation.Editor
                     if (UsernameNameGenerator.IsGeneratedName(name)) continue;
                     if (path == null) path = AnimationUtility.CalculateTransformPath(r.transform, root.transform);
                     report.AuditEntries.Add(new AuditEntry { category = "retained-shape-name", type = "BlendShape", name = name,
-                        path = path, reason = "Preservation, SDK/world contract or unsupported shape layout" });
+                        path = path, reason = ShapeRetentionReason(r, name) });
                 }
             }
             foreach (var marker in root.GetComponentsInChildren<AvatarBuildObfuscator>(true))

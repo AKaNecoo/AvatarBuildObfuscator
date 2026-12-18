@@ -36,6 +36,8 @@ namespace AvatarTools.Obfuscation.Validation
             Run("Preset apply cannot overwrite identity or object references", PresetIsolation);
             Run("Only the exact constant optimizer duration sentinel is classified", DurationPlaceholder);
             Run("Comparison samples synchronized pairs and unrelated renderers together", CompareMergedShapes);
+            Run("Retained names report MMD and explicit exclusions separately", AuditRetentionReasons);
+            Run("Deterministic fingerprints keep separate build histories", RepeatedAudit);
             Directory.CreateDirectory(Path.GetDirectoryName(output));
             File.WriteAllText(output, JsonUtility.ToJson(results, true)); return JsonUtility.ToJson(results, true);
         }
@@ -118,6 +120,40 @@ namespace AvatarTools.Obfuscation.Validation
             var b = Root().GetComponent<AvatarBuildObfuscator>(); b.userName = "Other identity"; b.rightsContact = "other@example.org";
             preset.Apply(b);
             Check(b.userName == "Other identity" && b.rightsContact == "other@example.org" && !b.reorderBonePalette && b.experimentalUvTransform && b.renameMmdObjectNames, "Preset overwrote identity or failed to apply operations");
+        }
+
+        private static void RepeatedAudit()
+        {
+            string user = Guid.NewGuid().ToString("N");
+            for (int i = 0; i < 2; i++)
+            {
+                var root = Root();
+                var marker = root.GetComponent<AvatarBuildObfuscator>();
+                marker.userName = user;
+                marker.auditBuild = marker.embedBuildFingerprint = true;
+                Process(root);
+                Check(new BuildAuditCompletion().OnPreprocessAvatar(root), "SDK completion failed");
+                var records = BuildMetadataInspection.Inspect(root).matchingReports;
+                Check(records.Count == i + 1 && records.All(path =>
+                    JsonUtility.FromJson<GuardReport>(File.ReadAllText(path)).AuditStage == "sdk-preprocess"),
+                    "History lost a deterministic build or duplicated one of its stages");
+            }
+        }
+
+        private static void AuditRetentionReasons()
+        {
+            var root = Root();
+            var marker = root.GetComponent<AvatarBuildObfuscator>();
+            marker.auditBuild = true;
+            Renderer(root, "Face", Mesh("blink", "Local"));
+            var shirt = Renderer(root, "Shirt", Mesh("Sleeve"));
+            marker.excludedRenderers = new[] { shirt };
+            var report = Process(root, ProtectionMode.Aggressive);
+            Check(new BuildAuditCompletion().OnPreprocessAvatar(root), "SDK completion failed");
+            Check(report.AuditEntries.Any(e => e.name == "Face" && e.reason == "MMD object path"), "MMD path not identified");
+            Check(report.AuditEntries.Any(e => e.name == "blink" && e.reason == "MMD-compatible shape name"), "MMD shape not identified");
+            Check(report.AuditEntries.Any(e => e.name == "Sleeve" && e.reason == "Renderer excluded from shape processing"),
+                "Manual exclusion not identified");
         }
 
         private static void CompareMergedShapes()

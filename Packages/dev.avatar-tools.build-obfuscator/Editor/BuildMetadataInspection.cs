@@ -24,6 +24,12 @@ namespace AvatarTools.Obfuscation.Editor
     public static class BuildMetadataInspection
     {
         public static string ReportsFolder => Path.Combine(Path.GetDirectoryName(Application.dataPath), "Library/AvatarBuildObfuscator/Reports");
+        internal static IEnumerable<FileInfo> ReportHistory()
+        {
+            if (!Directory.Exists(ReportsFolder)) return Array.Empty<FileInfo>();
+            return new DirectoryInfo(ReportsFolder).GetFiles("*.json")
+                .Where(f => Regex.IsMatch(f.Name, @"\A[0-9a-f]{32}(-[0-9a-f]{32})?\.json\z"));
+        }
         internal static Object[] Dependencies(GameObject avatar)
         {
             var visited = new HashSet<Object>();
@@ -71,14 +77,15 @@ namespace AvatarTools.Obfuscation.Editor
                 if (t.name.StartsWith(prefix, StringComparison.Ordinal))
                 { result.hierarchyFingerprints++; AddFingerprint(result, t.name.Substring(prefix.Length)); }
             }
-            foreach (var fingerprint in matchLocalReports ? result.fingerprints : Enumerable.Empty<string>())
+            if (!matchLocalReports || result.fingerprints.Count == 0) return result;
+            foreach (var file in ReportHistory().OrderByDescending(f => f.LastWriteTimeUtc))
             {
-                var path = Path.Combine(ReportsFolder, fingerprint + ".json");
-                if (!File.Exists(path)) continue;
+                string fingerprint = file.Name.Substring(0, 32);
+                if (!result.fingerprints.Contains(fingerprint)) continue;
                 try
                 {
-                    var report = JsonUtility.FromJson<GuardReport>(File.ReadAllText(path));
-                    if (report != null && report.BuildFingerprint == fingerprint) result.matchingReports.Add(path);
+                    var report = JsonUtility.FromJson<GuardReport>(File.ReadAllText(file.FullName));
+                    if (report != null && report.BuildFingerprint == fingerprint) result.matchingReports.Add(file.FullName);
                 }
                 catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is ArgumentException) { }
             }

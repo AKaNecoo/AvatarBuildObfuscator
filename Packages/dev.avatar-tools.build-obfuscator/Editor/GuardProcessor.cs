@@ -262,7 +262,13 @@ namespace AvatarTools.Obfuscation.Editor
             // MMD worlds can bind external clips to the original face path (often Body).
             // Internal clip rewriting cannot update those world-owned paths.
             if (!settings.RenameMmdObjectNames)
-                foreach (var renderer in mmdRenderers) protectPath(renderer.transform);
+                foreach (var renderer in mmdRenderers)
+                {
+                    protectPath(renderer.transform);
+                    if (settings.AuditBuild)
+                        for (var t = renderer.transform; t != null && t != root.transform; t = t.parent)
+                            mmdPaths.Add(t);
+                }
             else if (mmdRenderers.Count != 0)
                 report.Note("允许混淆 MMD 对象名称与路径，仍保留兼容形变名称及全表数据和索引；外部固定对象路径可能失效");
             if (unknownDriver && settings.HasSubtreeOverrides)
@@ -548,6 +554,7 @@ namespace AvatarTools.Obfuscation.Editor
                     report.PreservedMmdRenderers++;
                     if (settings.ModeFor(renderer) == ProtectionMode.Conservative)
                     {
+                        preservedShapeTables[renderer] = RetentionReason.MmdTable;
                         report.ShapesAfter += source.blendShapeCount;
                         report.PreservedMmdShapeNames += source.blendShapeCount;
                         report.Note(renderer.name + "：保守模式保留 MMD 网格全部形变名称、数据与索引");
@@ -555,9 +562,15 @@ namespace AvatarTools.Obfuscation.Editor
                     }
                     report.Note(renderer.name + "：保留 MMD 兼容形变名称及全表数据、索引，仅混淆其他形变名称");
                 }
-                if (unknownDriver && settings.ModeFor(renderer) == ProtectionMode.Conservative || settings.Exclusions.Contains(renderer) || meshSwaps.Contains(renderer) ||
-                    ResolveRenderers(root.transform, AnimationUtility.CalculateTransformPath(renderer.transform, root.transform)).Count() != 1)
+                string reason = null;
+                if (settings.Exclusions.Contains(renderer)) reason = RetentionReason.ExcludedRenderer;
+                else if (meshSwaps.Contains(renderer)) reason = RetentionReason.MeshSwap;
+                else if (unknownDriver && settings.ModeFor(renderer) == ProtectionMode.Conservative) reason = RetentionReason.Unknown;
+                else if (ResolveRenderers(root.transform, AnimationUtility.CalculateTransformPath(renderer.transform, root.transform)).Count() != 1)
+                    reason = RetentionReason.DuplicatePath;
+                if (reason != null)
                 {
+                    preservedShapeTables[renderer] = reason;
                     report.ShapesAfter += source.blendShapeCount;
                     if (mmdRenderers.Contains(renderer)) report.PreservedMmdShapeNames += source.blendShapeCount;
                     report.Note(renderer.name + "：未知驱动、手动排除、网格替换或重复路径，形变保留");
@@ -699,6 +712,7 @@ namespace AvatarTools.Obfuscation.Editor
                 // No renderer assignment has happened for data-read failures.
                 if (copy != null && !owned.Contains(copy)) Object.DestroyImmediate(copy);
                 if (renderer.sharedMesh != source) throw;
+                preservedShapeTables[renderer] = RetentionReason.Layout;
                 report.ShapesAfter += source.blendShapeCount;
                 if (mmdRenderers.Contains(renderer)) report.PreservedMmdShapeNames += source.blendShapeCount;
                 report.Note(renderer.name + "：" + exception.GetType().Name + "，保留原形变（" + exception.Message + "）");
