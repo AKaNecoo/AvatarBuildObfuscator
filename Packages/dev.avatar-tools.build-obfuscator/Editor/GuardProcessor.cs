@@ -85,7 +85,7 @@ namespace AvatarTools.Obfuscation.Editor
         public int NativeAudioCopies, NativeTextureCopies;
         public int ShuffledShapeMeshes, ShuffledSiblingGroups, ReorderedGameObjects;
         public int PrunedEmptyShapes, RemovedEmptyShapeCurves, MergedShapePairs, TransformedUvMeshes;
-        public int MergedShapeGroups;
+        public int MergedShapeGroups, RemovedMergedShapeCurves;
         public int PreservedMmdRenderers, PreservedMmdShapeNames, RenamedMmdShapeNames;
         public int TransformedUvMaterials, TransformedUvTextures, DecodedUvTextures;
         public int LosslessCompressedUvTextures, RecompressedUvTextures;
@@ -705,8 +705,14 @@ namespace AvatarTools.Obfuscation.Editor
                 }
                 shapeRenames[renderer] = renameMap;
                 BuildComparison.RecordShapeChanges(renderer, renameMap, names, merges);
-                removedShapeCurves[renderer] = new HashSet<string>(Enumerable.Range(0, count)
-                    .Where(i => empty[i] || mergedAway.Contains(i)).Select(i => names[i]), StringComparer.Ordinal);
+                if (mergedAway.Count != 0 || empty.Any(x => x))
+                {
+                    var removals = new Dictionary<string, ShapeRemoval>(StringComparer.Ordinal);
+                    for (int i = 0; i < count; i++)
+                        if (empty[i]) removals.Add(names[i], ShapeRemoval.Empty);
+                    foreach (int i in mergedAway) removals.Add(names[i], ShapeRemoval.Merged);
+                    removedShapeCurves[renderer] = removals;
+                }
                 UpdateDescriptor(renderer, renameMap, newIndices);
                 report.FrozenShapes += freeze.Count(x => x);
                 report.PrunedEmptyShapes += empty.Count(x => x);
@@ -941,8 +947,7 @@ namespace AvatarTools.Obfuscation.Editor
             var curves = new List<AnimationCurve>();
             foreach (var binding in AnimationUtility.GetCurveBindings(source))
             {
-                if (RemoveShapeBinding(binding, relativeRoot))
-                { oldBindings.Add(binding); report.RemovedEmptyShapeCurves++; continue; }
+                if (RemoveShapeBinding(binding, relativeRoot)) { oldBindings.Add(binding); continue; }
                 var mapped = MapBinding(binding, relativeRoot);
                 if (mapped.propertyName == binding.propertyName && mapped.path == binding.path) continue;
                 oldBindings.Add(binding); newBindings.Add(mapped);
@@ -982,8 +987,8 @@ namespace AvatarTools.Obfuscation.Editor
         {
             if (IsShapeBinding(binding))
             {
-                var targets = ResolveRenderers(relativeRoot, sdkResourceCompletion ? MapPath(binding.path, relativeRoot) : binding.path).ToArray();
-                if (targets.Length == 1 && shapeRenames.TryGetValue(targets[0], out var names) &&
+                var targets = ResolveRenderers(relativeRoot, sdkResourceCompletion ? MapPath(binding.path, relativeRoot) : binding.path);
+                if (targets.Count() == 1 && shapeRenames.TryGetValue(targets.First(), out var names) &&
                     names.TryGetValue(binding.propertyName.Substring(11), out var name)) binding.propertyName = "blendShape." + name;
             }
             var path = MapPath(binding.path, relativeRoot);

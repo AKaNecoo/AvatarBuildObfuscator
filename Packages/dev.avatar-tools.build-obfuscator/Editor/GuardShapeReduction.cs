@@ -14,7 +14,9 @@ namespace AvatarTools.Obfuscation.Editor
 {
     public sealed partial class GuardProcessor
     {
-        private readonly Dictionary<SkinnedMeshRenderer, HashSet<string>> removedShapeCurves = new Dictionary<SkinnedMeshRenderer, HashSet<string>>();
+        private enum ShapeRemoval { Empty, Merged }
+        private readonly Dictionary<SkinnedMeshRenderer, Dictionary<string, ShapeRemoval>> removedShapeCurves =
+            new Dictionary<SkinnedMeshRenderer, Dictionary<string, ShapeRemoval>>();
         private readonly Dictionary<SkinnedMeshRenderer, HashSet<string>> fixedShapeNames = new Dictionary<SkinnedMeshRenderer, HashSet<string>>();
 
         // Animator float parameters can also start with "blendShape.".
@@ -140,9 +142,13 @@ namespace AvatarTools.Obfuscation.Editor
 
         private bool RemoveShapeBinding(EditorCurveBinding binding, Transform relativeRoot)
         {
-            if (!IsShapeBinding(binding)) return false;
-            var targets = ResolveRenderers(relativeRoot, sdkResourceCompletion ? MapPath(binding.path, relativeRoot) : binding.path).ToArray();
-            return targets.Length == 1 && removedShapeCurves.TryGetValue(targets[0], out var removed) && removed.Contains(binding.propertyName.Substring(11));
+            if (removedShapeCurves.Count == 0 || !IsShapeBinding(binding)) return false;
+            var targets = ResolveRenderers(relativeRoot, sdkResourceCompletion ? MapPath(binding.path, relativeRoot) : binding.path);
+            if (targets.Count() != 1 || !removedShapeCurves.TryGetValue(targets.First(), out var removed) ||
+                !removed.TryGetValue(binding.propertyName.Substring(11), out var reason)) return false;
+            if (reason == ShapeRemoval.Empty) report.RemovedEmptyShapeCurves++;
+            else report.RemovedMergedShapeCurves++;
+            return true;
         }
     }
 }
