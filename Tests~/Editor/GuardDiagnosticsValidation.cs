@@ -36,6 +36,7 @@ namespace AvatarTools.Obfuscation.Validation
             Run("Preset apply cannot overwrite identity or object references", PresetIsolation);
             Run("Only the exact constant optimizer duration sentinel is classified", DurationPlaceholder);
             Run("Comparison samples synchronized pairs and unrelated renderers together", CompareMergedShapes);
+            Run("A root-level name cannot hide a broken nested Animator binding", NestedBindingMismatch);
             Run("Retained names report MMD and explicit exclusions separately", AuditRetentionReasons);
             Run("Deterministic fingerprints keep separate build histories", RepeatedAudit);
             Directory.CreateDirectory(Path.GetDirectoryName(output));
@@ -154,6 +155,23 @@ namespace AvatarTools.Obfuscation.Validation
             Check(report.AuditEntries.Any(e => e.name == "blink" && e.reason == "MMD-compatible shape name"), "MMD shape not identified");
             Check(report.AuditEntries.Any(e => e.name == "Sleeve" && e.reason == "Renderer excluded from shape processing"),
                 "Manual exclusion not identified");
+        }
+
+        private static void NestedBindingMismatch()
+        {
+            var root = Root();
+            Renderer(root, "Body", Mesh("Drive"));
+            var child = new GameObject("Child");
+            child.transform.SetParent(root.transform, false);
+            Controller(child, Clip("Body", "Drive"));
+            root.AddComponent<VRCAvatarDescriptor>();
+            using (var comparison = new BuildComparison())
+            {
+                var result = comparison.Run(root);
+                Check(result.status == "differences-found" && result.missingBindings >= 1 &&
+                    result.problems.Any(p => p.Contains("Unresolved animation binding: Child /")),
+                    "Nested clip accidentally resolved against the avatar root: " + result.error + string.Join(", ", result.problems));
+            }
         }
 
         private static void CompareMergedShapes()
