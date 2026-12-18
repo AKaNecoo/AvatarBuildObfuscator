@@ -233,7 +233,6 @@ namespace AvatarTools.Obfuscation.Editor
             if (settings.ReorderBonePalette) TimeStage("bone-palettes", ReorderBonePalettes);
             if (settings.TransformUv) TimeStage("uv-textures", TransformUvTextures);
             TimeStage("metadata", () => EmbedBuildMetadata());
-            BuildComparison.RecordShapeNames(shapeRenames, report.MergedShapePairs > 0);
             if (settings.AuditBuild) AuditOutput("ndmf-pass");
             BuildAuditCompletion.Register(root, this);
             return report;
@@ -679,6 +678,7 @@ namespace AvatarTools.Obfuscation.Editor
                     renderer.SetBlendShapeWeight(i, weights[retained[i]]);
                 }
                 shapeRenames[renderer] = renameMap;
+                BuildComparison.RecordShapeChanges(renderer, renameMap, names, merges);
                 removedShapeCurves[renderer] = new HashSet<string>(Enumerable.Range(0, count)
                     .Where(i => empty[i] || mergedAway.Contains(i)).Select(i => names[i]), StringComparer.Ordinal);
                 UpdateDescriptor(renderer, renameMap, newIndices);

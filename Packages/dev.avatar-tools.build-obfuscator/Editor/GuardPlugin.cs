@@ -49,7 +49,11 @@ namespace AvatarTools.Obfuscation.Editor
                         if (state.Settings == null) return;
                         var containerPath = UnityEditor.AssetDatabase.GetAssetPath(context.AssetSaver.CurrentContainer);
                         var processor = GuardProcessor.PrepareNdmfBuild(context.AvatarRootObject, state.Settings,
-                            asset => context.AssetSaver.SaveAsset(asset),
+                            asset =>
+                            {
+                                context.AssetSaver.SaveAsset(asset);
+                                BuildComparison.TrackInMemoryCopy(asset);
+                            },
                             string.IsNullOrEmpty(containerPath) ? null : System.IO.Path.GetDirectoryName(containerPath),
                             UnityEditor.EditorUserBuildSettings.activeBuildTarget == UnityEditor.BuildTarget.StandaloneWindows64);
                         using (context.OpenSerializationScope())

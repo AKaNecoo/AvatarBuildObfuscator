@@ -59,7 +59,12 @@ namespace AvatarTools.Obfuscation.Editor
                 var result = session.Run(source);
                 baseline.image = session.Render(false); obfuscated.image = session.Render(true);
                 string outcome = result.status == "sample-checks-passed" ? T("采样检查通过", "Sample checks passed", "サンプル検査に合格") : result.status == "source-change-detected" ? T("检测到源数据变化，请查看结果", "Source changes detected; inspect the result", "元データの変更を検出。結果をご確認ください") : result.status == "failed" ? T("检查未完成", "Check did not complete", "検査が完了しませんでした") : T("检测到差异，请查看结果", "Differences detected; inspect the result", "差分を検出。結果をご確認ください");
+                if (result.inMemoryOnly)
+                    outcome += "\n" + T("检测到未保存的资源。仅在内存中对照，未验证文件导入与保存。",
+                        "Unsaved assets detected. In-memory comparison only. File import and persistence were skipped.",
+                        "未保存アセットを検出したため、メモリ上でのみ比較しました。ファイルのインポートと保存は未検証です。");
                 status.text = outcome + "\n" + T("几何采样／最大位置差／未解析绑定", "Geometry samples / maximum position delta / unresolved bindings", "形状サンプル・最大位置差・未解決のバインド") + ": " + result.geometrySamples + " / " + result.maximumPositionError + " / " + result.missingBindings +
+                    "\n" + T("形变采样数／其中合并对", "Shape samples / including merged pairs", "形状サンプル数・うち統合ペア") + ": " + result.shapeSamples + " / " + result.mergedShapeSamples +
                     "\n" + T("源内存未变／源文件未变／检查文件数", "Source memory unchanged / source files unchanged / files checked", "元メモリ不変・元ファイル不変・検査ファイル数") + ": " + result.sourceMemoryUnchanged + " / " + result.sourceFilesUnchanged + " / " + result.sourceFilesChecked +
                     "\n" + (result.error ?? "") + "\n" + string.Join("\n", result.problems);
             }

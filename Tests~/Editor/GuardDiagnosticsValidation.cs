@@ -7,6 +7,7 @@ using System.Linq;
 using AvatarTools.Obfuscation.Editor;
 using UnityEditor;
 using UnityEngine;
+using VRC.SDK3.Avatars.Components;
 using Object = UnityEngine.Object;
 
 namespace AvatarTools.Obfuscation.Validation
@@ -34,6 +35,7 @@ namespace AvatarTools.Obfuscation.Validation
             Run("Metadata scanner rejects path-like fingerprints", InvalidFingerprint);
             Run("Preset apply cannot overwrite identity or object references", PresetIsolation);
             Run("Only the exact constant optimizer duration sentinel is classified", DurationPlaceholder);
+            Run("Comparison samples synchronized pairs and unrelated renderers together", CompareMergedShapes);
             Directory.CreateDirectory(Path.GetDirectoryName(output));
             File.WriteAllText(output, JsonUtility.ToJson(results, true)); return JsonUtility.ToJson(results, true);
         }
@@ -116,6 +118,36 @@ namespace AvatarTools.Obfuscation.Validation
             var b = Root().GetComponent<AvatarBuildObfuscator>(); b.userName = "Other identity"; b.rightsContact = "other@example.org";
             preset.Apply(b);
             Check(b.userName == "Other identity" && b.rightsContact == "other@example.org" && !b.reorderBonePalette && b.experimentalUvTransform && b.renameMmdObjectNames, "Preset overwrote identity or failed to apply operations");
+        }
+
+        private static void CompareMergedShapes()
+        {
+            var root = Root();
+            var marker = root.GetComponent<AvatarBuildObfuscator>();
+            marker.freezeUnusedBlendShapes = false;
+            marker.mergeSynchronizedBlendShapes = true;
+            var face = Renderer(root, "Face", Mesh("Left", "Right"));
+            var other = Renderer(root, "Other", Mesh("Third", "Fourth"));
+            var sourceMesh = face.sharedMesh;
+            face.SetBlendShapeWeight(0, 11);
+            face.SetBlendShapeWeight(1, 11);
+            var clip = Clip("Face", "Left");
+            AnimationUtility.SetEditorCurve(clip, EditorCurveBinding.FloatCurve("Face", typeof(SkinnedMeshRenderer),
+                "blendShape.Right"), AnimationCurve.Linear(0, 0, 1, 50));
+            Controller(root, clip);
+            root.AddComponent<VRCAvatarDescriptor>();
+            using (var comparison = new BuildComparison())
+            {
+                var result = comparison.Run(root);
+                Check(result.status == "sample-checks-passed", result.error + " " + string.Join(", ", result.problems));
+                Check(result.inMemoryOnly, "Unsaved source graph entered the asset saver");
+                Check(result.mergedShapeSamples == 1 && result.shapeSamples == 3,
+                    "Missing synchronized or independent shape sample: " + result.mergedShapeSamples + "/" + result.shapeSamples);
+            }
+            Check(sourceMesh != null && face.sharedMesh == sourceMesh && !EditorUtility.IsPersistent(sourceMesh),
+                "Diagnostic cleanup adopted or removed a source mesh");
+            Check(face.GetBlendShapeWeight(0) == 11 && face.GetBlendShapeWeight(1) == 11 &&
+                other.GetBlendShapeWeight(0) == 0, "Source weights changed");
         }
 
         private static void DurationPlaceholder()
