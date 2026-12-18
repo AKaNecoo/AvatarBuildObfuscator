@@ -25,7 +25,7 @@ namespace AvatarTools.Obfuscation.Validation
             AssetDatabase.Refresh();
             results = new Results();
             foreach (ProtectionMode mode in Enum.GetValues(typeof(ProtectionMode)))
-                Run("Serialized audio, menu and mask references: " + mode, () => BundleRoundTrip(mode));
+                Run("Serialized shape animation, audio, menu and mask references: " + mode, () => BundleRoundTrip(mode));
             Directory.CreateDirectory(Path.GetDirectoryName(output));
             var json = JsonUtility.ToJson(results, true);
             File.WriteAllText(output, json);
@@ -57,7 +57,14 @@ namespace AvatarTools.Obfuscation.Validation
             root.AddComponent<MeshRenderer>().sharedMaterial = material;
             root.AddComponent<MeshFilter>().sharedMesh = Mesh();
             var audio = CreateNativeAudioFixture(folder + "/Audio.wav", AudioClipLoadType.DecompressOnLoad);
-            var controller = Controller(root, Track(new AnimationClip { name = "AudioMotion" }));
+            marker.mergeSynchronizedBlendShapes = true;
+            var shapeMesh = Mesh("Upper", "Middle", "Lower");
+            Renderer(root, "Face", shapeMesh);
+            var motion = Clip("Face", "Upper", "AudioMotion");
+            foreach (string shape in new[] { "Middle", "Lower" })
+                AnimationUtility.SetEditorCurve(motion, EditorCurveBinding.FloatCurve("Face", typeof(SkinnedMeshRenderer),
+                    "blendShape." + shape), AnimationCurve.Linear(0, 0, 1, 50));
+            var controller = Controller(root, motion);
             var state = controller.layers[0].stateMachine.defaultState;
             var play = state.AddStateMachineBehaviour<VRCAnimatorPlayAudio>();
             using (var data = new SerializedObject(play))
@@ -102,7 +109,18 @@ namespace AvatarTools.Obfuscation.Validation
                 var notice = loaded.GetTag(GuardProcessor.NoticeTag, false, "");
                 Check(notice.Contains("Resource label: avtr_12345678-1234-1234-1234-123\n") &&
                     !notice.Contains("123456789abc"), "Unexpected public label");
-                var behaviour = instance.GetComponent<Animator>().GetBehaviours<VRCAnimatorPlayAudio>().Single();
+                var animator = instance.GetComponent<Animator>();
+                var face = instance.GetComponentInChildren<SkinnedMeshRenderer>(true);
+                Check(face != null && face.sharedMesh.blendShapeCount == 1, "Bundle lost synchronized reduction");
+                var clip = animator.runtimeAnimatorController.animationClips.Single();
+                foreach (float time in new[] { .25f, .75f })
+                {
+                    clip.SampleAnimation(instance, time);
+                    Check(Mathf.Abs(face.GetBlendShapeWeight(0) - time * 50) < .001f, "Merged curve lost its binding");
+                    var expected = new Vector3(.1f, .03f, .02f) * (3 * time * .5f);
+                    Check(Vector3.Distance(Baked(face).vertices[0], expected) < .0001f, "Reloaded grouped geometry changed");
+                }
+                var behaviour = animator.GetBehaviours<VRCAnimatorPlayAudio>().Single();
                 using (var data = new SerializedObject(behaviour))
                 {
                     var clips = data.FindProperty("Clips");
