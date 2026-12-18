@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.8.9-beta.1 — 2026-12-18
+
+- Keep local menu controls and Animator parameters linked when asset renaming is off.
+- Limit the username in material notices to the public name prefix. Preserve unsaved source assets during build comparisons.
+- Stream BlendShape frames during vertex reordering and isolate meshes with additional vertex streams.
+- Check nested Animator bindings, sample synchronized shape pairs and verify rotated compressed textures at every mip.
+- Filter retained names by reason and keep separate reports for builds with the same fingerprint.
+
 ## 0.8.8 — 2026-11-30
 
 - Promote the tested 0.8.8-beta.1 fix for missing Animator audio references in Unity 6.0 Windows builds.
