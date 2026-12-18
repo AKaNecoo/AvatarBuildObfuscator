@@ -8,6 +8,7 @@ using AvatarTools.Obfuscation.Editor;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.Rendering;
 using VRC.SDK3.Avatars.Components;
 using Object = UnityEngine.Object;
 
@@ -35,6 +36,7 @@ namespace AvatarTools.Obfuscation.Validation
             Run("Native viseme zero shapes retain their contracts", NativeEmptyShape);
             Run("Manual zero shapes and SDK proxy-bound shapes retain names", PreservedEmptyShapes);
             Run("An Animator parameter with a shape-like name survives zero pruning", ShapeLikeAnimatorParameter);
+            Run("Removing zero-weight shapes preserves split vertex streams", PreserveSplitStreams);
             Run("Equal dynamic curves merge without changing sampled geometry", () => SynchronizedShapes("equal"));
             Run("Different initial weights prevent dynamic merging", () => SynchronizedShapes("weights"));
             Run("Different animation curves prevent dynamic merging", () => SynchronizedShapes("curves"));
@@ -262,6 +264,31 @@ namespace AvatarTools.Obfuscation.Validation
                 "A parameter curve was mistaken for a mesh shape");
             Check(mesh.blendShapeCount == 1 && controller.parameters.Single().name == name &&
                 AnimationUtility.GetCurveBindings(clip).Single().propertyName == name, "Original parameter graph changed");
+        }
+
+        private static void PreserveSplitStreams()
+        {
+            var root = Root();
+            var source = Track(new Mesh());
+            source.SetVertexBufferParams(3,
+                new VertexAttributeDescriptor(VertexAttribute.Position, VertexAttributeFormat.Float32, 3),
+                new VertexAttributeDescriptor(VertexAttribute.Normal, VertexAttributeFormat.Float32, 3, 1),
+                new VertexAttributeDescriptor(VertexAttribute.Color, VertexAttributeFormat.UNorm8, 4, 2));
+            source.SetVertexBufferData(new[] { Vector3.zero, Vector3.up, Vector3.right }, 0, 0, 3, 0);
+            source.SetVertexBufferData(Enumerable.Repeat(Vector3.forward, 3).ToArray(), 0, 0, 3, 1);
+            source.SetVertexBufferData(new uint[] { 1234, 5678, 9000 }, 0, 0, 3, 2);
+            source.triangles = new[] { 0, 1, 2 };
+            source.AddBlendShapeFrame("Unused", 100, new[] { Vector3.up, Vector3.right, Vector3.zero }, null, null);
+            var renderer = Renderer(root, "Clothes", source);
+            var report = Process(root);
+            var output = renderer.sharedMesh;
+            Check(report.FrozenShapes == 1 && output.blendShapeCount == 0 && source.blendShapeCount == 1, "Shape not removed on copy");
+            Check(output.GetVertexAttributes().SequenceEqual(source.GetVertexAttributes()), "Vertex layout changed");
+            using (var original = UnityEngine.Mesh.AcquireReadOnlyMeshData(source))
+            using (var copied = UnityEngine.Mesh.AcquireReadOnlyMeshData(output))
+                for (int i = 0; i < source.vertexBufferCount; i++)
+                    Check(original[0].GetVertexData<byte>(i).ToArray().SequenceEqual(copied[0].GetVertexData<byte>(i).ToArray()),
+                        "Vertex stream bytes changed");
         }
 
         private static void SynchronizedShapes(string variant)

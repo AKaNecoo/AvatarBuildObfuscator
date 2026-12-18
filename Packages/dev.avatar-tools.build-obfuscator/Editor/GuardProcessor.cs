@@ -631,35 +631,45 @@ namespace AvatarTools.Obfuscation.Editor
                 { report.ShapesAfter += count; if (keepMmdTable) report.PreservedMmdShapeNames += count; return; }
                 copy = Object.Instantiate(source);
                 copy.name = settings.RenameAssets ? NewName() : source.name;
-                var vertices = source.vertices;
-                var normals = source.normals;
-                var tangents = source.tangents;
-                var dv = new Vector3[source.vertexCount];
-                var dn = new Vector3[source.vertexCount];
-                var dt = new Vector3[source.vertexCount];
-                copy.ClearBlendShapes();
-                for (int i = 0; i < count; i++)
+                // Zero-weight removals do not change the base mesh. In particular, avoid
+                // round-tripping packed position/normal/tangent streams through float arrays.
+                int[] baking = Enumerable.Range(0, count).Where(i => freeze[i] && weights[i] != 0f).ToArray();
+                Vector3[] dv = null, dn = null, dt = null;
+                if (baking.Length > 0 || retained.Length > 0)
                 {
-                    if (!freeze[i]) continue;
-                    for (int frame = 0; frame < source.GetBlendShapeFrameCount(i); frame++)
+                    dv = new Vector3[source.vertexCount];
+                    dn = new Vector3[source.vertexCount];
+                    dt = new Vector3[source.vertexCount];
+                }
+                copy.ClearBlendShapes();
+                if (baking.Length > 0)
+                {
+                    var vertices = source.vertices;
+                    var normals = source.normals;
+                    var tangents = source.tangents;
+                    // Only ordinary single-frame shapes at frame weight 100 qualify.
+                    foreach (int i in baking)
                     {
-                        source.GetBlendShapeFrameVertices(i, frame, dv, dn, dt);
-                        if (freeze[i])
+                        source.GetBlendShapeFrameVertices(i, 0, dv, dn, dt);
+                        float factor = weights[i] / 100f;
+                        for (int v = 0; v < vertices.Length; v++)
                         {
-                            float factor = weights[i] / 100f;
-                            for (int v = 0; v < vertices.Length; v++)
+                            vertices[v] += dv[v] * factor;
+                            if (normals.Length == vertices.Length) normals[v] += dn[v] * factor;
+                            if (tangents.Length == vertices.Length)
                             {
-                                vertices[v] += dv[v] * factor;
-                                if (normals.Length == vertices.Length) normals[v] += dn[v] * factor;
-                                if (tangents.Length == vertices.Length)
-                                {
-                                    var tangent = tangents[v];
-                                    tangent.x += dt[v].x * factor; tangent.y += dt[v].y * factor; tangent.z += dt[v].z * factor;
-                                    tangents[v] = tangent;
-                                }
+                                var tangent = tangents[v];
+                                tangent.x += dt[v].x * factor; tangent.y += dt[v].y * factor; tangent.z += dt[v].z * factor;
+                                tangents[v] = tangent;
                             }
                         }
                     }
+                    if (vertices.Any(v => !Finite(v)) || normals.Any(v => !Finite(v)) ||
+                        tangents.Any(t => !Finite(new Vector3(t.x, t.y, t.z))))
+                        throw new InvalidOperationException("Non-finite baked mesh data");
+                    copy.vertices = vertices;
+                    if (normals.Length == vertices.Length) copy.normals = normals;
+                    if (tangents.Length == vertices.Length) copy.tangents = tangents;
                 }
                 foreach (int i in retained)
                     for (int frame = 0; frame < source.GetBlendShapeFrameCount(i); frame++)
@@ -675,10 +685,6 @@ namespace AvatarTools.Obfuscation.Editor
                         }
                         copy.AddBlendShapeFrame(outputNames[i], source.GetBlendShapeFrameWeight(i, frame), dv, dn, dt);
                     }
-                if (vertices.Any(v => !Finite(v))) throw new InvalidOperationException("非有限顶点数据");
-                copy.vertices = vertices;
-                if (normals.Length == vertices.Length) copy.normals = normals;
-                if (tangents.Length == vertices.Length) copy.tangents = tangents;
                 // Keep author-provided bounds; tightening them can cause animation culling.
                 copy.bounds = source.bounds;
                 Own(copy);
