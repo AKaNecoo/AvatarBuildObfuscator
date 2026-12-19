@@ -1,5 +1,15 @@
 # Testing and validation
 
+## 0.8.9-beta.6
+
+All 263 synthetic Editor cases passed in each of Linear and Gamma on Unity 6000.0.67f1, Windows x64, Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. Gamma used the unpacked local VPM ZIP.
+
+The comparison tests covered both modes with pose sampling on and off, pose restoration, an intentionally altered bind pose, a missing Humanoid Avatar, an empty submesh, missing geometry and custom mask paths. The SDK muscle mask's inactive sample paths were counted separately. A custom mask with the same name still reported unresolved active and inactive paths. Window checks covered all three languages, both preview images and cleanup on target change.
+
+A separate fixture reconstructed a Humanoid hierarchy and 72 skinned meshes from a prior Windows bundle. Each mode checked 53 assigned Human slots and 795,429 input vertices. The 330 mesh samples comprised 72 initial meshes, 42 shape samples and 216 posed meshes across the torso, arms and legs. Maximum measured position and normal differences were below 0.000001. Reusing the mesh buffers produced identical results apart from the timestamp. The original rig, mesh references and hierarchy were unchanged.
+
+This fixture had no source files to hash and omitted the original materials, full controller graph and project plugins. Unity 2022.3, the complete source project, upload time and VRChat client behavior were not retested.
+
 ## 0.8.9-beta.5
 
 All 254 synthetic Editor cases passed in each of Gamma and Linear on Unity 6000.0.67f1, Windows x64, Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. Linear used the unpacked local VPM ZIP. Only the bundled README changed after that run. Both modes covered nested namesakes, protected bones and accessories, duplicate paths, disabled bone renaming, animation bindings and MMD path preservation. The report window checks covered 11 new retention reasons in all three languages.

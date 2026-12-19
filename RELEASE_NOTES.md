@@ -1,14 +1,14 @@
 ## 中文
 
-- 修复配件与人形骨骼同名时，Humanoid 重建失败、大量对象保留原名的问题。
-- 构建报告细分骨骼、蒙皮、重名路径等保留原因。
+- 对照检查新增人形骨骼、蒙皮和可选的躯干、双臂、双腿姿势采样。
+- 区分未采样和实际差异，修复 SDK 肌肉遮罩路径误报。
 
 ## English
 
-- Fix Humanoid rebuild failures when accessories share a bone name.
-- Show why rig, skinning and ambiguous hierarchy paths kept their names.
+- Check Humanoid bindings and skinning with optional torso, arm and leg poses.
+- Distinguish missing samples from differences and fix false warnings for the SDK muscle mask.
 
 ## 日本語
 
-- アクセサリーと人型ボーンの名前が重なると Humanoid の再構築に失敗する問題を修正。
-- ボーン、スキニング、重複パスなど、名前を保持した理由をビルドレポートに表示。
+- 人型ボーンとスキニングの比較、体幹・両腕・両脚のポーズ検査を追加。
+- 未検査と差分を区別し、SDK の筋肉マスクによる誤警告を修正。

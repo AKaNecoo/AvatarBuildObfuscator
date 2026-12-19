@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.9-beta.6 — 2026-12-19
+
+- Compare Humanoid bindings, scale and skinning references in the test window. Optionally sample torso, arm and leg poses, with separate results for each group.
+- Distinguish insufficient samples from differences and count inactive SDK muscle mask placeholders separately.
+- Reuse two mesh buffers during comparisons and clear stale previews when the selected avatar changes.
+
 ## 0.8.9-beta.5 — 2026-12-19
 
 - Fix Humanoid rebuilds blocked by accessories sharing a bone name. Resolve single-root rigs against the original Animator and check all bone bindings after rebinding.
