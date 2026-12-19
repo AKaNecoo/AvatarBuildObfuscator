@@ -14,6 +14,36 @@ ci = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ci)
 
 
+class DocumentationTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.manifest = json.loads((ci.PACKAGE / "package.json").read_text(encoding="utf-8-sig"))
+
+    def test_beta_has_current_changelog_and_validation_notes(self):
+        version = self.manifest["version"]
+        if "-beta." not in version:
+            self.skipTest("Stable releases may reference the tested beta.")
+        for name in ("CHANGELOG.md", "TESTING.md"):
+            with self.subTest(document=name):
+                text = (ROOT / name).read_text(encoding="utf-8-sig")
+                heading = next(line for line in text.splitlines() if line.startswith("## "))
+                self.assertEqual(heading.split()[1], version)
+
+    def test_readmes_list_minimum_requirements_without_sdk_test_builds(self):
+        deps = self.manifest["vpmDependencies"]
+        minimums = [self.manifest["unity"]]
+        for package in ("com.vrchat.avatars", "nadena.dev.ndmf"):
+            minimums.append(deps[package].split()[0].removeprefix(">="))
+        paths = [ROOT / name for name in ("README.md", "README.en.md", "README.ja.md")]
+        for path in paths + [ci.PACKAGE / "README.md"]:
+            with self.subTest(document=str(path.relative_to(ROOT))):
+                text = path.read_text(encoding="utf-8-sig")
+                for version in minimums:
+                    self.assertIn(version, text)
+                self.assertNotRegex(text, r"(?i)\bSDK\s+v?\d+\.\d+\.\d+-(?:alpha|beta|rc)\b",
+                                    "Put the tested SDK build in TESTING.md.")
+
+
 class PackageTests(unittest.TestCase):
     def setUp(self):
         (ROOT / "Artifacts").mkdir(exist_ok=True)
