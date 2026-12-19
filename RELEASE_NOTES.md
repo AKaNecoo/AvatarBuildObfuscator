@@ -1,17 +1,14 @@
 ## 中文
 
-- 加快资源引用扫描，避免重复遍历循环引用。
-- 构建报告新增名称混淆覆盖率、未匹配名称筛选和源资源引用列表入口。
-- 补充 SDK 阶段的副本检查、声明更新和资源保存耗时。
+- Unity 6.0 下，Windows x64 构建可为 NDMF 生成的部分 Crunch 贴图复制改名，需使用 Direct3D 11。
+- 构建报告显示已验证的 Crunch 副本数，可筛掉名称仅为 `(Clone)` 的资源。
 
 ## English
 
-- Speed up dependency scans and handle cyclic managed references.
-- View name coverage and filter unmatched names or source references in build reports.
-- Show SDK-stage timings for copied asset checks, metadata updates and saves.
+- Rename verified copies of eligible NDMF-generated Crunch textures on Unity 6.0 with Direct3D 11 for Windows x64.
+- Show the Crunch copy count and filter out resources named exactly `(Clone)` in build reports.
 
 ## 日本語
 
-- アセット参照の走査を高速化し、循環参照の重複走査を防止。
-- ビルドレポートに名前の難読化率を追加。変更名に一致しない項目や元アセット参照を絞り込み可能。
-- SDK 段階の複製アセット確認、声明の更新、保存にかかる時間を表示。
+- Unity 6.0 の Windows x64 ビルドで、NDMF が生成した一部の Crunch テクスチャを複製し、検証後に改名。Direct3D 11 が必要です。
+- ビルドレポートに検証済みの Crunch コピー数を表示。名前が `(Clone)` だけのアセットを非表示にできます。

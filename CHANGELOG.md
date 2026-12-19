@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.9-beta.4 — 2026-12-19
+
+- Rename verified independent copies of readable DXT1 and DXT5 Crunch textures saved by NDMF during Windows x64 builds on Unity 6.0 with Direct3D 11. Retain the original reference if verification fails.
+- Report verified Crunch copies and let users hide unmatched resources named exactly `(Clone)` without changing coverage totals.
+
 ## 0.8.9-beta.3 — 2026-12-19
 
 - Reduce serialized property traversal while preserving animation and material references. Handle cycles in managed references.

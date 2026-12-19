@@ -1,5 +1,15 @@
 # Testing and validation
 
+## 0.8.9-beta.4
+
+All 242 synthetic Editor cases passed in each of Linear and Gamma on Unity 6000.0.67f1, Windows x64, Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. The Gamma run used the unpacked local VPM ZIP. Both modes passed the Windows AssetBundle reload check with an NDMF-saved Crunch texture, shared material masks, a menu icon, Animator audio and synchronized BlendShapes.
+
+The 18 new cases cover DXT1 and DXT5 Crunch copies, shared references, repeated SDK completion and preservation of dirty, mixed, foreign, unreadable or non-streaming mipmapped inputs. They also check disabled resource naming and a simulated non-Windows target. A separate report window check in all three languages excluded only the exact name `(Clone)`, kept `Mesh(Clone)` and preserved the totals.
+
+In a separate fixture, 13 readable Crunch textures from a previous Windows build were placed in individual NDMF containers. After SDK completion and a fresh bundle reload, all 13 had distinct assigned names in both modes. The compressed bytes, formats, mip settings and material/menu sharing matched the inputs. All 13 input containers and their metadata were unchanged.
+
+This fixture covers the selected textures only. The full source avatar, Unity 2022.3, other graphics backends, upload time and VRChat client behavior were not tested in this round.
+
 ## 0.8.9-beta.3
 
 All 224 synthetic Editor cases passed in both Gamma and Linear on Unity 6000.0.67f1, Windows x64, Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. New cases cover cyclic managed references, clip events and object keys, pre-existing obfuscated names and late output changes. The report window retained its category filters across language changes. Older reports remained readable.
