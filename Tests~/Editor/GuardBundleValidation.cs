@@ -34,7 +34,11 @@ namespace AvatarTools.Obfuscation.Validation
 
         private static void BundleRoundTrip(ProtectionMode mode)
         {
-            var folder = LateFolder();
+            // Reserve room for NDMF's nested generated directories on Windows.
+            string folder = AssetDatabase.GenerateUniqueAssetPath(Folder + "/Fixtures/Bundle");
+            Check(!string.IsNullOrEmpty(folder), "Cannot allocate a bundle fixture folder");
+            Directory.CreateDirectory(folder + "/Generated");
+            AssetDatabase.Refresh();
             var root = Root();
             var marker = root.GetComponent<AvatarBuildObfuscator>();
             marker.mode = mode;
@@ -54,6 +58,14 @@ namespace AvatarTools.Obfuscation.Validation
             var material = Track(new Material(CreateMaskShader(out _)));
             material.SetTexture("_ReflectionColorTex", mask);
             material.SetTexture("_MatCapBlendMask", mask);
+            Texture2D crunch = null;
+            if (GeneratedCrunchSupported)
+            {
+                // Pass a transient optimizer result to NDMF so its own saver creates the container.
+                crunch = Track(new Texture2D(2, 2));
+                EditorUtility.CopySerialized(CrunchFixture(folder, mode == ProtectionMode.Aggressive), crunch);
+                material.SetTexture("_MainTex", crunch);
+            }
             root.AddComponent<MeshRenderer>().sharedMaterial = material;
             root.AddComponent<MeshFilter>().sharedMesh = Mesh();
             var audio = CreateNativeAudioFixture(folder + "/Audio.wav", AudioClipLoadType.DecompressOnLoad);
@@ -79,7 +91,11 @@ namespace AvatarTools.Obfuscation.Validation
 
             using (new OverrideTemporaryDirectoryScope(folder + "/Generated"))
                 AvatarProcessor.ProcessAvatar(root);
+            if (crunch != null)
+                Check(AssetDatabase.IsSubAsset(crunch) && AssetDatabase.GetAssetPath(crunch).Contains("/_assets/"),
+                    "NDMF did not persist the generated texture");
             Check(new BuildAuditCompletion().OnPreprocessAvatar(root), "SDK completion failed");
+            if (crunch != null) CheckCrunchOutput(crunch, root.GetComponent<MeshRenderer>().sharedMaterial.GetTexture("_MainTex") as Texture2D);
             Check(root.GetComponent<AvatarBuildObfuscator>() == null, "Build marker remained on prefab");
             string prefabPath = folder + "/Avatar.prefab";
             Check(PrefabUtility.SaveAsPrefabAsset(root, prefabPath) != null, "Prefab save failed");
@@ -106,6 +122,7 @@ namespace AvatarTools.Obfuscation.Validation
                 var loaded = instance.GetComponent<MeshRenderer>().sharedMaterial;
                 Check(loaded != null && loaded.GetTexture("_ReflectionColorTex") == button.icon &&
                     loaded.GetTexture("_MatCapBlendMask") == button.icon, "Material masks lost their shared reference");
+                if (crunch != null) CheckCrunchOutput(crunch, loaded.GetTexture("_MainTex") as Texture2D);
                 var notice = loaded.GetTag(GuardProcessor.NoticeTag, false, "");
                 Check(notice.Contains("Resource label: avtr_12345678-1234-1234-1234-123\n") &&
                     !notice.Contains("123456789abc"), "Unexpected public label");

@@ -18,10 +18,16 @@ namespace AvatarTools.Obfuscation.Validation
     {
         public static string RunNativeTextureCopies(string output)
         {
+            Directory.CreateDirectory(Folder + "/Fixtures");
+            AssetDatabase.Refresh();
             results = new Results();
             foreach (ProtectionMode mode in new[] { ProtectionMode.Conservative, ProtectionMode.Aggressive })
             {
                 var selected = mode;
+                if (GeneratedCrunchSupported)
+                    foreach (string scenario in new[] { "DXT1", "DXT5", "mixed", "dirty", "foreign",
+                        "unreadable", "no-stream", "disabled", "other-target" })
+                        Run("Generated Crunch " + scenario + ": " + mode, () => GeneratedCrunch(selected, scenario));
                 Run("Native DXT1 shared color texture: " + mode,
                     () => NativeTextureCopy(selected, TextureImporterFormat.DXT1, true, true, false, true));
                 Run("Native DXT5 unreadable normal map: " + mode,
@@ -43,6 +49,125 @@ namespace AvatarTools.Obfuscation.Validation
             string json = JsonUtility.ToJson(results, true);
             File.WriteAllText(output, json);
             return json;
+        }
+
+        private static bool GeneratedCrunchSupported
+        {
+            get
+            {
+#if UNITY_6000_0
+                return Application.platform == RuntimePlatform.WindowsEditor &&
+                    EditorUserBuildSettings.activeBuildTarget == BuildTarget.StandaloneWindows64 &&
+                    SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Direct3D11;
+#else
+                return false;
+#endif
+            }
+        }
+
+        private static Texture2D CrunchFixture(string folder, bool alpha, string scenario = "")
+        {
+            Directory.CreateDirectory(folder);
+            var pixels = Track(new Texture2D(64, 64, TextureFormat.RGBA32, false));
+            pixels.SetPixels32(Enumerable.Range(0, 4096).Select(i => new Color32(
+                (byte)(i * 23), (byte)(i * 31), (byte)(i * 13), alpha ? (byte)i : (byte)255)).ToArray());
+            pixels.Apply();
+            string path = folder + "/CrunchInput.png";
+            File.WriteAllBytes(path, pixels.EncodeToPNG());
+            AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
+            var importer = (TextureImporter)AssetImporter.GetAtPath(path);
+            importer.isReadable = scenario != "unreadable";
+            importer.mipmapEnabled = true;
+            importer.streamingMipmaps = scenario != "no-stream";
+            importer.streamingMipmapsPriority = 2;
+            importer.filterMode = FilterMode.Trilinear;
+            importer.wrapModeV = TextureWrapMode.Clamp;
+            importer.crunchedCompression = true;
+            var platform = importer.GetPlatformTextureSettings("Standalone");
+            platform.overridden = true;
+            platform.format = alpha ? TextureImporterFormat.DXT5Crunched : TextureImporterFormat.DXT1Crunched;
+            importer.SetPlatformTextureSettings(platform);
+            importer.SaveAndReimport();
+            var input = Track(new Texture2D(2, 2));
+            EditorUtility.CopySerialized(AssetDatabase.LoadAssetAtPath<Texture2D>(path), input);
+            input.name = "Optimizer_Texture";
+            var container = ScriptableObject.CreateInstance<nadena.dev.ndmf.runtime.SubAssetContainer>();
+            AssetDatabase.CreateAsset(container, folder + "/Optimizer.asset");
+            AssetDatabase.AddObjectToAsset(input, container);
+            if (scenario == "mixed") AssetDatabase.AddObjectToAsset(new Mesh { name = "Unrelated" }, container);
+            AssetDatabase.SaveAssetIfDirty(container);
+            Check(input.format == (alpha ? TextureFormat.DXT5Crunched : TextureFormat.DXT1Crunched) &&
+                input.isReadable == (scenario != "unreadable") && input.streamingMipmaps == (scenario != "no-stream") &&
+                input.mipmapCount > 1, "Invalid generated Crunch fixture");
+            return input;
+        }
+
+        private static void CheckCrunchOutput(Texture2D source, Texture2D output)
+        {
+            Check(output != null && output != source && UsernameNameGenerator.IsGeneratedName(output.name) &&
+                output.format == source.format && output.graphicsFormat == source.graphicsFormat &&
+                output.width == source.width && output.height == source.height && output.isReadable &&
+                output.mipmapCount == source.mipmapCount && output.streamingMipmaps == source.streamingMipmaps &&
+                output.streamingMipmapsPriority == source.streamingMipmapsPriority &&
+                output.filterMode == source.filterMode && output.wrapModeV == source.wrapModeV &&
+                output.GetRawTextureData().SequenceEqual(source.GetRawTextureData()), "Generated Crunch payload or settings changed");
+        }
+
+        private static void GeneratedCrunch(ProtectionMode mode, string scenario)
+        {
+            string folder = AssetDatabase.GenerateUniqueAssetPath(Folder + "/Fixtures/Crunch");
+            Check(!string.IsNullOrEmpty(folder), "Cannot allocate a Crunch fixture folder");
+            string generated = folder + "/Generated/_assets";
+            Directory.CreateDirectory(generated);
+            var source = CrunchFixture(scenario == "foreign" ? folder + "/Other/_assets" : generated,
+                scenario != "DXT1", scenario);
+            string path = AssetDatabase.GetAssetPath(source);
+            byte[] bytes = File.ReadAllBytes(path), meta = File.ReadAllBytes(path + ".meta");
+            var root = Root();
+            var marker = root.GetComponent<AvatarBuildObfuscator>();
+            marker.mode = mode;
+            marker.renameAssets = scenario != "disabled";
+            marker.auditBuild = true;
+            var descriptor = root.AddComponent<VRCAvatarDescriptor>();
+            var menu = Track(ScriptableObject.CreateInstance<VRCExpressionsMenu>());
+            menu.controls.Add(new VRCExpressionsMenu.Control { icon = source, subMenu = menu });
+            descriptor.expressionsMenu = menu;
+            var material = Track(new Material(Shader.Find("Unlit/Texture")) { mainTexture = source });
+            var renderer = root.AddComponent<MeshRenderer>();
+            renderer.sharedMaterial = material;
+            var container = ScriptableObject.CreateInstance<nadena.dev.ndmf.runtime.SubAssetContainer>();
+            AssetDatabase.CreateAsset(container, generated + "/Container.asset");
+            Action<Object> save = value =>
+            {
+                if (!EditorUtility.IsPersistent(value)) AssetDatabase.AddObjectToAsset(value, container);
+            };
+            var prepare = typeof(GuardProcessor).GetMethod("PrepareNdmfBuild", BindingFlags.NonPublic | BindingFlags.Static);
+            var processor = (GuardProcessor)prepare.Invoke(null, new object[]
+                { root, new GuardSettings(marker), save, generated, scenario != "other-target" });
+            Object.DestroyImmediate(marker);
+            var report = processor.Run();
+            AssetDatabase.SaveAssetIfDirty(container);
+            Check(renderer.sharedMaterial.mainTexture == source && report.GeneratedCrunchCopies == 0,
+                "Replaced texture before SDK completion");
+            if (scenario == "dirty") EditorUtility.SetDirty(source);
+            Check(new BuildAuditCompletion().OnPreprocessAvatar(root), "SDK completion failed");
+            var output = descriptor.expressionsMenu.controls[0].icon as Texture2D;
+            bool copied = scenario == "DXT1" || scenario == "DXT5";
+            if (copied)
+            {
+                CheckCrunchOutput(source, output);
+                Check(AssetDatabase.GetAssetPath(output) != path, "Source container reused");
+            }
+            else Check(output == source, "Unsafe or disabled route replaced the input");
+            var retained = report.AuditEntries.SingleOrDefault(e => e.type == "Texture2D" && e.name == source.name);
+            Check(copied ? retained == null : retained != null &&
+                (scenario == "disabled" || retained.reason.Contains("Crunch")), "Wrong Crunch audit result");
+            typeof(GuardProcessor).GetMethod("FinishSdkBuild", BindingFlags.NonPublic | BindingFlags.Instance).Invoke(processor, null);
+            Check(report.GeneratedCrunchCopies == (copied ? 1 : 0) && output == renderer.sharedMaterial.mainTexture &&
+                output == descriptor.expressionsMenu.controls[0].icon, "Lost sharing or repeated an SDK copy");
+            Check(source.name == "Optimizer_Texture" && material.mainTexture == source && menu.controls[0].icon == source &&
+                bytes.SequenceEqual(File.ReadAllBytes(path)) && meta.SequenceEqual(File.ReadAllBytes(path + ".meta")),
+                "Changed source container, importer, material or menu");
         }
 
         private static void NativeTextureCopy(ProtectionMode mode, TextureImporterFormat format, bool streaming,

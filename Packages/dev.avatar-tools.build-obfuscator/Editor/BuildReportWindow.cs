@@ -101,6 +101,9 @@ namespace AvatarTools.Obfuscation.Editor
                 if (report.MergedShapeGroups > 0)
                     summary.text += "  (" + T("合并组数", "Merged groups", "統合グループ数") + ": " + report.MergedShapeGroups + ")";
             }
+            if (report.GeneratedCrunchCopies > 0)
+                summary.text += "\n" + T("NDMF Crunch 贴图独立副本", "Independent NDMF Crunch copies", "NDMF Crunch テクスチャの独立コピー") +
+                    ": " + report.GeneratedCrunchCopies;
             if (report.NativeTextureCopies > 0)
                 summary.text += "\n" + T("原生贴图副本／文件导入副本", "Native / file-imported texture copies", "ネイティブ・ファイル経由のテクスチャ複製") +
                     ": " + report.NativeTextureCopies + " / " + report.ImportedTextureCopies;
@@ -261,6 +264,7 @@ namespace AvatarTools.Obfuscation.Editor
                 case RetentionReason.Proxy: return T("SDK 代理动画绑定", reason, "SDK プロキシアニメーションの参照");
                 case RetentionReason.Disabled: return T("形变改名已关闭", reason, "形状の改名が無効");
                 case RetentionReason.Layout: return T("形变结构不支持或处理回退", reason, "未対応の形状または処理の中断");
+                case RetentionReason.Crunch: return T("Crunch 贴图未取得通过验证的独立副本", reason, "検証済みの独立コピーがない Crunch テクスチャ");
                 case RetentionReason.ChangedAfterRename: return T("ABO 改名后名称再次变化", reason, "ABO による変更後に再改名");
                 case "Object added after initial scan": return T("初次扫描后新增对象", reason, "初回走査後に追加されたオブジェクト");
                 case "SDK/built-in identity contract": return T("SDK 或内置资源标识", reason, "SDK または組み込みアセットの識別子");

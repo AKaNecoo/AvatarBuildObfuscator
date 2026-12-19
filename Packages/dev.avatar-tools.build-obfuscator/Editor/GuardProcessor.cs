@@ -82,7 +82,7 @@ namespace AvatarTools.Obfuscation.Editor
         public int ShapesBefore, ShapesAfter, FrozenShapes, RenamedShapes, RenamedAssets, CopiedObjects;
         public int RenamedGameObjects, PreservedGameObjects, RewrittenPaths;
         public int RenamedParameters, RenamedAnimatorNames, RebuiltAvatars, ReorderedMeshes, ImportedTextureCopies;
-        public int NativeAudioCopies, NativeTextureCopies;
+        public int NativeAudioCopies, NativeTextureCopies, GeneratedCrunchCopies;
         public int ShuffledShapeMeshes, ShuffledSiblingGroups, ReorderedGameObjects;
         public int PrunedEmptyShapes, RemovedEmptyShapeCurves, MergedShapePairs, TransformedUvMeshes;
         public int MergedShapeGroups, RemovedMergedShapeCurves;
@@ -197,6 +197,7 @@ namespace AvatarTools.Obfuscation.Editor
             {
                 DeferUnlockedShaderNames = true,
                 UseNativeImportedAudio = windowsStandalone,
+                AllowGeneratedCrunchCopies = windowsStandalone && SupportsNativeTextureCopies,
                 UseNativeImportedTextures = windowsStandalone && SupportsNativeTextureCopies && !configuration.TransformUv
             };
             // The source capture and import preparation read the same graph here.
@@ -836,9 +837,13 @@ namespace AvatarTools.Obfuscation.Editor
                 !((settings.ReorderVertices || settings.TransformUv || settings.ReorderBonePalette && original is Mesh skinned && skinned.isReadable && skinned.bindposes.Length > 1) && original is Mesh) &&
                 !((settings.EmbedNotice || settings.EmbedFingerprint || settings.TransformUv) && original is Material) &&
                 !(settings.TransformUv && original is Texture2D)) return original;
-            if (original is Texture2D texture && (!texture.isReadable ||
-                texture.format == TextureFormat.DXT1Crunched || texture.format == TextureFormat.DXT5Crunched))
-            { report.Note("不可读或 Crunch 纹理保留原资源和名称，避免复制错误或改变导入设置"); return original; }
+            if (original is Texture2D texture && (!texture.isReadable || IsCrunch(texture)))
+            {
+                report.Note(!sdkResourceCompletion && AllowGeneratedCrunchCopies && texture.isReadable && settings.RenameAssets
+                    ? "已推迟处理生成的 Crunch 贴图，SDK 收尾时复查已保存的 NDMF 容器"
+                    : "无法安全独立复制的贴图保留原引用，可能不可读或使用 Crunch 压缩");
+                return original;
+            }
             var map = sharedAssets;
             if (animationObject)
             {
