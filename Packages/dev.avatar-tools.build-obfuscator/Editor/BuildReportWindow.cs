@@ -179,7 +179,7 @@ namespace AvatarTools.Obfuscation.Editor
             content.Add(entries); Filter();
         }
 
-        private enum CoverageFilter { None, Objects, Shapes, Resources, Sources }
+        private enum CoverageFilter { None, Objects, Shapes, Resources, Sources, WithoutClone }
         private CoverageFilter coverageFilter;
 
         private string CoverageLabel(CoverageFilter kind)
@@ -189,6 +189,8 @@ namespace AvatarTools.Obfuscation.Editor
                 case CoverageFilter.Objects: return T("对象", "Objects", "オブジェクト");
                 case CoverageFilter.Shapes: return T("形态键", "BlendShapes", "ブレンドシェイプ");
                 case CoverageFilter.Resources: return T("资源", "Resources", "アセット");
+                case CoverageFilter.WithoutClone: return T("未匹配资源（排除名称为 (Clone) 的项）",
+                    "Unmatched assets except bare (Clone)", "未一致アセット（(Clone) のみの名前を除外）");
                 case CoverageFilter.Sources: return T("源资源引用", "Source asset references", "元アセット参照");
                 default: return "";
             }
@@ -202,8 +204,10 @@ namespace AvatarTools.Obfuscation.Editor
             {
                 case CoverageFilter.Objects: return entry.category == "retained-object-name";
                 case CoverageFilter.Shapes: return entry.category == "retained-shape-name";
+                case CoverageFilter.WithoutClone:
                 case CoverageFilter.Resources:
-                    return entry.category == "retained-resource-name" || entry.category == "source-resource-reference";
+                    return (kind != CoverageFilter.WithoutClone || entry.name != "(Clone)") &&
+                        (entry.category == "retained-resource-name" || entry.category == "source-resource-reference");
                 default: return false;
             }
         }
@@ -224,11 +228,11 @@ namespace AvatarTools.Obfuscation.Editor
 
             void Row(CoverageFilter kind, int mapped, int total)
             {
-                bool source = kind == CoverageFilter.Sources;
+                bool countOnly = kind == CoverageFilter.Sources || kind == CoverageFilter.WithoutClone;
                 int remaining = total - mapped;
                 string label = CoverageLabel(kind);
                 string ratio = total == 0 ? "—" : (100d * mapped / total).ToString("0.#") + "%";
-                string text = source ? label + "  ·  " + total :
+                string text = countOnly ? label + "  ·  " + total :
                     label + "  " + mapped + " / " + total + "  (" + ratio + ")  ·  " +
                     T("未匹配 ", "Unmatched ", "未一致 ") + remaining;
                 var row = new Button(() =>
@@ -244,6 +248,10 @@ namespace AvatarTools.Obfuscation.Editor
             Row(CoverageFilter.Objects, report.MappedObjects, report.NamedObjects);
             Row(CoverageFilter.Shapes, report.MappedShapeSlots, report.NamedShapeSlots);
             Row(CoverageFilter.Resources, report.MappedResources, report.NamedResources);
+            // Keep the original denominator and the full resource list. A named
+            // clone such as "Shirt(Clone)" still carries useful source information.
+            if (report.AuditEntries?.Any(e => e.name == "(Clone)" && MatchesCoverage(e, CoverageFilter.Resources)) == true)
+                Row(CoverageFilter.WithoutClone, 0, report.AuditEntries.Count(e => MatchesCoverage(e, CoverageFilter.WithoutClone)));
             Row(CoverageFilter.Sources, 0, report.SourceResourceReferences);
             parent.Add(section);
         }
