@@ -20,6 +20,17 @@ namespace AvatarTools.Obfuscation.Editor
 
     internal static class RetentionReason
     {
+        public const string HumanDisabled = "Humanoid path with bone renaming off";
+        public const string SkinDisabled = "Skinning path with bone renaming off";
+        public const string RigAmbiguity = "Ambiguous rig name or ancestor";
+        public const string ObjectDuplicate = "Duplicate hierarchy path or related subtree";
+        public const string ReservedPath = "Reserved name or path separator";
+        public const string StringPath = "Name or path used by a serialized string or event";
+        public const string GenericRig = "Generic or invalid Avatar hierarchy";
+        public const string RigFallback = "Humanoid preflight retained the full hierarchy";
+        public const string HumanFallback = "Original Avatar human bone path";
+        public const string SkinFallback = "Original Avatar skinning path";
+        public const string DescriptionFallback = "Original Avatar skeleton description path";
         public const string MmdPath = "MMD object path";
         public const string MmdTable = "Conservative MMD shape table";
         public const string MmdName = "MMD-compatible shape name";
@@ -44,7 +55,9 @@ namespace AvatarTools.Obfuscation.Editor
         private readonly Dictionary<Object, string> assignedAssetNames = new Dictionary<Object, string>();
         private readonly HashSet<GameObject> metadataObjects = new HashSet<GameObject>();
         private string historyFileName;
-        private readonly HashSet<Transform> mmdPaths = new HashSet<Transform>();
+        // Record the first protection rule at planning time. Names, object paths
+        // and even parent links may already have changed by SDK completion.
+        private readonly Dictionary<Transform, string> hierarchyRetention = new Dictionary<Transform, string>();
         private readonly Dictionary<SkinnedMeshRenderer, string> preservedShapeTables =
             new Dictionary<SkinnedMeshRenderer, string>();
 
@@ -190,9 +203,7 @@ namespace AvatarTools.Obfuscation.Editor
                     expected != null ? RetentionReason.ChangedAfterRename :
                     !auditInputObjects.Contains(t) ? "Object added after initial scan" :
                     t == root.transform ? "Avatar root identity" : !settings.RenameHierarchy ? "Object renaming disabled" :
-                    settings.PreserveObjects.Any(p => p != null && (t == p || t.IsChildOf(p) || p.IsChildOf(t))) ? RetentionReason.ManualObject :
-                    mmdPaths.Contains(t) ? RetentionReason.MmdPath :
-                    unknownDriver && settings.ModeFor(t) == ProtectionMode.Conservative ? RetentionReason.Unknown :
+                    hierarchyRetention.TryGetValue(t, out var reason) ? reason :
                     "SDK, humanoid or fixed-path contract; see build notes");
             }
             // Counts and entries describe the same unchanged output graph.

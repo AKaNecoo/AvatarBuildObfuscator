@@ -78,7 +78,7 @@ namespace AvatarTools.Obfuscation.Validation
             renames = (Dictionary<Transform, string>)typeof(GuardProcessor).GetField("objectNames", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(processor);
             var all = root.GetComponentsInChildren<Transform>(true);
             foreach (var t in all) renames[t] = "Mapped_" + renames.Count;
-            Action<Transform> keep = t => protectedPaths.Add(t);
+            Action<Transform, string> keep = (t, reason) => protectedPaths.Add(t);
             return (bool)typeof(GuardProcessor).GetMethod("TryPreserveOriginalAvatar", BindingFlags.Instance | BindingFlags.NonPublic)
                 .Invoke(processor, new object[] { root.GetComponent<Animator>(), all, keep });
         }

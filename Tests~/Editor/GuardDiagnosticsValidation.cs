@@ -41,8 +41,74 @@ namespace AvatarTools.Obfuscation.Validation
             Run("Coverage tracks actual assignments even for obfuscated-looking input names", NameCoverage);
             Run("Coverage recounts late changes and skips removed shapes and metadata", LateCoverage);
             Run("Deterministic fingerprints keep separate build histories", RepeatedAudit);
+            Run("Hierarchy audit records the rule that protected each path", HierarchyAudit);
+            Run("Humanoid fallback identifies skinning and skeleton paths", HumanoidFallbackAudit);
             Directory.CreateDirectory(Path.GetDirectoryName(output));
             File.WriteAllText(output, JsonUtility.ToJson(results, true)); return JsonUtility.ToJson(results, true);
+        }
+
+        private static void HierarchyAudit()
+        {
+            var root = Root();
+            var marker = root.GetComponent<AvatarBuildObfuscator>();
+            marker.auditBuild = true;
+            marker.renameBones = false;
+            var parent = new GameObject("Parent").transform;
+            parent.SetParent(root.transform, false);
+            var manual = new GameObject("Manual").transform;
+            manual.SetParent(parent, false);
+            marker.preserveGameObjects = new[] { manual };
+            var skin = new GameObject("Skin").transform;
+            skin.SetParent(root.transform, false);
+            var renderer = Renderer(root, "Visible", Mesh());
+            renderer.bones = new[] { skin };
+            renderer.rootBone = skin;
+            foreach (string name in new[] { "Twin", "Twin", "_AvatarShadowClone", "EventTarget", "Pinned" })
+                new GameObject(name).transform.SetParent(root.transform, false);
+            var clip = Clip("Pinned", "Shape", "proxy_audit");
+            var controller = Controller(root, clip);
+            var events = Track(new AnimationClip());
+            AnimationUtility.SetAnimationEvents(events, new[] { new AnimationEvent { functionName = "Use", stringParameter = "EventTarget" } });
+            controller.layers[0].stateMachine.AddState("Event").motion = events;
+            var processor = new GuardProcessor(root, new GuardSettings(marker), value => Track(value));
+            var report = processor.Run();
+            void CheckReasons()
+            {
+                var entries = report.AuditEntries.Where(e => e.category == "retained-object-name").ToArray();
+                string Reason(string key) => entries.Single(e => e.name == key).reason;
+                Check(Reason("Manual") == "Explicit preserved subtree or ancestor" && Reason("Parent") == Reason("Manual"),
+                    "Manual ancestor reason lost");
+                Check(Reason("Skin") == "Skinning path with bone renaming off" &&
+                    Reason("_AvatarShadowClone") == "Reserved name or path separator" &&
+                    Reason("EventTarget").Contains("serialized string") && Reason("Pinned") == "SDK proxy animation binding" &&
+                    entries.Count(e => e.name == "Twin" && e.reason.StartsWith("Duplicate hierarchy path")) == 2,
+                    "Missing protection reasons: " + string.Join(", ", entries.Select(e => e.name + "=" + e.reason)));
+            }
+            CheckReasons();
+            manual.SetParent(root.transform, false);
+            Check(new BuildAuditCompletion().OnPreprocessAvatar(root), "SDK completion failed");
+            CheckReasons();
+        }
+
+        private static void HumanoidFallbackAudit()
+        {
+            var root = HumanoidFixture();
+            var marker = root.GetComponent<AvatarBuildObfuscator>();
+            marker.auditBuild = true;
+            var spine = root.GetComponent<Animator>().GetBoneTransform(HumanBodyBones.Spine);
+            var helper = new GameObject(spine.name).transform;
+            helper.SetParent(spine, false);
+            marker.preserveGameObjects = new[] { helper };
+            var skin = new GameObject("ExtraSkin").transform;
+            skin.SetParent(root.transform, false);
+            Renderer(root, "Skinned", Mesh()).bones = new[] { skin };
+            var report = Process(root, ProtectionMode.Aggressive);
+            var retained = report.AuditEntries.Where(e => e.category == "retained-object-name").ToArray();
+            Check(report.RebuiltAvatars == 0 &&
+                retained.Any(e => e.name == "RigHead" && e.reason == "Original Avatar human bone path") &&
+                retained.Any(e => e.name == "ExtraSkin" && e.reason == "Original Avatar skinning path") &&
+                retained.Count(e => e.name == spine.name && e.reason == "Explicit preserved subtree or ancestor") == 2,
+                "Original Avatar fallback lost human, skinning or manual protection reasons");
         }
 
         private static void BonePalette(string scenario)

@@ -49,7 +49,7 @@ namespace AvatarTools.Obfuscation.Editor
         }
 
         private void PrepareRebuiltAvatars(Transform[] all, Dictionary<string, Transform> resolvedBones,
-            Action<Transform> protectTree, Action<Transform> protectPath)
+            Action<Transform> protectTree, Action<Transform, string> protectPath)
         {
             if (!settings.RenameBones || objectNames.Count == 0) return;
             // A separate hierarchy preflight lets us reject an unsupported skeleton
@@ -142,7 +142,7 @@ namespace AvatarTools.Obfuscation.Editor
             }
         }
 
-        private bool TryPreserveOriginalAvatar(Animator animator, Transform[] all, Action<Transform> protectPath)
+        private bool TryPreserveOriginalAvatar(Animator animator, Transform[] all, Action<Transform, string> protectPath)
         {
             if (settings.RenameMmdObjectNames && mmdRenderers.Count != 0)
             {
@@ -157,7 +157,7 @@ namespace AvatarTools.Obfuscation.Editor
         }
 
         private bool TryPreserveOriginalAvatarWithPolicy(Animator animator, Transform[] all,
-            Action<Transform> protectPath, bool renameMmdObjects)
+            Action<Transform, string> protectPath, bool renameMmdObjects)
         {
             // Limit this fallback to one root rig. Interacting nested Avatars need
             // a joint binding proof; their existing whole-tree fallback remains.
@@ -168,23 +168,34 @@ namespace AvatarTools.Obfuscation.Editor
             GameObject probe = null;
             try
             {
-                var fixedTransforms = new HashSet<Transform>();
-                Action<Transform> keep = t =>
+                var fixedTransforms = new Dictionary<Transform, string>();
+                void Keep(Transform t, string reason)
                 {
-                    while (t != null && (t == root.transform || t.IsChildOf(root.transform)))
-                    { fixedTransforms.Add(t); if (t == root.transform) break; t = t.parent; }
-                };
-                keep(animator.transform);
+                    if (t == null || (t != root.transform && !t.IsChildOf(root.transform))) return;
+                    // A previously recorded path already includes all ancestors.
+                    while (t != null && !fixedTransforms.ContainsKey(t))
+                    {
+                        fixedTransforms.Add(t, reason);
+                        if (t == root.transform) break;
+                        t = t.parent;
+                    }
+                }
+                Keep(animator.transform, RetentionReason.HumanFallback);
+                for (int i = 0; i < (int)HumanBodyBones.LastBone; i++)
+                    Keep(animator.GetBoneTransform((HumanBodyBones)i), RetentionReason.HumanFallback);
+                foreach (var renderer in root.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+                {
+                    Keep(renderer.rootBone, RetentionReason.SkinFallback);
+                    foreach (var bone in renderer.bones) Keep(bone, RetentionReason.SkinFallback);
+                }
                 var mmdPaths = new HashSet<Transform>();
                 if (renameMmdObjects)
                     foreach (var renderer in mmdRenderers)
                         for (var t = renderer.transform; t != null && t != root.transform && t.IsChildOf(root.transform); t = t.parent)
                             mmdPaths.Add(t);
                 var names = new HashSet<string>(sourceAvatar.humanDescription.skeleton.Select(b => b.name), StringComparer.Ordinal);
-                foreach (var t in all) if (names.Contains(t.name) && !mmdPaths.Contains(t)) keep(t);
-                for (int i = 0; i < (int)HumanBodyBones.LastBone; i++) keep(animator.GetBoneTransform((HumanBodyBones)i));
-                foreach (var renderer in root.GetComponentsInChildren<SkinnedMeshRenderer>(true))
-                { keep(renderer.rootBone); foreach (var bone in renderer.bones) keep(bone); }
+                foreach (var t in all)
+                    if (names.Contains(t.name) && !mmdPaths.Contains(t)) Keep(t, RetentionReason.DescriptionFallback);
 
                 probe = Object.Instantiate(root); probe.name = root.name; probe.hideFlags = HideFlags.HideAndDontSave;
                 var copiedTransforms = probe.GetComponentsInChildren<Transform>(true);
@@ -193,14 +204,14 @@ namespace AvatarTools.Obfuscation.Editor
                 var expected = ExpectedBones(animator, all, copiedTransforms);
                 float scale = animator.humanScale;
                 for (int i = 0; i < all.Length; i++)
-                    if (!fixedTransforms.Contains(all[i]) && objectNames.TryGetValue(all[i], out var name)) copiedTransforms[i].name = name;
+                    if (!fixedTransforms.ContainsKey(all[i]) && objectNames.TryGetValue(all[i], out var name)) copiedTransforms[i].name = name;
                 // Force native binding against the unchanged original Avatar. Cached
                 // pre-rename GetBoneTransform results are not a sufficient proof.
                 probeAnimator.avatar = null; probeAnimator.avatar = sourceAvatar; probeAnimator.Rebind();
                 if (!probeAnimator.isHuman || Mathf.Abs(probeAnimator.humanScale - scale) > .0001f) return false;
                 for (int i = 0; i < expected.Length; i++)
                     if (probeAnimator.GetBoneTransform((HumanBodyBones)i) != expected[i]) return false;
-                foreach (var t in fixedTransforms) protectPath(t);
+                foreach (var pair in fixedTransforms) protectPath(pair.Key, pair.Value);
                 return true;
             }
             catch (Exception e)

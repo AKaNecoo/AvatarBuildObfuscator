@@ -260,6 +260,17 @@ namespace AvatarTools.Obfuscation.Editor
         {
             switch (reason)
             {
+                case RetentionReason.HumanDisabled: return T("已关闭骨骼改名，保留 Humanoid 路径", reason, "ボーン改名が無効のため人型リグのパスを保持");
+                case RetentionReason.SkinDisabled: return T("已关闭骨骼改名，保留蒙皮路径", reason, "ボーン改名が無効のためスキニングのパスを保持");
+                case RetentionReason.RigAmbiguity: return T("骨架名称无法唯一定位，保留相关路径", reason, "リグ名が一意でないため関連パスを保持");
+                case RetentionReason.ObjectDuplicate: return T("层级路径重复，保留相关子树和路径", reason, "階層パスの重複により関連するサブツリーとパスを保持");
+                case RetentionReason.ReservedPath: return T("保留名称或路径分隔符", reason, "予約名またはパス区切り文字");
+                case RetentionReason.StringPath: return T("序列化字符串或动画事件引用的名称或路径", reason, "シリアライズされた文字列またはイベントから参照される名前やパス");
+                case RetentionReason.GenericRig: return T("Generic 或无效 Avatar 层级", reason, "Generic または無効な Avatar の階層");
+                case RetentionReason.RigFallback: return T("Humanoid 预检回退，保留整个层级", reason, "人型リグの事前検証により階層全体を保持");
+                case RetentionReason.HumanFallback: return T("原 Avatar 的人形骨骼路径", reason, "元の Avatar の人型ボーンパス");
+                case RetentionReason.SkinFallback: return T("原 Avatar 的蒙皮骨骼路径", reason, "元の Avatar のスキニングパス");
+                case RetentionReason.DescriptionFallback: return T("原 Avatar 的骨架描述路径", reason, "元の Avatar のスケルトン定義のパス");
                 case RetentionReason.MmdPath: return T("MMD 对象路径", reason, "MMD オブジェクトパス");
                 case RetentionReason.MmdTable: return T("保守模式保留 MMD 整表", reason, "保守モードの MMD 全形状保持");
                 case RetentionReason.MmdName: return T("MMD 兼容形变名称", reason, "MMD 互換の形状名");

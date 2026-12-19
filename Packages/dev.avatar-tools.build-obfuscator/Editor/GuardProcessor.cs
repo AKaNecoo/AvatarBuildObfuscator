@@ -251,72 +251,73 @@ namespace AvatarTools.Obfuscation.Editor
         {
             var all = root.GetComponentsInChildren<Transform>(true);
             var blocked = new HashSet<Transform>();
-            Action<Transform> protectPath = t =>
+            void Block(Transform t, string reason)
+            {
+                if (blocked.Add(t) && settings.AuditBuild) hierarchyRetention.Add(t, reason);
+            }
+            void ProtectPath(Transform t, string reason)
             {
                 while (t != null && t != root.transform && t.IsChildOf(root.transform))
-                { blocked.Add(t); t = t.parent; }
-            };
-            Action<Transform> protectTree = t =>
+                { Block(t, reason); t = t.parent; }
+            }
+            void ProtectTree(Transform t, string reason)
             {
                 if (t == null || !(t == root.transform || t.IsChildOf(root.transform))) return;
-                foreach (var child in t.GetComponentsInChildren<Transform>(true)) blocked.Add(child);
-                protectPath(t);
-            };
+                foreach (var child in t.GetComponentsInChildren<Transform>(true)) Block(child, reason);
+                ProtectPath(t, reason);
+            }
             if (unknownDriver && !settings.HasSubtreeOverrides && settings.Mode == ProtectionMode.Conservative)
             {
+                if (settings.AuditBuild) foreach (var t in all) Block(t, RetentionReason.Unknown);
                 report.PreservedGameObjects = all.Length;
                 report.Note("未知运行驱动或 Legacy Animation：保留对象层级名称"); return;
             }
-            foreach (var t in settings.PreserveObjects) protectTree(t);
+            foreach (var t in settings.PreserveObjects) ProtectTree(t, RetentionReason.ManualObject);
             // MMD worlds can bind external clips to the original face path (often Body).
             // Internal clip rewriting cannot update those world-owned paths.
             if (!settings.RenameMmdObjectNames)
                 foreach (var renderer in mmdRenderers)
-                {
-                    protectPath(renderer.transform);
-                    if (settings.AuditBuild)
-                        for (var t = renderer.transform; t != null && t != root.transform; t = t.parent)
-                            mmdPaths.Add(t);
-                }
+                    ProtectPath(renderer.transform, RetentionReason.MmdPath);
             else if (mmdRenderers.Count != 0)
                 report.Note("允许混淆 MMD 对象名称与路径，仍保留兼容形变名称及全表数据和索引；外部固定对象路径可能失效");
             if (unknownDriver && settings.HasSubtreeOverrides)
                 foreach (var t in all.Where(t => settings.ModeFor(t) == ProtectionMode.Conservative))
-                { blocked.Add(t); protectPath(t); }
+                { Block(t, RetentionReason.Unknown); ProtectPath(t, RetentionReason.Unknown); }
             if (!settings.RenameBones)
                 foreach (var renderer in root.GetComponentsInChildren<SkinnedMeshRenderer>(true))
                 {
-                    protectPath(renderer.rootBone);
-                    foreach (var bone in renderer.bones) protectPath(bone);
+                    ProtectPath(renderer.rootBone, RetentionReason.SkinDisabled);
+                    foreach (var bone in renderer.bones) ProtectPath(bone, RetentionReason.SkinDisabled);
                 }
+            foreach (var group in all.GroupBy(t => AnimationUtility.CalculateTransformPath(t, root.transform)))
+                if (group.Count() > 1) foreach (var t in group) ProtectTree(t, RetentionReason.ObjectDuplicate);
+            foreach (var t in all)
+                if (t.name.Contains("/") || t.name.StartsWith("$", StringComparison.Ordinal) ||
+                    t.name == "_AvatarMirrorReflection" || t.name == "_AvatarShadowClone") ProtectTree(t, RetentionReason.ReservedPath);
+
             var rigs = root.GetComponentsInChildren<Animator>(true).Where(a => a.avatar != null).ToArray();
             var resolvedBones = new Dictionary<string, Transform>(StringComparer.Ordinal);
             foreach (var animator in rigs)
             {
                 if (!animator.avatar.isHuman || !animator.avatar.isValid)
-                { protectTree(animator.transform); report.Note("Generic/无效 Avatar 的内部骨架路径无法可靠重建，保留对应层级"); continue; }
+                { ProtectTree(animator.transform, RetentionReason.GenericRig); report.Note("Generic/无效 Avatar 的内部骨架路径无法可靠重建，保留对应层级"); continue; }
                 var descendants = animator.GetComponentsInChildren<Transform>(true);
                 var description = animator.avatar.humanDescription;
                 var skeleton = description.skeleton.ToLookup(b => b.name, StringComparer.Ordinal);
                 var slots = description.human.ToLookup(b => b.boneName, StringComparer.Ordinal);
                 if (!settings.RenameBones)
                 {
-                    for (int i = 0; i < (int)HumanBodyBones.LastBone; i++) protectPath(animator.GetBoneTransform((HumanBodyBones)i));
-                    foreach (var t in descendants) if (skeleton.Contains(t.name)) protectPath(t);
+                    for (int i = 0; i < (int)HumanBodyBones.LastBone; i++) ProtectPath(animator.GetBoneTransform((HumanBodyBones)i), RetentionReason.HumanDisabled);
+                    foreach (var t in descendants) if (skeleton.Contains(t.name)) ProtectPath(t, RetentionReason.HumanDisabled);
                 }
                 bool resolve = settings.RenameBones && rigs.Length == 1 && animator.transform == root.transform;
                 foreach (var group in descendants.GroupBy(t => t.name, StringComparer.Ordinal))
                 {
                     if (group.Count() < 2) continue;
                     if (resolve && ResolveDuplicateBone(animator, group, skeleton[group.Key], slots[group.Key], resolvedBones)) continue;
-                    foreach (var t in group) protectPath(t);
+                    foreach (var t in group) ProtectPath(t, RetentionReason.RigAmbiguity);
                 }
             }
-            foreach (var group in all.GroupBy(t => AnimationUtility.CalculateTransformPath(t, root.transform)))
-                if (group.Count() > 1) foreach (var t in group) protectTree(t);
-            foreach (var t in all)
-                if (t.name.Contains("/") || t.name.StartsWith("$", StringComparison.Ordinal) ||
-                    t.name == "_AvatarMirrorReflection" || t.name == "_AvatarShadowClone") protectTree(t);
 
             var relativeRoots = clips.Select(x => x.Root).Concat(root.GetComponentsInChildren<Animator>(true).Select(x => x.transform))
                 .Concat(new[] { root.transform }).Distinct().ToArray();
@@ -357,14 +358,14 @@ namespace AvatarTools.Obfuscation.Editor
             foreach (var pair in proxyPaths)
                 if (pair.Value.Count != 0)
                     foreach (var t in pair.Key.GetComponentsInChildren<Transform>(true))
-                        if (pair.Value.Contains(AnimationUtility.CalculateTransformPath(t, pair.Key))) protectPath(t);
+                        if (pair.Value.Contains(AnimationUtility.CalculateTransformPath(t, pair.Key))) ProtectPath(t, RetentionReason.Proxy);
             if (strings.Count != 0)
                 foreach (var relativeRoot in relativeRoots)
                     foreach (var t in relativeRoot.GetComponentsInChildren<Transform>(true))
-                        if (strings.Contains(t.name) || strings.Contains(AnimationUtility.CalculateTransformPath(t, relativeRoot))) protectPath(t);
+                        if (strings.Contains(t.name) || strings.Contains(AnimationUtility.CalculateTransformPath(t, relativeRoot))) ProtectPath(t, RetentionReason.StringPath);
 
             foreach (var t in all) if (!blocked.Contains(t)) objectNames[t] = NewName();
-            PrepareRebuiltAvatars(all, resolvedBones, protectTree, t => { blocked.Add(t); protectPath(t); });
+            PrepareRebuiltAvatars(all, resolvedBones, t => ProtectTree(t, RetentionReason.RigFallback), Block);
             foreach (var t in blocked) objectNames.Remove(t);
             report.RenamedGameObjects = objectNames.Count;
             report.PreservedGameObjects = all.Length - objectNames.Count;
