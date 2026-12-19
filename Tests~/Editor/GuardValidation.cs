@@ -111,6 +111,9 @@ namespace AvatarTools.Obfuscation.Validation
             Run("Hierarchy option off and Conservative keep object names", HierarchyDisabled);
             Run("Unknown driver policy differs by mode", HierarchyUnknown);
             Run("Conservative hierarchy also rewrites all known bindings", () => HierarchyBindings(ProtectionMode.Conservative));
+            foreach (ProtectionMode mode in Enum.GetValues(typeof(ProtectionMode)))
+                foreach (string scenario in new[] { "nested namesake", "pinned bone", "pinned helper", "disabled", "same path" })
+                    Run("Humanoid duplicate names, " + scenario + ": " + mode, () => HumanoidCollision(mode, scenario));
             Run("Original Humanoid fallback protects rig paths without blocking accessories", HumanoidFallback);
             Run("Original Humanoid fallback independently validates MMD non-bone object names", HumanoidFallbackMmdObjects);
             Run("Original Humanoid fallback refuses interacting nested Avatars", HumanoidFallbackNested);

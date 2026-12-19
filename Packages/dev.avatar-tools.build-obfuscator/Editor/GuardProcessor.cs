@@ -289,22 +289,28 @@ namespace AvatarTools.Obfuscation.Editor
                     protectPath(renderer.rootBone);
                     foreach (var bone in renderer.bones) protectPath(bone);
                 }
-            foreach (var animator in root.GetComponentsInChildren<Animator>(true))
+            var rigs = root.GetComponentsInChildren<Animator>(true).Where(a => a.avatar != null).ToArray();
+            var resolvedBones = new Dictionary<string, Transform>(StringComparer.Ordinal);
+            foreach (var animator in rigs)
             {
-                if (animator.avatar == null) continue;
                 if (!animator.avatar.isHuman || !animator.avatar.isValid)
                 { protectTree(animator.transform); report.Note("Generic/无效 Avatar 的内部骨架路径无法可靠重建，保留对应层级"); continue; }
+                var descendants = animator.GetComponentsInChildren<Transform>(true);
+                var description = animator.avatar.humanDescription;
+                var skeleton = description.skeleton.ToLookup(b => b.name, StringComparer.Ordinal);
+                var slots = description.human.ToLookup(b => b.boneName, StringComparer.Ordinal);
                 if (!settings.RenameBones)
                 {
                     for (int i = 0; i < (int)HumanBodyBones.LastBone; i++) protectPath(animator.GetBoneTransform((HumanBodyBones)i));
-                    var skeleton = new HashSet<string>(animator.avatar.humanDescription.skeleton.Select(x => x.name), StringComparer.Ordinal);
-                    foreach (var t in animator.GetComponentsInChildren<Transform>(true))
-                        if (skeleton.Contains(t.name)) protectPath(t);
+                    foreach (var t in descendants) if (skeleton.Contains(t.name)) protectPath(t);
                 }
-                // HumanDescription names do not include paths: duplicate names cannot
-                // be remapped unambiguously, even when their hierarchy paths are unique.
-                foreach (var group in animator.GetComponentsInChildren<Transform>(true).GroupBy(t => t.name))
-                    if (group.Count() > 1) foreach (var t in group) protectPath(t);
+                bool resolve = settings.RenameBones && rigs.Length == 1 && animator.transform == root.transform;
+                foreach (var group in descendants.GroupBy(t => t.name, StringComparer.Ordinal))
+                {
+                    if (group.Count() < 2) continue;
+                    if (resolve && ResolveDuplicateBone(animator, group, skeleton[group.Key], slots[group.Key], resolvedBones)) continue;
+                    foreach (var t in group) protectPath(t);
+                }
             }
             foreach (var group in all.GroupBy(t => AnimationUtility.CalculateTransformPath(t, root.transform)))
                 if (group.Count() > 1) foreach (var t in group) protectTree(t);
@@ -358,7 +364,7 @@ namespace AvatarTools.Obfuscation.Editor
                         if (strings.Contains(t.name) || strings.Contains(AnimationUtility.CalculateTransformPath(t, relativeRoot))) protectPath(t);
 
             foreach (var t in all) if (!blocked.Contains(t)) objectNames[t] = NewName();
-            PrepareRebuiltAvatars(all, protectTree, t => { blocked.Add(t); protectPath(t); });
+            PrepareRebuiltAvatars(all, resolvedBones, protectTree, t => { blocked.Add(t); protectPath(t); });
             foreach (var t in blocked) objectNames.Remove(t);
             report.RenamedGameObjects = objectNames.Count;
             report.PreservedGameObjects = all.Length - objectNames.Count;
