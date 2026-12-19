@@ -50,6 +50,7 @@ namespace AvatarTools.Obfuscation.Validation
             Run("Custom mask paths remain errors even on a namesake mask", CompareCustomMask);
             Run("Pose sampling detects a skinning mismatch and restores the previews", CompareBadSkin);
             Run("Lost Humanoid Avatar is a difference", CompareLostRig);
+            Run("Empty submeshes cannot inherit a previous sample", CompareEmptySubmesh);
             Run("Hierarchy audit records the rule that protected each path", HierarchyAudit);
             Run("Humanoid fallback identifies skinning and skeleton paths", HumanoidFallbackAudit);
             Directory.CreateDirectory(Path.GetDirectoryName(output));
@@ -155,6 +156,25 @@ namespace AvatarTools.Obfuscation.Validation
                     "Skinning error went undetected");
                 Check(before.SequenceEqual(transforms.Select(t => t.localToWorldMatrix)) && source.sharedMesh != corrupt,
                     "Posed or corrupted data escaped the probe");
+            }
+        }
+
+        private static void CompareEmptySubmesh()
+        {
+            var root = Root();
+            root.AddComponent<VRCAvatarDescriptor>();
+            var islands = Mesh();
+            islands.subMeshCount = 2;
+            islands.SetTriangles(new[] { 2, 1, 0 }, 1);
+            Renderer(root, "TwoParts", islands);
+            var empty = Mesh();
+            empty.triangles = Array.Empty<int>();
+            Renderer(root, "NoTriangles", empty);
+            using (var comparison = new BuildComparison())
+            {
+                var result = comparison.Run(root);
+                Check(result.status == "sample-checks-passed" && result.geometrySamples == 1 &&
+                    result.posedMeshSamples == 0 && result.rigStatus == "not-applicable", JsonUtility.ToJson(result));
             }
         }
 

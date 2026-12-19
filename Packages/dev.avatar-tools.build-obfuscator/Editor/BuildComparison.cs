@@ -170,6 +170,7 @@ namespace AvatarTools.Obfuscation.Editor
             finally
             {
                 Application.logMessageReceived -= listener;
+                ReleaseBuffers();
                 active = null;
                 EditorUtility.ClearProgressBar();
                 try
@@ -366,37 +367,79 @@ namespace AvatarTools.Obfuscation.Editor
             }
         }
 
+        // Three additional poses can involve millions of triangle corners.
+        // Use two buffers for the session and transform each vertex only once.
+        private sealed class BakeBuffer
+        {
+            public readonly Mesh mesh = new Mesh { hideFlags = HideFlags.HideAndDontSave };
+            public readonly List<Vector3> vertices = new List<Vector3>();
+            public readonly List<Vector3> normals = new List<Vector3>();
+            public readonly List<int> indices = new List<int>();
+
+            public void Bake(SkinnedMeshRenderer renderer, Transform root)
+            {
+                mesh.Clear(false);
+                renderer.BakeMesh(mesh);
+                mesh.GetVertices(vertices);
+                mesh.GetNormals(normals);
+                var toRoot = root.worldToLocalMatrix * renderer.transform.localToWorldMatrix;
+                var normalMatrix = toRoot.inverse.transpose;
+                for (int i = 0; i < vertices.Count; i++) vertices[i] = toRoot.MultiplyPoint3x4(vertices[i]);
+                for (int i = 0; i < normals.Count; i++) normals[i] = normalMatrix.MultiplyVector(normals[i]).normalized;
+            }
+        }
+
+        private BakeBuffer leftBuffer, rightBuffer;
+
+        private void ReleaseBuffers()
+        {
+            if (leftBuffer != null) Object.DestroyImmediate(leftBuffer.mesh);
+            if (rightBuffer != null) Object.DestroyImmediate(rightBuffer.mesh);
+            leftBuffer = rightBuffer = null;
+        }
+
         private void CompareMesh(SkinnedMeshRenderer a, SkinnedMeshRenderer b, string label)
         {
-            var ma = new Mesh(); var mb = new Mesh();
-            try
+            var left = leftBuffer ?? (leftBuffer = new BakeBuffer());
+            var right = rightBuffer ?? (rightBuffer = new BakeBuffer());
+            left.Bake(a, Baseline.transform);
+            right.Bake(b, Obfuscated.transform);
+            if (left.mesh.subMeshCount != right.mesh.subMeshCount)
+            { Result.problems.Add("Submesh count changed: " + label); return; }
+            float error = 0, normalError = 0;
+            bool sampled = false, invalid = left.normals.Count != right.normals.Count;
+            bool normals = left.normals.Count == left.vertices.Count && right.normals.Count == right.vertices.Count;
+            for (int sub = 0; sub < left.mesh.subMeshCount; sub++)
             {
-                a.BakeMesh(ma); b.BakeMesh(mb);
-                var va = ma.vertices; var vb = mb.vertices; var na = ma.normals; var nb = mb.normals;
-                var ia = ma.triangles; var ib = mb.triangles;
-                if (ia.Length == 0 && ib.Length == 0) return;
-                if (ia.Length != ib.Length) { Result.problems.Add("Triangle count changed: " + label); return; }
-                var toA = copies[0].transform.worldToLocalMatrix * a.transform.localToWorldMatrix;
-                var toB = copies[1].transform.worldToLocalMatrix * b.transform.localToWorldMatrix;
-                float error = 0, normalError = 0;
-                bool invalid = false;
-                var normalsA = toA.inverse.transpose; var normalsB = toB.inverse.transpose;
-                for (int i = 0; i < ia.Length; i++)
+                var topology = left.mesh.GetTopology(sub);
+                if (topology != right.mesh.GetTopology(sub))
+                { Result.problems.Add("Submesh topology changed: " + label); return; }
+                if (topology != MeshTopology.Triangles) continue;
+                left.mesh.GetTriangles(left.indices, sub);
+                right.mesh.GetTriangles(right.indices, sub);
+                if (left.indices.Count != right.indices.Count)
+                { Result.problems.Add("Triangle count changed: " + label); return; }
+                for (int i = 0; i < left.indices.Count; i++)
                 {
-                    float distance = Vector3.Distance(toA.MultiplyPoint3x4(va[ia[i]]), toB.MultiplyPoint3x4(vb[ib[i]]));
-                    invalid |= float.IsNaN(distance) || float.IsInfinity(distance); error = Mathf.Max(error, distance);
-                    if (na.Length == va.Length && nb.Length == vb.Length)
-                    {
-                        float n = Vector3.Distance(normalsA.MultiplyVector(na[ia[i]]).normalized, normalsB.MultiplyVector(nb[ib[i]]).normalized);
-                        invalid |= float.IsNaN(n) || float.IsInfinity(n); normalError = Mathf.Max(normalError, n);
-                    }
-                    else if (na.Length != nb.Length) invalid = true;
+                    sampled = true;
+                    int x = left.indices[i], y = right.indices[i];
+                    float distance = (left.vertices[x] - right.vertices[y]).sqrMagnitude;
+                    if (!Finite(distance)) invalid = true;
+                    else error = Mathf.Max(error, distance);
+                    if (!normals) continue;
+                    float n = (left.normals[x] - right.normals[y]).sqrMagnitude;
+                    if (!Finite(n)) invalid = true;
+                    else normalError = Mathf.Max(normalError, n);
                 }
-                Result.maximumPositionError = Mathf.Max(Result.maximumPositionError, error); Result.geometrySamples++;
-                Result.maximumNormalError = Mathf.Max(Result.maximumNormalError, normalError);
-                if (invalid || error > .0002f || normalError > .002f) Result.problems.Add("Geometry differs: " + label + " / position " + error + " / normal " + normalError);
             }
-            finally { Object.DestroyImmediate(ma); Object.DestroyImmediate(mb); }
+            if (!sampled) return;
+            error = Mathf.Sqrt(error);
+            normalError = Mathf.Sqrt(normalError);
+            Result.geometrySamples++;
+            Result.maximumPositionError = Mathf.Max(Result.maximumPositionError, error);
+            Result.maximumNormalError = Mathf.Max(Result.maximumNormalError, normalError);
+            if (invalid || error > .0002f || normalError > .002f)
+                Result.problems.Add("Geometry differs: " + label + " / position " + error + " / normal " + normalError);
         }
 
         public Texture2D Render(bool obfuscated)
@@ -441,6 +484,7 @@ namespace AvatarTools.Obfuscation.Editor
         public void Dispose()
         {
             if (active == this) active = null;
+            ReleaseBuffers();
             foreach (var copy in copies) BuildAuditCompletion.Forget(copy);
             if (scene.IsValid()) EditorSceneManager.ClosePreviewScene(scene);
             foreach (var item in transient)
