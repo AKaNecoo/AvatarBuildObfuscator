@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.9-beta.3 — 2026-12-19
+
+- Reduce serialized property traversal while preserving animation and material references. Handle cycles in managed references.
+- Measure output name coverage for objects, BlendShape slots and resources. Filter unmatched names and source references.
+- Report SDK-stage time spent rechecking copied resources, refreshing metadata and saving generated assets.
+
 ## 0.8.9-beta.2 — 2026-12-18
 
 - Fix accidental removal or remapping of Animator parameters whose names begin with `blendShape.`.

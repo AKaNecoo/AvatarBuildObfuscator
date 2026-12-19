@@ -1,17 +1,17 @@
 ## 中文
 
-- 修复清理空形变时可能误删同名 Animator 参数动画的问题。
-- 实验性同步形变合并支持多个形态键合为一个，报告显示合并组数和减少量。
-- 减少动画重复扫描，跳过零权重形变的顶点计算。
+- 加快资源引用扫描，避免重复遍历循环引用。
+- 构建报告新增名称混淆覆盖率、未匹配名称筛选和源资源引用列表入口。
+- 补充 SDK 阶段的副本检查、声明更新和资源保存耗时。
 
 ## English
 
-- Preserve Animator parameter curves that share a name with a BlendShape binding.
-- Merge groups of identically driven shapes with the experimental option and report the reduction.
-- Reduce repeated animation scans and skip vertex calculations for zero-weight shapes.
+- Speed up dependency scans and handle cyclic managed references.
+- View name coverage and filter unmatched names or source references in build reports.
+- Show SDK-stage timings for copied asset checks, metadata updates and saves.
 
 ## 日本語
 
-- 空の形状を削除する際に、同名の Animator パラメーターのカーブまで削除される問題を修正。
-- 実験的な同期形状統合で複数の形状を一つにまとめ、グループ数と削減数を表示。
-- アニメーションの重複走査を減らし、ウェイトがゼロの形状の頂点計算を省略。
+- アセット参照の走査を高速化し、循環参照の重複走査を防止。
+- ビルドレポートに名前の難読化率を追加。変更名に一致しない項目や元アセット参照を絞り込み可能。
+- SDK 段階の複製アセット確認、声明の更新、保存にかかる時間を表示。
