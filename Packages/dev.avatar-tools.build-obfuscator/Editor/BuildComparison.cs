@@ -21,18 +21,22 @@ namespace AvatarTools.Obfuscation.Editor
     {
         public string createdUtc, status, error, mode;
         public int sourceFilesChecked, rendererPairs, geometrySamples, missingBindings, knownDurationPlaceholders, materialPairs;
-        public int shapeSamples, mergedShapeSamples;
+        public int shapeSamples, mergedShapeSamples, humanBonesChecked, posedMeshSamples, sdkMaskPlaceholders;
+        public bool poseSamplingEnabled;
+        public string rigStatus = "not-sampled", torsoStatus = "not-sampled", armStatus = "not-sampled", legStatus = "not-sampled";
         public float maximumPositionError, maximumNormalError;
         public bool sourceMemoryUnchanged, sourceFilesUnchanged, inMemoryOnly;
         public List<string> problems = new List<string>();
-        public string limits = "Samples initial geometry, arm rotations and available matching BlendShapes. Does not test Animator transitions, physics, network, external devices or VRChat client behavior.";
+        public string limits = "Samples initial geometry, matching BlendShapes and optional root Humanoid poses. Does not test Animator transitions, physics, network, external devices or VRChat client behavior.";
     }
 
-    public sealed class BuildComparison : IDisposable
+    public sealed partial class BuildComparison : IDisposable
     {
         private sealed class Site
         {
             public Renderer renderer;
+            public int rootBone;
+            public int[] palette;
             public Dictionary<string, string> shapes = new Dictionary<string, string>();
             public Dictionary<string, string[]> mergedPartners = new Dictionary<string, string[]>();
         }
@@ -47,16 +51,32 @@ namespace AvatarTools.Obfuscation.Editor
         public GameObject Obfuscated => copies.Count > 1 ? copies[1] : null;
         public BuildComparisonResult Result { get; private set; }
 
+        private static int BoneId(Transform t) => t == null ? 0 : t.GetInstanceID();
+
+        // Bone palettes may be permuted, but they must reference the same
+        // Transforms with the same multiplicities after obfuscation.
+        private static int[] Palette(SkinnedMeshRenderer skin)
+        {
+            var ids = Array.ConvertAll(skin.bones, BoneId);
+            Array.Sort(ids);
+            return ids;
+        }
+
         internal static void Capture(GameObject root)
         {
             if (active == null) return;
             active.capture = new Dictionary<string, Site>();
+            active.rigs.Add(new Rig(root));
             foreach (var renderer in root.GetComponentsInChildren<Renderer>(true))
             {
-                var indices = new List<int>();
-                for (var t = renderer.transform; t != root.transform; t = t.parent) indices.Add(t.GetSiblingIndex());
-                string key = AnimationUtility.CalculateTransformPath(renderer.transform, root.transform) + "|" + string.Join(".", indices) + "|" + renderer.GetType().FullName + "|" + Array.IndexOf(renderer.GetComponents<Renderer>(), renderer);
+                string key = TransformKey(renderer.transform, root.transform) + "|" + renderer.GetType().FullName +
+                    "|" + Array.IndexOf(renderer.GetComponents<Renderer>(), renderer);
                 var site = new Site { renderer = renderer };
+                if (renderer is SkinnedMeshRenderer skin)
+                {
+                    site.rootBone = BoneId(skin.rootBone);
+                    site.palette = Palette(skin);
+                }
                 var mesh = RenderMesh(renderer);
                 if (mesh != null) for (int i = 0; i < mesh.blendShapeCount; i++) site.shapes[mesh.GetBlendShapeName(i)] = mesh.GetBlendShapeName(i);
                 active.capture.Add(key, site);
@@ -85,6 +105,9 @@ namespace AvatarTools.Obfuscation.Editor
         }
 
         public BuildComparisonResult Run(GameObject source, ProtectionMode? mode = null)
+            => Run(source, mode, true);
+
+        public BuildComparisonResult Run(GameObject source, ProtectionMode? mode, bool samplePoses)
         {
             if (active != null || copies.Count != 0) throw new InvalidOperationException("A comparison is already running or completed.");
             if (source == null || !source.scene.IsValid() || PrefabUtility.IsPartOfPrefabAsset(source) || source.GetComponent<VRCAvatarDescriptor>() == null ||
@@ -93,6 +116,7 @@ namespace AvatarTools.Obfuscation.Editor
             if (EditorApplication.isCompiling || EditorApplication.isUpdating || EditorApplication.isPlayingOrWillChangePlaymode)
                 throw new InvalidOperationException("Wait for the Editor to become idle in Edit mode.");
             Result = new BuildComparisonResult { createdUtc = DateTime.UtcNow.ToString("o"), status = "running", mode = (mode ?? source.GetComponent<AvatarBuildObfuscator>().mode).ToString() };
+            Result.poseSamplingEnabled = samplePoses;
             var sourceMemory = Memory(source);
             bool dirty = source.scene.isDirty;
             var dependencies = BuildMetadataInspection.Dependencies(source);
@@ -134,7 +158,10 @@ namespace AvatarTools.Obfuscation.Editor
                     }
                     CompareGeometry();
                 }
-                Result.status = Result.problems.Count == 0 ? "sample-checks-passed" : "differences-found";
+                bool incomplete = Result.geometrySamples == 0 || Result.rigStatus == Skipped ||
+                    (samplePoses && Result.rigStatus == Passed && (Result.torsoStatus == Skipped ||
+                        Result.armStatus == Skipped || Result.legStatus == Skipped));
+                Result.status = Result.problems.Count != 0 ? Different : incomplete ? Skipped : "sample-checks-passed";
             }
             catch (Exception e)
             {
@@ -179,6 +206,18 @@ namespace AvatarTools.Obfuscation.Editor
             using (var sha = SHA256.Create()) using (var stream = File.OpenRead(path)) return Convert.ToBase64String(sha.ComputeHash(stream));
         }
 
+        private static bool MatchesSdkMuscleMask(AvatarMask mask, AvatarMask template)
+        {
+            if (template == null || mask.name != template.name || mask.transformCount != template.transformCount)
+                return false;
+            for (int i = 0; i < (int)AvatarMaskBodyPart.LastBodyPart; i++)
+                if (mask.GetHumanoidBodyPartActive((AvatarMaskBodyPart)i) != template.GetHumanoidBodyPartActive((AvatarMaskBodyPart)i))
+                    return false;
+            for (int i = 0; i < mask.transformCount; i++)
+                if (mask.GetTransformActive(i) != template.GetTransformActive(i)) return false;
+            return true;
+        }
+
         private void CheckBindings(GameObject copy)
         {
             var dependencies = BuildMetadataInspection.Dependencies(copy);
@@ -203,14 +242,26 @@ namespace AvatarTools.Obfuscation.Editor
                 var special = descriptor.specialAnimationLayers ?? Array.Empty<VRCAvatarDescriptor.CustomAnimLayer>();
                 foreach (var layer in layers.Concat(special)) AddController(layer.animatorController, copy);
             }
+            // NDMF saves its own copies. Their GUIDs differ from the SDK asset,
+            // so compare the mask contract and each unresolved entry to the template.
+            var templatePath = AssetDatabase.GUIDToAssetPath("2bd8e9669f928cb47854a2dd69b5c54f");
+            var template = string.IsNullOrEmpty(templatePath) ? null : AssetDatabase.LoadAssetAtPath<AvatarMask>(templatePath);
             foreach (var mask in dependencies.OfType<AvatarMask>())
+            {
+                bool musclesOnly = MatchesSdkMuscleMask(mask, template);
                 for (int i = 0; i < mask.transformCount; i++)
                 {
                     string path = mask.GetTransformPath(i);
                     if (!string.IsNullOrEmpty(path) && copy.transform.Find(path) == null &&
                         !animators.Any(a => a.transform.Find(path) != null))
-                    { Result.missingBindings++; Result.problems.Add("Unresolved AvatarMask path: " + mask.name + " / " + path); }
+                    {
+                        if (musclesOnly && !mask.GetTransformActive(i) && path == template.GetTransformPath(i))
+                        { Result.sdkMaskPlaceholders++; continue; }
+                        Result.missingBindings++;
+                        Result.problems.Add("Unresolved AvatarMask path: " + mask.name + " / " + path);
+                    }
                 }
+            }
             foreach (var clip in dependencies.OfType<AnimationClip>().Distinct())
             {
                 string path = AssetDatabase.GetAssetPath(clip);
@@ -244,6 +295,7 @@ namespace AvatarTools.Obfuscation.Editor
 
         private void CompareGeometry()
         {
+            bool canPose = CheckRig();
             if (!new HashSet<string>(sites[0].Keys).SetEquals(sites[1].Keys))
             { Result.problems.Add("Upstream renderer identities differ between the two builds; automatic geometry pairing is unavailable."); return; }
             foreach (var key in sites[0].Keys)
@@ -264,6 +316,9 @@ namespace AvatarTools.Obfuscation.Editor
                             Result.problems.Add("Texture reference missing: " + key + " / " + property);
                 }
                 if (!(a.renderer is SkinnedMeshRenderer sa) || !(b.renderer is SkinnedMeshRenderer sb)) continue;
+                if (a.rootBone != BoneId(sa.rootBone) || b.rootBone != BoneId(sb.rootBone) ||
+                    !a.palette.SequenceEqual(Palette(sa)) || !b.palette.SequenceEqual(Palette(sb)))
+                    Result.problems.Add("Skinning references changed: " + key);
                 if ((sa.sharedMesh == null) != (sb.sharedMesh == null)) Result.problems.Add("Mesh reference missing: " + key);
                 if (sa.sharedMesh == null || sb.sharedMesh == null) continue;
                 Result.rendererPairs++;
@@ -304,28 +359,10 @@ namespace AvatarTools.Obfuscation.Editor
                     if (++sampled == 4) break;
                 }
             }
-            if (Result.rendererPairs == 0) Result.problems.Add("No comparable skinned renderers were sampled.");
-            else CompareArmPose();
-        }
-
-        private void CompareArmPose()
-        {
-            var arms = copies.Select(c => c.GetComponent<Animator>())
-                .Select(a => a != null && a.isHuman ? a.GetBoneTransform(HumanBodyBones.LeftUpperArm) : null).ToArray();
-            if (arms.All(a => a == null)) return;
-            if (arms.Any(a => a == null)) { Result.problems.Add("Upper-arm binding differs between the two builds."); return; }
-            var rotations = arms.Select(a => a.localRotation).ToArray();
-            try
+            if (Result.geometrySamples > 0 && canPose && Result.poseSamplingEnabled)
             {
-                foreach (var arm in arms) arm.localRotation *= Quaternion.Euler(0, 0, 13);
-                foreach (var key in sites[0].Keys)
-                    if (sites[0][key].renderer is SkinnedMeshRenderer a && a.sharedMesh != null &&
-                        sites[1][key].renderer is SkinnedMeshRenderer b && b.sharedMesh != null)
-                        CompareMesh(a, b, key + " / arm pose");
-            }
-            finally
-            {
-                for (int i = 0; i < arms.Length; i++) arms[i].localRotation = rotations[i];
+                EditorUtility.DisplayProgressBar("Avatar Build Obfuscator", "Comparing Humanoid poses…", .9f);
+                ComparePoses();
             }
         }
 
@@ -337,6 +374,7 @@ namespace AvatarTools.Obfuscation.Editor
                 a.BakeMesh(ma); b.BakeMesh(mb);
                 var va = ma.vertices; var vb = mb.vertices; var na = ma.normals; var nb = mb.normals;
                 var ia = ma.triangles; var ib = mb.triangles;
+                if (ia.Length == 0 && ib.Length == 0) return;
                 if (ia.Length != ib.Length) { Result.problems.Add("Triangle count changed: " + label); return; }
                 var toA = copies[0].transform.worldToLocalMatrix * a.transform.localToWorldMatrix;
                 var toB = copies[1].transform.worldToLocalMatrix * b.transform.localToWorldMatrix;
@@ -408,7 +446,7 @@ namespace AvatarTools.Obfuscation.Editor
             foreach (var item in transient)
                 if (item != null && !EditorUtility.IsPersistent(item)) Object.DestroyImmediate(item);
             transient.Clear();
-            copies.Clear(); sites.Clear();
+            copies.Clear(); sites.Clear(); rigs.Clear(); capture = null;
             if (!string.IsNullOrEmpty(generatedPath) && generatedPath.StartsWith("Packages/nadena.dev.ndmf/__Generated/AvatarBuildObfuscatorDiagnostics_", StringComparison.Ordinal))
                 AssetDatabase.DeleteAsset(generatedPath);
             generatedPath = null;

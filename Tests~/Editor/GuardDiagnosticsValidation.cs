@@ -41,10 +41,147 @@ namespace AvatarTools.Obfuscation.Validation
             Run("Coverage tracks actual assignments even for obfuscated-looking input names", NameCoverage);
             Run("Coverage recounts late changes and skips removed shapes and metadata", LateCoverage);
             Run("Deterministic fingerprints keep separate build histories", RepeatedAudit);
+            foreach (ProtectionMode mode in Enum.GetValues(typeof(ProtectionMode)))
+            {
+                Run("Humanoid pose groups and source restoration: " + mode, () => CompareRig(mode, true));
+                Run("Humanoid bindings without pose sampling: " + mode, () => CompareRig(mode, false));
+            }
+            Run("Missing geometry is not a successful comparison", CompareNoGeometry);
+            Run("Custom mask paths remain errors even on a namesake mask", CompareCustomMask);
+            Run("Pose sampling detects a skinning mismatch and restores the previews", CompareBadSkin);
+            Run("Lost Humanoid Avatar is a difference", CompareLostRig);
             Run("Hierarchy audit records the rule that protected each path", HierarchyAudit);
             Run("Humanoid fallback identifies skinning and skeleton paths", HumanoidFallbackAudit);
             Directory.CreateDirectory(Path.GetDirectoryName(output));
             File.WriteAllText(output, JsonUtility.ToJson(results, true)); return JsonUtility.ToJson(results, true);
+        }
+
+        private static GameObject ComparisonRig(out SkinnedMeshRenderer skin)
+        {
+            var root = HumanoidFixture();
+            var animator = root.GetComponent<Animator>();
+            root.AddComponent<VRCAvatarDescriptor>();
+            var marker = root.GetComponent<AvatarBuildObfuscator>();
+            marker.shuffleGameObjectOrder = marker.reorderMeshVertices = marker.reorderBonePalette = true;
+            var bones = new[] { HumanBodyBones.Spine, HumanBodyBones.LeftUpperArm, HumanBodyBones.RightUpperLeg }
+                .Select(animator.GetBoneTransform).ToArray();
+            var mesh = Mesh();
+            skin = Renderer(root, "Suit", mesh);
+            skin.rootBone = animator.GetBoneTransform(HumanBodyBones.Hips);
+            skin.bones = bones;
+            var owner = skin.transform;
+            mesh.bindposes = bones.Select(b => b.worldToLocalMatrix * owner.localToWorldMatrix).ToArray();
+            mesh.boneWeights = Enumerable.Range(0, 3).Select(i => new BoneWeight { boneIndex0 = i, weight0 = 1 }).ToArray();
+            skin.sharedMesh = mesh;
+            return root;
+        }
+
+        private static void CompareRig(ProtectionMode mode, bool sample)
+        {
+            var root = ComparisonRig(out var skin);
+            var original = skin.sharedMesh;
+            var pose = root.GetComponentsInChildren<Transform>(true).Select(t => t.localToWorldMatrix).ToArray();
+            using (var comparison = new BuildComparison())
+            {
+                var r = comparison.Run(root, mode, sample);
+                Check(r.status == "sample-checks-passed" && r.rigStatus == "passed" && r.humanBonesChecked == 17,
+                    JsonUtility.ToJson(r));
+                var states = new[] { r.armStatus, r.legStatus, r.torsoStatus };
+                Check(states.All(s => s == (sample ? "passed" : "not-sampled")) && r.posedMeshSamples == (sample ? 3 : 0),
+                    "Wrong pose coverage: " + JsonUtility.ToJson(r));
+                foreach (var copy in new[] { comparison.Baseline, comparison.Obfuscated })
+                {
+                    var rig = copy.GetComponent<Animator>();
+                    foreach (HumanBodyBones slot in Enum.GetValues(typeof(HumanBodyBones)))
+                    {
+                        if (slot == HumanBodyBones.LastBone) continue;
+                        var bone = rig.GetBoneTransform(slot);
+                        if (bone == null) continue;
+                        var source = root.GetComponent<Animator>().GetBoneTransform(slot);
+                        Check(source != null && Vector3.Distance(source.localPosition, bone.localPosition) < .00001f &&
+                            Quaternion.Angle(source.localRotation, bone.localRotation) < .1f, "Preview pose not restored: " + slot);
+                    }
+                }
+                Check(r.sourceMemoryUnchanged && r.sourceFilesUnchanged, "Source checks failed");
+            }
+            Check(ComparisonSourceUnchanged(root, skin, original, pose), "Source pose or mesh changed");
+        }
+
+        private static bool ComparisonSourceUnchanged(GameObject root, SkinnedMeshRenderer skin, Mesh original, Matrix4x4[] pose) =>
+            original != null && skin.sharedMesh == original && pose.SequenceEqual(
+                root.GetComponentsInChildren<Transform>(true).Select(t => t.localToWorldMatrix));
+
+        private static void CompareCustomMask()
+        {
+            var root = Root();
+            root.AddComponent<VRCAvatarDescriptor>();
+            Renderer(root, "Body", Mesh("Test"));
+            var controller = Controller(root, Clip("Body", "Test"));
+            var mask = Track(new AvatarMask { name = "vrc_MusclesOnly", transformCount = 2 });
+            mask.SetTransformPath(0, "MissingActive");
+            mask.SetTransformActive(0, true);
+            mask.SetTransformPath(1, "MissingExcluded");
+            mask.SetTransformActive(1, false);
+            var layers = controller.layers;
+            layers[0].avatarMask = mask;
+            controller.layers = layers;
+            using (var comparison = new BuildComparison())
+            {
+                var r = comparison.Run(root);
+                Check(r.status == "differences-found" && r.problems.Any(p => p.Contains("MissingActive")) &&
+                    r.problems.Any(p => p.Contains("MissingExcluded")), "Custom mask errors were hidden");
+            }
+        }
+
+        private static void CompareBadSkin()
+        {
+            var root = ComparisonRig(out var source);
+            using (var comparison = new BuildComparison())
+            {
+                var r = comparison.Run(root, null, false);
+                Check(r.status == "sample-checks-passed", "Invalid comparison baseline");
+                var skin = comparison.Obfuscated.GetComponentInChildren<SkinnedMeshRenderer>(true);
+                var corrupt = Track(Object.Instantiate(skin.sharedMesh));
+                var poses = corrupt.bindposes;
+                poses[0] = Matrix4x4.Translate(Vector3.right * .25f) * poses[0];
+                corrupt.bindposes = poses;
+                skin.sharedMesh = corrupt;
+                var transforms = comparison.Obfuscated.GetComponentsInChildren<Transform>(true);
+                var before = transforms.Select(t => t.localToWorldMatrix).ToArray();
+                typeof(BuildComparison).GetMethod("ComparePoses", System.Reflection.BindingFlags.Instance |
+                    System.Reflection.BindingFlags.NonPublic).Invoke(comparison, null);
+                Check(r.armStatus == "differences-found" && r.legStatus == "differences-found" &&
+                    r.torsoStatus == "differences-found" && r.maximumPositionError > .01f,
+                    "Skinning error went undetected");
+                Check(before.SequenceEqual(transforms.Select(t => t.localToWorldMatrix)) && source.sharedMesh != corrupt,
+                    "Posed or corrupted data escaped the probe");
+            }
+        }
+
+        private static void CompareLostRig()
+        {
+            var root = ComparisonRig(out _);
+            using (var comparison = new BuildComparison())
+            {
+                var r = comparison.Run(root, null, false);
+                Check(r.status == "sample-checks-passed", "Invalid comparison baseline");
+                comparison.Obfuscated.GetComponent<Animator>().avatar = null;
+                var valid = (bool)typeof(BuildComparison).GetMethod("CheckRig", System.Reflection.BindingFlags.Instance |
+                    System.Reflection.BindingFlags.NonPublic).Invoke(comparison, null);
+                Check(!valid && r.rigStatus == "differences-found" && r.problems.Count != 0, "Missing Avatar not reported");
+            }
+        }
+
+        private static void CompareNoGeometry()
+        {
+            var root = Root();
+            root.AddComponent<VRCAvatarDescriptor>();
+            using (var comparison = new BuildComparison())
+            {
+                var result = comparison.Run(root);
+                Check(result.status == "not-sampled" && result.geometrySamples == 0 && result.rigStatus == "not-applicable",
+                    "Missing geometry was reported as a pass or mismatch: " + JsonUtility.ToJson(result));
+            }
         }
 
         private static void HierarchyAudit()
