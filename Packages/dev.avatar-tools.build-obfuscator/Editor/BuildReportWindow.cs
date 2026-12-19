@@ -221,6 +221,9 @@ namespace AvatarTools.Obfuscation.Editor
                 case "hierarchy-plan": return T("层级规划", "Hierarchy planning", "階層の計画");
                 case "asset-references": return T("资源引用改写", "Asset reference rewriting", "アセット参照の更新");
                 case "sdk-asset-references": return T("SDK 阶段引用改写", "SDK-stage reference rewriting", "SDK 段階の参照更新");
+                case "sdk-owned-references": return T("SDK 阶段副本引用复查", "SDK-stage copied asset references", "SDK 段階の複製アセット参照確認");
+                case "sdk-metadata": return T("SDK 阶段声明与指纹", "SDK-stage notices and fingerprints", "SDK 段階の声明と識別子");
+                case "sdk-save": return T("SDK 阶段保存生成资源", "SDK-stage generated asset saves", "SDK 段階の生成アセット保存");
                 case "vertex-order": return T("顶点重排", "Vertex reordering", "頂点の並べ替え");
                 case "bone-palettes": return T("骨骼索引重排", "Bone index reordering", "ボーンインデックスの並べ替え");
                 case "uv-textures": return T("UV 与贴图处理", "UV and texture processing", "UV とテクスチャ処理");

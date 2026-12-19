@@ -21,6 +21,57 @@ namespace AvatarTools.Obfuscation.Editor
         public List<string> matchingReports = new List<string>();
     }
 
+    // Visit only object and string fields. Do not descend into strings (one
+    // property per character) or revisit shared managed data on the same host.
+    internal struct SerializedReferenceWalker
+    {
+        private readonly bool material;
+        private HashSet<long> visited;
+        private bool first;
+
+        internal SerializedReferenceWalker(Object target)
+        {
+            material = target is Material;
+            visited = null;
+            first = true;
+        }
+
+        internal bool Next(SerializedProperty field)
+        {
+            bool children = first;
+            first = false;
+            while (field.Next(children))
+            {
+                children = false;
+                switch (field.propertyType)
+                {
+                    case SerializedPropertyType.ObjectReference:
+                    case SerializedPropertyType.String:
+                        return true;
+                    case SerializedPropertyType.ManagedReference:
+                        if (visited == null) visited = new HashSet<long>();
+                        children = visited.Add(field.managedReferenceId);
+                        break;
+                    case SerializedPropertyType.ExposedReference:
+                        children = true;
+                        break;
+                    case SerializedPropertyType.Generic:
+                        children = true;
+                        // Only known numeric tables can be omitted. Keep texture
+                        // environments, object curves, events and custom arrays.
+                        if (material && field.depth == 1)
+                        {
+                            string path = field.propertyPath;
+                            children = path != "m_SavedProperties.m_Floats" &&
+                                path != "m_SavedProperties.m_Ints" && path != "m_SavedProperties.m_Colors";
+                        }
+                        break;
+                }
+            }
+            return false;
+        }
+    }
+
     public static class BuildMetadataInspection
     {
         public static string ReportsFolder => Path.Combine(Path.GetDirectoryName(Application.dataPath), "Library/AvatarBuildObfuscator/Reports");
@@ -44,7 +95,8 @@ namespace AvatarTools.Obfuscation.Editor
                 using (var serialized = new SerializedObject(current))
                 {
                     var property = serialized.GetIterator();
-                    while (property.Next(true))
+                    var walker = new SerializedReferenceWalker(current);
+                    while (walker.Next(property))
                     {
                         if (property.propertyType != SerializedPropertyType.ObjectReference) continue;
                         var dependency = property.objectReferenceValue;

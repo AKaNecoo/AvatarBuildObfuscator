@@ -18,6 +18,8 @@ namespace AvatarTools.Obfuscation.Validation
         public static string RunDependencySnapshots(string output)
         {
             results = new Results(); Directory.CreateDirectory(Folder + "/Fixtures"); AssetDatabase.Refresh();
+            Run("Dependency traversal handles cyclic managed data and repeated IDs on separate hosts", ManagedReferenceGraph);
+            Run("Dependency traversal retains texture slots, object keys, events and additive poses", ClipReferenceGraph);
             foreach (ProtectionMode mode in new[] { ProtectionMode.Conservative, ProtectionMode.Aggressive })
             {
                 var selected = mode;
@@ -48,6 +50,52 @@ namespace AvatarTools.Obfuscation.Validation
         {
             string folder = Folder + "/Fixtures/Snapshot_" + Guid.NewGuid().ToString("N");
             Directory.CreateDirectory(folder + "/Generated"); AssetDatabase.Refresh(); return folder;
+        }
+
+        private static UnityEngine.Object[] SnapshotGraph(GameObject root) =>
+            (UnityEngine.Object[])typeof(BuildMetadataInspection).GetMethod("Dependencies",
+                BindingFlags.NonPublic | BindingFlags.Static).Invoke(null, new object[] { root });
+
+        private static void ManagedReferenceGraph()
+        {
+            var root = Root();
+            var first = Track(new Texture2D(2, 2));
+            var second = Track(new Texture2D(2, 2));
+            foreach (var image in new[] { first, second })
+            {
+                var driver = root.AddComponent<UnknownShapeDriver>();
+                driver.graph = new UnknownShapeDriver.Link { next = new UnknownShapeDriver.Link { image = image } };
+                driver.graph.next.next = driver.graph;
+                UnityEngine.Serialization.ManagedReferenceUtility.SetManagedReferenceIdForObject(driver, driver.graph, 101);
+                UnityEngine.Serialization.ManagedReferenceUtility.SetManagedReferenceIdForObject(driver, driver.graph.next, 102);
+            }
+            var graph = SnapshotGraph(root);
+            Check(graph.Count(x => x == first) == 1 && graph.Count(x => x == second) == 1, "Nested managed asset lost");
+            var report = Process(root);
+            Check(report != null && root.GetComponents<UnknownShapeDriver>().All(d =>
+                d.graph.next.next == d.graph && d.graph.next.image != null), "Managed link changed");
+        }
+
+        private static void ClipReferenceGraph()
+        {
+            var root = Root();
+            var texture = Track(new Texture2D(2, 2));
+            var material = Track(new Material(Shader.Find("Unlit/Texture")));
+            material.mainTexture = texture;
+            var other = Track(new Texture2D(2, 2));
+            var pose = Track(new AnimationClip { name = "ReferencePose" });
+            var clip = Clip(new string('x', 256), "LongName");
+            var settings = AnimationUtility.GetAnimationClipSettings(clip);
+            settings.additiveReferencePoseClip = pose;
+            AnimationUtility.SetAnimationClipSettings(clip, settings);
+            AnimationUtility.SetObjectReferenceCurve(clip, EditorCurveBinding.PPtrCurve("Body", typeof(SkinnedMeshRenderer),
+                "m_Materials.Array.data[0]"), new[] { new ObjectReferenceKeyframe { time = 0, value = material } });
+            AnimationUtility.SetAnimationEvents(clip, new[] {
+                new AnimationEvent { time = .25f, functionName = "Signal", objectReferenceParameter = other } });
+            Controller(root, clip);
+            var graph = SnapshotGraph(root);
+            foreach (var asset in new UnityEngine.Object[] { clip, pose, material, texture, other, material.shader })
+                Check(graph.Count(x => x == asset) == 1, "Missing or duplicate reference: " + asset.GetType().Name);
         }
 
         private static void SnapshotAudit(ProtectionMode mode)
@@ -149,6 +197,8 @@ namespace AvatarTools.Obfuscation.Validation
                     "Final audit used a pre-rewrite snapshot or classified copied textures as sources");
             }
             var copies = copy.controls.Select(c => c.icon).ToArray(); finish.Invoke(processor, null);
+            foreach (string stage in new[] { "sdk-owned-references", "sdk-metadata", "sdk-save" })
+                Check(report.Timings.Count(t => t.Stage == stage && t.Seconds >= 0) == 3, "Missing SDK timing: " + stage);
             Check(report.ImportedTextureCopies == 2 && copies.SequenceEqual(copy.controls.Select(c => c.icon)) &&
                 copy.controls.All(c => c.subMenu == copy) && menu.controls.Count == 0, "Repeated completion changed output identity or the source menu");
             for (int i = 0; i < inputs.Length; i++)

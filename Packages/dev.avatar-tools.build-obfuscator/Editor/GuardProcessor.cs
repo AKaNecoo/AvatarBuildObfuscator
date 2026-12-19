@@ -320,7 +320,8 @@ namespace AvatarTools.Obfuscation.Editor
                     using (var so = new SerializedObject(holder))
                     {
                         var p = so.GetIterator();
-                        while (p.Next(true))
+                        var walker = new SerializedReferenceWalker(holder);
+                        while (walker.Next(p))
                             if (p.propertyType == SerializedPropertyType.String &&
                                 p.propertyPath != "m_Name" && p.name != "SourcePath" && !string.IsNullOrEmpty(p.stringValue))
                                 strings.Add(p.stringValue);
@@ -425,7 +426,8 @@ namespace AvatarTools.Obfuscation.Editor
                 using (var serialized = new SerializedObject(component))
                 {
                     var property = serialized.GetIterator();
-                    while (property.Next(true))
+                    var walker = new SerializedReferenceWalker(component);
+                    while (walker.Next(property))
                         if (property.propertyType == SerializedPropertyType.ObjectReference)
                         {
                             if (property.objectReferenceValue is AnimationClip clip)
@@ -486,7 +488,8 @@ namespace AvatarTools.Obfuscation.Editor
                 using (var so = new SerializedObject(current))
                 {
                     var p = so.GetIterator();
-                    while (p.Next(true))
+                    var walker = new SerializedReferenceWalker(current);
+                    while (walker.Next(p))
                         if (p.propertyType == SerializedPropertyType.ObjectReference && p.objectReferenceValue != null)
                             pending.Push(p.objectReferenceValue);
                 }
@@ -780,7 +783,8 @@ namespace AvatarTools.Obfuscation.Editor
                 using (var so = new SerializedObject(component))
                 {
                     var p = so.GetIterator(); bool changed = false;
-                    while (p.Next(true))
+                    var walker = new SerializedReferenceWalker(component);
+                    while (walker.Next(p))
                     {
                         if (p.propertyType == SerializedPropertyType.String)
                         {
@@ -915,7 +919,8 @@ namespace AvatarTools.Obfuscation.Editor
             using (var write = new SerializedObject(copy))
             {
                 var p = read.GetIterator();
-                while (p.Next(true))
+                var walker = new SerializedReferenceWalker(source);
+                while (walker.Next(p))
                 {
                     // Names have already been assigned on the new asset. Copying all
                     // source strings again would silently restore m_Name on materials,

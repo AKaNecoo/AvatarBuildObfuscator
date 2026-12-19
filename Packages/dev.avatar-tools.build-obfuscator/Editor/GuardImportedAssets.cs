@@ -304,24 +304,9 @@ namespace AvatarTools.Obfuscation.Editor
                     // Every SDK completion and public preparation starts with a fresh graph.
                     PrepareImportedAssets(importedAssetFolder, CaptureAuditSnapshot("sdk-source-audit"));
                     TimeStage("sdk-asset-references", RewriteComponentAssets);
-                    // An owned menu/material may have received a new source reference.
-                    // Never write into unowned source objects reached through the graph.
-                    foreach (var asset in WalkReferencedAssets().Where(owned.Contains).ToArray())
-                    {
-                        if (asset is Material material) RewriteMaterialReferences(material, material, root.transform);
-                        else if (!(asset is Texture || asset is Mesh || asset is Avatar || asset is AudioClip || asset is Shader))
-                            RewriteOwnedAssetReferences(asset);
-                    }
-                    EmbedBuildMetadata(false);
-                    // Thousands of subassets can share one generated file. Save each
-                    // dirty file once, rather than serializing that file for every child.
-                    var persisted = owned.Concat(new Object[] { sdkResourceContainer })
-                        .Where(a => a != null && EditorUtility.IsPersistent(a));
-                    foreach (var group in persisted.GroupBy(AssetDatabase.GetAssetPath))
-                    {
-                        var dirty = group.FirstOrDefault(EditorUtility.IsDirty);
-                        if (dirty != null) AssetDatabase.SaveAssetIfDirty(dirty);
-                    }
+                    TimeStage("sdk-owned-references", RefreshOwnedReferences);
+                    TimeStage("sdk-metadata", () => EmbedBuildMetadata(false));
+                    TimeStage("sdk-save", SaveDirtyAssets);
                 }
                 finally
                 {
@@ -332,13 +317,39 @@ namespace AvatarTools.Obfuscation.Editor
             if (settings.AuditBuild) AuditOutput("sdk-preprocess");
         }
 
+        private void RefreshOwnedReferences()
+        {
+            // An owned menu/material may have received a new source reference.
+            // Never write into unowned source objects reached through the graph.
+            foreach (var asset in WalkReferencedAssets().Where(owned.Contains).ToArray())
+            {
+                if (asset is Material material) RewriteMaterialReferences(material, material, root.transform);
+                else if (!(asset is Texture || asset is Mesh || asset is Avatar || asset is AudioClip || asset is Shader))
+                    RewriteOwnedAssetReferences(asset);
+            }
+        }
+
+        private void SaveDirtyAssets()
+        {
+            // Thousands of subassets can share one generated file. Save each
+            // dirty file once, rather than serializing that file for every child.
+            var persisted = owned.Concat(new Object[] { sdkResourceContainer })
+                .Where(a => a != null && EditorUtility.IsPersistent(a));
+            foreach (var group in persisted.GroupBy(AssetDatabase.GetAssetPath))
+            {
+                var dirty = group.FirstOrDefault(EditorUtility.IsDirty);
+                if (dirty != null) AssetDatabase.SaveAssetIfDirty(dirty);
+            }
+        }
+
         private void RewriteOwnedAssetReferences(Object asset)
         {
             bool expressionGraph = asset is VRCExpressionsMenu || asset is VRCExpressionParameters;
             using (var serialized = new SerializedObject(asset))
             {
                 var p = serialized.GetIterator(); bool changed = false;
-                while (p.Next(true))
+                var walker = new SerializedReferenceWalker(asset);
+                while (walker.Next(p))
                 {
                     // A late control can have been appended to an already-owned menu.
                     if (expressionGraph && p.propertyType == SerializedPropertyType.String)
