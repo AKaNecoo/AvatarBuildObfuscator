@@ -38,6 +38,8 @@ namespace AvatarTools.Obfuscation.Validation
             Run("Comparison samples all group members and unrelated renderers together", CompareMergedShapes);
             Run("A root-level name cannot hide a broken nested Animator binding", NestedBindingMismatch);
             Run("Retained names report MMD and explicit exclusions separately", AuditRetentionReasons);
+            Run("Coverage tracks actual assignments even for obfuscated-looking input names", NameCoverage);
+            Run("Coverage recounts late changes and skips removed shapes and metadata", LateCoverage);
             Run("Deterministic fingerprints keep separate build histories", RepeatedAudit);
             Directory.CreateDirectory(Path.GetDirectoryName(output));
             File.WriteAllText(output, JsonUtility.ToJson(results, true)); return JsonUtility.ToJson(results, true);
@@ -121,6 +123,73 @@ namespace AvatarTools.Obfuscation.Validation
             var b = Root().GetComponent<AvatarBuildObfuscator>(); b.userName = "Other identity"; b.rightsContact = "other@example.org";
             preset.Apply(b);
             Check(b.userName == "Other identity" && b.rightsContact == "other@example.org" && !b.reorderBonePalette && b.experimentalUvTransform && b.renameMmdObjectNames, "Preset overwrote identity or failed to apply operations");
+        }
+
+        private static void CheckCoverage(GuardReport report)
+        {
+            var entries = report.AuditEntries;
+            Check(report.NameCoverageVersion == 1 &&
+                report.NamedObjects == report.MappedObjects + entries.Count(e => e.category == "retained-object-name") &&
+                report.NamedShapeSlots == report.MappedShapeSlots + entries.Count(e => e.category == "retained-shape-name") &&
+                report.NamedResources == report.MappedResources + entries.Count(e => !string.IsNullOrEmpty(e.name) &&
+                    (e.category == "retained-resource-name" || e.category == "source-resource-reference")) &&
+                report.SourceResourceReferences == entries.Count(e => e.category == "source-resource-reference"),
+                "Coverage counts disagree with output rows");
+        }
+
+        private static void NameCoverage()
+        {
+            var root = Root();
+            var marker = root.GetComponent<AvatarBuildObfuscator>();
+            marker.auditBuild = true;
+            marker.renameGameObjects = marker.renameDynamicBlendShapes = marker.renameAssets = false;
+            marker.freezeUnusedBlendShapes = false;
+            var apparent = new UsernameNameGenerator("Prior").Next();
+            var shared = Mesh(apparent);
+            shared.name = apparent;
+            var a = Renderer(root, apparent, shared);
+            Renderer(root, "Second", shared);
+            var assigned = Track(new Material(Shader.Find("Unlit/Texture")) { name = apparent });
+            a.sharedMaterial = assigned;
+            var report = Process(root);
+            CheckCoverage(report);
+            Check(report.MappedObjects == 0 && report.MappedResources == 0 && report.MappedShapeSlots == 0 &&
+                report.NamedObjects == 3 && report.NamedShapeSlots == 2, "Preexisting names were counted as renames");
+            Check(report.AuditEntries.Count(e => e.type == "Mesh" && e.name == apparent) == 1 &&
+                report.AuditEntries.Any(e => e.type == "Shader") &&
+                report.AuditEntries.Count(e => e.category == "retained-shape-name" && e.name == apparent) == 2,
+                "Shared mesh, built-in Shader or per-renderer shape counting failed");
+        }
+
+        private static void LateCoverage()
+        {
+            var root = Root();
+            var marker = root.GetComponent<AvatarBuildObfuscator>();
+            marker.auditBuild = marker.embedOwnershipNotice = marker.embedBuildFingerprint = true;
+            var r = Renderer(root, "Clothes", Mesh("Unused", "Driven"));
+            r.sharedMaterial = Track(new Material(Shader.Find("Unlit/Texture")) { name = "Cloth" });
+            Controller(root, Clip("Clothes", "Driven"));
+            var processor = new GuardProcessor(root, new GuardSettings(marker), a => Track(a));
+            var report = processor.Run();
+            CheckCoverage(report);
+            int mappedObjects = report.MappedObjects;
+            Check(report.NamedObjects == 2 && mappedObjects == report.RenamedGameObjects &&
+                UsernameNameGenerator.IsGeneratedName(r.name) && report.NamedShapeSlots == 1 &&
+                report.MappedShapeSlots == 1 && report.MappedResources >= 3, "Unexpected initial output coverage");
+            var mapped = report.MappedResources;
+            r.name = "Changed";
+            r.sharedMaterial.name = new UsernameNameGenerator("Other").Next();
+            var late = new GameObject("Late");
+            late.transform.SetParent(root.transform, false);
+            processor.AuditOutput("after-late-change");
+            CheckCoverage(report);
+            Check(report.MappedObjects == mappedObjects - 1 && report.NamedObjects == 3 && report.MappedResources == mapped - 1 &&
+                report.AuditEntries.Count(e => e.reason == "Name changed after ABO assignment") == 2 &&
+                report.AuditEntries.Any(e => e.name == "Late" && e.reason == "Object added after initial scan"),
+                "Late changes were hidden by previous operation counts");
+            processor.AuditOutput("repeated");
+            CheckCoverage(report);
+            Check(report.NamedObjects == 3 && report.MappedResources == mapped - 1, "Counts accumulated across passes");
         }
 
         private static void RepeatedAudit()

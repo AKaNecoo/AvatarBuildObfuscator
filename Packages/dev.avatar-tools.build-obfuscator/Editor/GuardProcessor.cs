@@ -95,6 +95,8 @@ namespace AvatarTools.Obfuscation.Editor
         public string AvatarName, SourceAvatarId, CreatedUtc;
         public int ReorderedBonePalettes, RemappedBoneEntries, OutputObjects, OutputMaterials, OutputTextures, OutputMeshes;
         public int NoticeMaterials, FingerprintMaterials, MetadataMismatches;
+        public int NameCoverageVersion, NamedObjects, NamedResources, NamedShapeSlots;
+        public int MappedObjects, MappedResources, MappedShapeSlots, SourceResourceReferences;
         public bool NoticeEnabled, FingerprintEnabled;
         public bool VertexPermutationEnabled, BonePaletteEnabled, UvEnabled, ShapeMergeEnabled;
         public bool Randomized;
@@ -179,7 +181,11 @@ namespace AvatarTools.Obfuscation.Editor
             try { report.SourceAvatarId = GlobalObjectId.GetGlobalObjectIdSlow(nadena.dev.ndmf.ObjectRegistry.GetReference(root).Object).ToString(); }
             catch (Exception) { report.SourceAvatarId = ""; }
             report.PackageVersion = UnityEditor.PackageManager.PackageInfo.FindForAssembly(typeof(AvatarBuildObfuscator).Assembly)?.version ?? "unmanaged";
-            foreach (var t in root.GetComponentsInChildren<Transform>(true)) usedNames.Add(t.name);
+            foreach (var t in root.GetComponentsInChildren<Transform>(true))
+            {
+                usedNames.Add(t.name);
+                if (settings.AuditBuild) auditInputObjects.Add(t);
+            }
             saveAsset = saver;
             if (settings.AuditBuild && captureSourceAudit) TimeStage("source-audit", CaptureAuditSources);
         }
@@ -854,7 +860,7 @@ namespace AvatarTools.Obfuscation.Editor
             map[original] = copy; // Register before walking cyclic state machines or menus.
             if (animationObject) copiedAnimationRoots[copy] = relativeRoot;
             nadena.dev.ndmf.ObjectRegistry.TryRegisterReplacedObject(nadena.dev.ndmf.ObjectRegistry.GetReference(original), copy);
-            Own(copy);
+            Own(copy, namedAsset);
             if (settings.RenameAssets && namedAsset) report.RenamedAssets++;
             if (original is AnimatorOverrideController overrides)
             {
@@ -1034,8 +1040,9 @@ namespace AvatarTools.Obfuscation.Editor
             return copy;
         }
 
-        private void Own(Object value)
+        private void Own(Object value, bool namedAsset = true)
         {
+            if (settings.AuditBuild && namedAsset && settings.RenameAssets) assignedAssetNames[value] = value.name;
             owned.Add(value); report.CopiedObjects++;
             if (sdkResourceCompletion) SaveSdkResource(value);
             else saveAsset?.Invoke(value);
