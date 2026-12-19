@@ -1,5 +1,19 @@
 # Testing and validation
 
+## 0.8.9-beta.3
+
+All 224 synthetic Editor cases passed in both Gamma and Linear on Unity 6000.0.67f1, Windows x64, Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. New cases cover cyclic managed references, clip events and object keys, pre-existing obfuscated names and late output changes. The report window retained its category filters across language changes. Older reports remained readable.
+
+A separate comparison alternated the previous and current dependency scans after warmup. Two Editor sessions used opposite starting orders, with eight pairs each. Every run returned the same objects in the same order. The table gives the median time per scan across all 16 pairs.
+
+| Input | Fields visited, before → after | Previous | Current |
+| --- | ---: | ---: | ---: |
+| Reloaded Windows avatar prefab | 1,310,955 → 85,106 | 202.6 ms | 42.1 ms |
+| 1,238 clips from that bundle in a test controller | 2,010,031 → 1,498,842 | 281.8 ms | 221.0 ms |
+| 48 synthetic clips with long binding paths | 1,591,129 → 39,527 | 202.2 ms | 6.8 ms |
+
+These are isolated traversal measurements. A reloaded bundle exposes a different graph from the original Editor build. Total build time, upload time, Unity 2022.3 and VRChat client behavior were not retested here.
+
 ## 0.8.9-beta.2
 
 The same 220 synthetic Editor cases passed in Linear and Gamma color spaces on Unity 6000.0.67f1, Windows x64, Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4.
@@ -115,9 +129,9 @@ Unity Editor checks are opt-in. In a disposable Unity 2022.3 project or a Unity 
 
 For diagnostics and subtree coverage, call `RunDiagnostics(outputJsonPath)` and `RunScopes(outputJsonPath)`. Use `RunCompressedMips(outputJsonPath)` with a graphics device. For `RunBundleRoundTrip(outputJsonPath)`, select Windows Standalone x64. It runs NDMF and ABO's SDK completion callback, then builds and reopens a local AssetBundle in each mode. It does not upload an avatar.
 
-The same `GuardValidation` class provides `RunEnhanced(outputJsonPath)`, `RunMaterialReferences(outputJsonPath)` and `RunLateResources(outputJsonPath)` for the enhancement, saved-material and late-resource suites. `RunShaderSources(outputJsonPath)` adds nine opt-in source and locking cases requiring ThryEditor and Poiyomi Toon. `RunShaderPerformance(outputJsonPath)` adds seven cache and rendered-copy checks and requires lilToon and a loaded, locked Poiyomi shader. `RunAudioPerformance(outputJsonPath)` adds eight native-audio and late-persistence checks. `RunDependencySnapshots(outputJsonPath)` adds ten audit and import freshness cases. Use a separate JSON output path for each suite. Import the test assembly through Unity to register the AssetPostprocessor used by the tests.
+The same `GuardValidation` class provides `RunEnhanced(outputJsonPath)`, `RunMaterialReferences(outputJsonPath)` and `RunLateResources(outputJsonPath)` for the enhancement, saved-material and late-resource suites. `RunShaderSources(outputJsonPath)` adds nine opt-in source and locking cases requiring ThryEditor and Poiyomi Toon. `RunShaderPerformance(outputJsonPath)` adds seven cache and rendered-copy checks and requires lilToon and a loaded, locked Poiyomi shader. `RunAudioPerformance(outputJsonPath)` adds eight native-audio and late-persistence checks. `RunDependencySnapshots(outputJsonPath)` adds twelve dependency and import checks. Use a separate JSON output path for each suite. Import the test assembly through Unity to register the AssetPostprocessor used by the tests.
 
-Local audit JSON includes a `Timings` array with stage names and elapsed seconds for ABO processing. Measure the SDK's AssetBundle stage and network upload separately. For a performance comparison, keep avatar/settings, build target, compression, hardware and cache state equivalent; first builds and shader/package changes can take longer.
+Local audit JSON includes a `Timings` array with stage names and elapsed seconds for ABO processing. Measure the SDK's AssetBundle stage and network upload separately. For a performance comparison, keep the avatar, settings, target, compression and cache state equivalent. Warm up both versions, alternate their order and record multiple paired runs. Thermal throttling and background load can affect individual times.
 
 For a fresh Assets installation in a disposable project, `python Tools/sync_to_test_project.py <project>` copies the package with its existing GUIDs. It refuses an existing target directory or `.meta`, an existing UPM installation and linked project directories. Use the package manager to update existing installations.
 

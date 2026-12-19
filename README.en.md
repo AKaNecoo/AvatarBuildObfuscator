@@ -68,7 +68,7 @@ Use `#beta` for test releases.
 
 - The component supports Simplified Chinese, English and Japanese. Switch operations independently or use preservation lists to skip selected Renderer operations.
 - **Subtree mode overrides** let body, clothing and accessories use separate modes. Presets store only operation switches and mode. See the [implementation guide](ARCHITECTURE.md) for shared-resource and other detailed rules.
-- **Show latest build report** lets you search past reports, filter objects and shapes by preservation reason, and check notices and fingerprints.
+- **Show latest build report** shows name coverage and stage timings. Filter objects, BlendShapes and resources without a matching rename, or check notices and fingerprints.
 - **Test build and comparison** checks animation bindings and samples poses and shapes on temporary copies. Closing the window removes the copies. Test the avatar in VRChat as well.
 - Experimental **UV/texture rotation** and **synchronized-shape merging** default off. Merging can combine multiple single-frame shapes with identical initial weights and matching curves in every known clip. See the [compatibility matrix](ARCHITECTURE.md#exact-pruning-and-experimental-transforms) for supported configurations.
 
