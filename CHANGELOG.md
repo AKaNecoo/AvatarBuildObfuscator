@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.9-beta.5 — 2026-12-19
+
+- Fix Humanoid rebuilds blocked by accessories sharing a bone name. Resolve single-root rigs against the original Animator and check all bone bindings after rebinding.
+- Show the rule that retained a hierarchy path, including skinning, Humanoid fallback, ambiguous names, reserved paths and serialized references.
+
 ## 0.8.9-beta.4 — 2026-12-19
 
 - Rename verified independent copies of readable DXT1 and DXT5 Crunch textures saved by NDMF during Windows x64 builds on Unity 6.0 with Direct3D 11. Retain the original reference if verification fails.

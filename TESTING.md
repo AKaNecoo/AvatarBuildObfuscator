@@ -1,5 +1,20 @@
 # Testing and validation
 
+## 0.8.9-beta.5
+
+All 254 synthetic Editor cases passed in each of Gamma and Linear on Unity 6000.0.67f1, Windows x64, Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. Linear used the unpacked local VPM ZIP. Only the bundled README changed after that run. Both modes covered nested namesakes, protected bones and accessories, duplicate paths, disabled bone renaming, animation bindings and MMD path preservation. The report window checks covered 11 new retention reasons in all three languages.
+
+A separate test reconstructed a rig from an earlier Windows bundle. Some accessories had the same names as the bound spine, chest and head. With the same hierarchy and settings, both modes produced these counts.
+
+| Rig fixture | Humanoid rebuild | Objects renamed | Objects retained |
+| --- | --- | ---: | ---: |
+| 0.8.9-beta.4 | Fell back to the original Avatar | 367 | 1,335 |
+| 0.8.9-beta.5 | Passed | 1,652 | 50 |
+
+The 50 retained objects comprised 43 on MMD paths and seven covered by reserved-name or path-separator rules. After the rebuilt rig was saved and reloaded from a new Windows AssetBundle, all 53 bound Human slots, scale and skinning references matched. Reattaching the same 72 meshes and sampling five poses produced no measured difference in transform matrices or the positions of 795,429 baked vertices per pose.
+
+These counts describe rename decisions on a reconstructed hierarchy. The test excludes the full source project, its complete animation and plugin graph, Unity 2022.3, client behavior and upload time.
+
 ## 0.8.9-beta.4
 
 All 242 synthetic Editor cases passed in each of Linear and Gamma on Unity 6000.0.67f1, Windows x64, Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. The Gamma run used the unpacked local VPM ZIP. Both modes passed the Windows AssetBundle reload check with an NDMF-saved Crunch texture, shared material masks, a menu icon, Animator audio and synchronized BlendShapes.

@@ -1,14 +1,14 @@
 ## 中文
 
-- Unity 6.0 下，Windows x64 构建可为 NDMF 生成的部分 Crunch 贴图复制改名，需使用 Direct3D 11。
-- 构建报告显示已验证的 Crunch 副本数，可筛掉名称仅为 `(Clone)` 的资源。
+- 修复配件与人形骨骼同名时，Humanoid 重建失败、大量对象保留原名的问题。
+- 构建报告细分骨骼、蒙皮、重名路径等保留原因。
 
 ## English
 
-- Rename verified copies of eligible NDMF-generated Crunch textures on Unity 6.0 with Direct3D 11 for Windows x64.
-- Show the Crunch copy count and filter out resources named exactly `(Clone)` in build reports.
+- Fix Humanoid rebuild failures when accessories share a bone name.
+- Show why rig, skinning and ambiguous hierarchy paths kept their names.
 
 ## 日本語
 
-- Unity 6.0 の Windows x64 ビルドで、NDMF が生成した一部の Crunch テクスチャを複製し、検証後に改名。Direct3D 11 が必要です。
-- ビルドレポートに検証済みの Crunch コピー数を表示。名前が `(Clone)` だけのアセットを非表示にできます。
+- アクセサリーと人型ボーンの名前が重なると Humanoid の再構築に失敗する問題を修正。
+- ボーン、スキニング、重複パスなど、名前を保持した理由をビルドレポートに表示。
