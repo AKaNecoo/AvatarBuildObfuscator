@@ -14,7 +14,7 @@ VRChat Avatar 构建时混淆工具，自动处理 NDMF 构建副本，不覆盖
 2. 填写用户名并选择保守或激进模式。新组件默认读取已有 Avatar ID，可自行修改。该值的前缀（最多 32 字符）会出现在混淆名称和材质中的授权声明里，不希望公开时请更换。
 3. 使用 VRChat SDK 正常构建；源工程名称保持原样。
 
-组件可打开可搜索的构建报告、核对声明与指纹，或生成临时副本做构建对照。关闭对照窗口会清理临时产物；采样检查不代替 VRChat 内测试。支持蒙皮骨骼索引表重排、按 Renderer 保留处理项，以及不含身份信息的设置预设。
+组件可打开可搜索的构建报告、核对声明与指纹，或生成临时副本做构建对照。对照检查会核对骨骼与蒙皮，可选采样躯干、双臂和双腿。关闭窗口后清理副本，实际功能仍需在 VRChat 内测试。支持蒙皮骨骼索引表重排、按 Renderer 保留处理项，以及不含身份信息的设置预设。
 
 支持“用户名＋`Ì/Í/Î/Ï`”名称混淆、固定／未使用 BlendShape 烘焙移除，以及形变、同级对象和顶点顺序重排。保守保护未知依赖，激进允许未知兼容风险。
 
@@ -42,7 +42,7 @@ Install from the [package repository page](https://akanecoo.github.io/AvatarBuil
 2. Enter your username and choose Conservative or Aggressive. New components default to an existing avatar ID. Up to 32 characters appear in generated names and embedded material notices. Change the value before building if you want to keep it private.
 3. Build normally with the VRChat SDK; original project names stay unchanged.
 
-Open searchable build reports, inspect notices/fingerprints, or compare temporary builds from the component. Closing the comparison window cleans temporary output; sampled checks do not replace VRChat testing. Supports skin bone-palette permutation, per-renderer preservation and identity-free operation presets.
+Open searchable build reports, inspect notices/fingerprints, or compare temporary builds from the component. Check Humanoid bindings and skinning, with optional torso, arm and leg poses. Closing the window removes the copies. Test in VRChat as well. Supports skin bone-palette permutation, per-renderer preservation and identity-free operation presets.
 
 Supports username + `Ì/Í/Î/Ï` names, baking/removing supported fixed or unused BlendShapes, and morph/sibling/vertex order shuffling. Conservative protects unknown dependencies; Aggressive accepts unknown compatibility risks.
 
@@ -70,7 +70,7 @@ VRChat アバターのビルド時難読化ツールです。NDMF がコピー�
 2. ユーザー名と保守／積極モードを設定します。新規追加時は既存の Avatar ID が初期値になります。先頭部分（最大32文字）は生成名とマテリアルに埋め込む許諾声明に使われるため、公開したくない場合は変更してください。
 3. VRChat SDK で通常どおりビルドします。元の名前は変わりません。
 
-コンポーネントからレポート検索・声明と識別子の照合・一時ビルド比較ができます。比較ウィンドウを閉じると一時出力を削除します。検査は VRChat 内のテストの代わりにはなりません。ボーン表並べ替え・Renderer ごとの保持・名義情報を含まないプリセットに対応します。
+コンポーネントからレポート検索・声明と識別子の照合・一時ビルド比較ができます。人型ボーンとスキニングを確認し、体幹・両腕・両脚のポーズ検査も選べます。ウィンドウを閉じると一時コピーを削除します。検査は VRChat 内のテストの代わりにはなりません。ボーン表並べ替え・Renderer ごとの保持・名義情報を含まないプリセットに対応します。
 
 「ユーザー名＋`Ì/Í/Î/Ï`」の名前、対応可能な固定・未使用 BlendShape のベイクと除去、形状・兄弟・頂点順の並べ替えに対応します。保守は未知の依存を保護し、積極は未知の互換性リスクを許容します。
 
