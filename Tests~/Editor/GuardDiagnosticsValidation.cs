@@ -36,6 +36,7 @@ namespace AvatarTools.Obfuscation.Validation
             Run("Preset apply cannot overwrite identity or object references", PresetIsolation);
             Run("Only the exact constant optimizer duration sentinel is classified", DurationPlaceholder);
             Run("Comparison samples all group members and unrelated renderers together", CompareMergedShapes);
+            Run("NDMF comparison remaps selected accessory bindings on the build copy only", CompareAccessoryNames);
             Run("A root-level name cannot hide a broken nested Animator binding", NestedBindingMismatch);
             Run("Retained names report MMD and explicit exclusions separately", AuditRetentionReasons);
             Run("Coverage tracks actual assignments even for obfuscated-looking input names", NameCoverage);
@@ -537,18 +538,52 @@ namespace AvatarTools.Obfuscation.Validation
             }
         }
 
+        private static void CompareAccessoryNames()
+        {
+            var root = Root();
+            root.AddComponent<VRCAvatarDescriptor>();
+            var marker = root.GetComponent<AvatarBuildObfuscator>();
+            marker.mode = ProtectionMode.Aggressive;
+            var source = Mesh("閉じる", "開く");
+            var target = Renderer(root, "Prop", source);
+            var swapped = Renderer(root, "Swap", source);
+            var clip = Clip("Prop", "閉じる");
+            AnimationUtility.SetObjectReferenceCurve(clip, EditorCurveBinding.PPtrCurve("Swap", typeof(SkinnedMeshRenderer), "m_Mesh"),
+                new[] { new ObjectReferenceKeyframe { time = 0, value = source } });
+            Controller(root, clip);
+            marker.accessoryShapeSelections = new[] { Accessory(target, "閉じる"), Accessory(swapped, "閉じる") };
+            using (var comparison = new BuildComparison())
+            {
+                var result = comparison.Run(root, null, false);
+                Check(result.status == "sample-checks-passed" && result.sourceMemoryUnchanged && result.sourceFilesUnchanged,
+                    JsonUtility.ToJson(result));
+                var output = comparison.Obfuscated;
+                var mesh = output.transform.Find("Prop").GetComponent<SkinnedMeshRenderer>().sharedMesh;
+                Check(mesh.GetBlendShapeName(0) != "閉じる" && mesh.GetBlendShapeName(1) == "開く" &&
+                    output.transform.Find("Swap").GetComponent<SkinnedMeshRenderer>().sharedMesh.GetBlendShapeName(0) == "閉じる",
+                    "Accessory reference was lost or mesh swap protection changed");
+                var copied = output.GetComponent<Animator>().runtimeAnimatorController.animationClips.Single();
+                Check(AnimationUtility.GetCurveBindings(copied).Single().propertyName == "blendShape." + mesh.GetBlendShapeName(0),
+                    "Copied animation does not match the selected shape");
+            }
+            Check(target.sharedMesh == source && source.GetBlendShapeName(0) == "閉じる" &&
+                marker.accessoryShapeSelections[0].renderer == target, "NDMF comparison modified the source");
+        }
+
         private static void AuditRetentionReasons()
         {
             var root = Root();
             var marker = root.GetComponent<AvatarBuildObfuscator>();
             marker.auditBuild = true;
-            Renderer(root, "Face", Mesh("blink", "Local"));
+            Renderer(root, "Face", Mesh("blink", "Local", "調整"));
             var shirt = Renderer(root, "Shirt", Mesh("Sleeve"));
             marker.excludedRenderers = new[] { shirt };
             var report = Process(root, ProtectionMode.Aggressive);
             Check(new BuildAuditCompletion().OnPreprocessAvatar(root), "SDK completion failed");
             Check(report.AuditEntries.Any(e => e.name == "Face" && e.reason == "MMD object path"), "MMD path not identified");
             Check(report.AuditEntries.Any(e => e.name == "blink" && e.reason == "MMD-compatible shape name"), "MMD shape not identified");
+            Check(report.AuditEntries.Any(e => e.name == "調整" && e.reason == "MMD precaution based on character range"),
+                "Character-range precaution was treated as a confirmed MMD name");
             Check(report.AuditEntries.Any(e => e.name == "Sleeve" && e.reason == "Renderer excluded from shape processing"),
                 "Manual exclusion not identified");
         }

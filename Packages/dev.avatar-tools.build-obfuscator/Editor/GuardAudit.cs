@@ -34,6 +34,7 @@ namespace AvatarTools.Obfuscation.Editor
         public const string MmdPath = "MMD object path";
         public const string MmdTable = "Conservative MMD shape table";
         public const string MmdName = "MMD-compatible shape name";
+        public const string CharacterRange = "MMD precaution based on character range";
         public const string ManualShape = "Explicitly preserved shape";
         public const string ExcludedRenderer = "Renderer excluded from shape processing";
         public const string ManualObject = "Explicit preserved subtree or ancestor";
@@ -69,7 +70,7 @@ namespace AvatarTools.Obfuscation.Editor
             if (fixedShapeNames.TryGetValue(renderer, out var fixedNames) && fixedNames.Contains(name))
                 return RetentionReason.Proxy;
             if ((mmdRenderers.Contains(renderer) || settings.ModeFor(renderer) == ProtectionMode.Conservative) &&
-                CompatibilityShape(name)) return RetentionReason.MmdName;
+                CompatibilityShape(name)) return MatchesCharacterRangeOnly(name) ? RetentionReason.CharacterRange : RetentionReason.MmdName;
             return RetentionReason.Layout;
         }
 

@@ -93,6 +93,9 @@ namespace AvatarTools.Obfuscation.Editor
                 "\n" + T("顶点重排／骨骼表／UV 网格", "Vertex / bone-palette / UV meshes", "頂点・ボーン表・UV メッシュ") + ": " + report.ReorderedMeshes + " / " + report.ReorderedBonePalettes + " / " + report.TransformedUvMeshes +
                 "\n" + T("材质声明／指纹／总材质", "Material notices / fingerprints / total materials", "声明・識別子・全マテリアル") + ": " + report.NoticeMaterials + " / " + report.FingerprintMaterials + " / " + report.OutputMaterials);
             summary.text += "\n" + T("输出对象／网格／贴图", "Output objects / meshes / textures", "出力オブジェクト・メッシュ・テクスチャ") + ": " + report.OutputObjects + " / " + report.OutputMeshes + " / " + report.OutputTextures;
+            if (report.SelectedAccessoryShapes > 0)
+                summary.text += "\n" + T("配件形变改名／有效选择", "Accessory shapes renamed / valid selections",
+                    "アクセサリーの改名数／有効な選択数") + ": " + report.RenamedAccessoryShapes + " / " + report.SelectedAccessoryShapes;
             if (report.ShapeMergeEnabled || report.PrunedEmptyShapes > 0 || report.FrozenShapes > 0)
             {
                 summary.text += "\n" + T("烘焙移除／空形变移除／合并减少", "Baked / empty / merged away",
@@ -273,6 +276,7 @@ namespace AvatarTools.Obfuscation.Editor
                 case RetentionReason.DescriptionFallback: return T("原 Avatar 的骨架描述路径", reason, "元の Avatar のスケルトン定義のパス");
                 case RetentionReason.MmdPath: return T("MMD 对象路径", reason, "MMD オブジェクトパス");
                 case RetentionReason.MmdTable: return T("保守模式保留 MMD 整表", reason, "保守モードの MMD 全形状保持");
+                case RetentionReason.CharacterRange: return T("按字符范围保留（可能用于 MMD）", reason, "文字種に基づく保持（MMD の可能性）");
                 case RetentionReason.MmdName: return T("MMD 兼容形变名称", reason, "MMD 互換の形状名");
                 case RetentionReason.ManualShape: return T("手动保留形变", reason, "手動で保持した形状");
                 case RetentionReason.ExcludedRenderer: return T("已跳过此 Renderer 的形变", reason, "形状処理から除外した Renderer");
