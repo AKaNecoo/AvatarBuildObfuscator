@@ -39,7 +39,7 @@ namespace AvatarTools.Obfuscation.Editor
 
         public override void OnInspectorGUI() => DrawGUI(() =>
         {
-            DrawHeader();
+            DrawComponentHeader();
             updates.Draw(language);
             GUI.SetNextControlName("AvatarBuildObfuscator.Username");
             Field("userName");
@@ -63,7 +63,7 @@ namespace AvatarTools.Obfuscation.Editor
         private static float LabelWidth(float width)
         { return Mathf.Min(Mathf.Clamp(width * .52f, 190f, 320f), Mathf.Max(0f, width - 110f)); }
 
-        private void DrawHeader()
+        private void DrawComponentHeader()
         {
             if (wordmark == null)
                 wordmark = AssetDatabase.LoadAssetAtPath<Texture2D>(
