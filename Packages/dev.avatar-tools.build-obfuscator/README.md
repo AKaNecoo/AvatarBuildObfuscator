@@ -26,7 +26,9 @@ VRChat Avatar 构建时混淆工具，自动处理 NDMF 构建副本，不覆盖
 
 混淆可能增加 Avatar 的下载大小，增幅因模型和选项而异；实验性贴图旋转可能进一步增大体积。上传前请查看 SDK 构建统计。
 
-需要 MMD 表情时，请保持“允许混淆 MMD 表情”和“允许混淆 MMD 对象名”均关闭。对象改名会改变 Body 等路径，已在实际 MMD 世界中确认可导致表情失效。保守保留兼容网格整表；激进保留匹配名称、全部形变数据和索引，同时混淆其余名称。规则含日文／汉字、Blink、a 等；非标准世界的额外名称仍需实测。
+**配件形变改名**（实验）仅在激进模式下生效。保持两个 MMD 开关关闭，在此项中添加配件的 Skinned Mesh Renderer，勾选因日文或汉字等字符被保留的名称。只选择不依赖外部控制的形变，手动保留优先。
+
+需要 MMD 表情时，请保持“允许混淆 MMD 表情”和“允许混淆 MMD 对象名”均关闭。对象改名会改变 Body 等路径，已在实际 MMD 世界中确认可导致表情失效。保守保留兼容网格整表；激进默认保留匹配名称、全部形变数据和索引，同时混淆其余名称。规则含日文／汉字、Blink、a 等；非标准世界的额外名称仍需实测。
 
 Git／安装包可在组件内检查和安装更新；VPM 安装请在 ALCOM／VCC／VCL 中更新。自动安装默认关闭。混淆不保证防提取，贴图、最终几何和必要动态形变仍可提取。
 
@@ -54,7 +56,9 @@ Experimental rotation covers selected lilToon 2.4.1, Poiyomi 10.0.27 and UnlitWF
 
 Obfuscation may increase the avatar's download size; the amount depends on the model and enabled options. Experimental texture rotation may increase it further. Check the SDK build statistics before uploading.
 
-For MMD expressions, keep both **Obfuscate MMD expressions** and **Rename MMD objects** off. Renaming objects changes paths such as Body; client testing confirmed missing expressions in an MMD world. Conservative retains the whole matching shape table; Aggressive keeps matching names, all frame data and indices while renaming other shapes. Rules include Japanese/Chinese characters, Blink and a; nonstandard worlds may require extra names.
+**Rename accessory shapes** is experimental and requires Aggressive mode. Leave both MMD options off, add the accessory’s Skinned Mesh Renderer and select names kept because of their characters, such as Japanese kana or kanji. Avoid names used by external controls. Manual preservation takes priority.
+
+For MMD expressions, keep both **Obfuscate MMD expressions** and **Rename MMD objects** off. Renaming objects changes paths such as Body; client testing confirmed missing expressions in an MMD world. Conservative retains the whole matching shape table. By default, Aggressive keeps matching names, all frame data and indices while renaming other shapes. Rules include Japanese/Chinese characters, Blink and a; nonstandard worlds may require extra names.
 
 Choose the display language in the component. Git/unitypackage installs can check and install updates there; update VPM installs in ALCOM/VCC/VCL. Automatic installation defaults off. Textures, final geometry and required dynamic shapes remain extractable.
 
@@ -82,7 +86,9 @@ VRChat アバターのビルド時難読化ツールです。NDMF がコピー�
 
 難読化によりアバターのダウンロードサイズが増える場合があります。増加量はモデルや設定によって異なり、実験的なテクスチャ回転でさらに増える場合があります。アップロード前に SDK のビルド統計をご確認ください。
 
-MMD 表情が必要な場合は「MMD 表情を難読化」と「MMD オブジェクト名を変更」を両方オフにしてください。改名すると Body などのパスが変わり、実際の MMD ワールドで表情が動作しなくなることが確認されています。保守は対象メッシュの全形状を保持し、積極は一致する名前と全データ・インデックスを保持しながら他の形状を改名します。日本語・漢字や Blink・a などが対象で、独自ワールドの追加名は実測が必要です。
+実験機能の **アクセサリーの形状名を変更** は積極モードでのみ有効です。MMD の両項目をオフにしたまま、アクセサリーの Skinned Mesh Renderer を追加し、かな・漢字などの文字種によって保持された名前を選びます。外部から制御する形状は選ばないでください。手動の保持設定が優先されます。
+
+MMD 表情が必要な場合は「MMD 表情を難読化」と「MMD オブジェクト名を変更」を両方オフにしてください。改名すると Body などのパスが変わり、実際の MMD ワールドで表情が動作しなくなることが確認されています。保守は対象メッシュの全形状を保持し、積極は既定で一致する名前と全データ・インデックスを保持しながら他の形状を改名します。日本語・漢字や Blink・a などが対象で、独自ワールドの追加名は実測が必要です。
 
 コンポーネントで言語を選べます。Git／unitypackage の更新はコンポーネントから、VPM の更新は ALCOM／VCC／VCL から行います。自動インストールは初期状態でオフです。テクスチャ、最終形状、必要な動的形状は抽出可能です。
 
