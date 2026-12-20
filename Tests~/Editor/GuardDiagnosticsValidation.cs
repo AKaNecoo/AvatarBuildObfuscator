@@ -51,6 +51,9 @@ namespace AvatarTools.Obfuscation.Validation
             Run("Pose sampling detects a skinning mismatch and restores the previews", CompareBadSkin);
             Run("Lost Humanoid Avatar is a difference", CompareLostRig);
             Run("Empty submeshes cannot inherit a previous sample", CompareEmptySubmesh);
+            Run("Peak marker follows the moved corner in both images", () => ComparePeak("position"));
+            Run("Normal-only differences retain a matching vertex pair", () => ComparePeak("normal"));
+            Run("Hidden shape replay restores original weights", () => ComparePeak("shape"));
             Run("Hierarchy audit records the rule that protected each path", HierarchyAudit);
             Run("Humanoid fallback identifies skinning and skeleton paths", HumanoidFallbackAudit);
             Directory.CreateDirectory(Path.GetDirectoryName(output));
@@ -165,11 +168,76 @@ namespace AvatarTools.Obfuscation.Validation
                         Mathf.Abs(Vector3.Distance(issue.baselinePoint, issue.obfuscatedPoint) - issue.positionError) < .00001f,
                         "Peak or renderer paired incorrectly");
                 }
+                comparison.RenderPair("initial", r.issues[0], out var left, out var right);
+                bool HasPeak(Texture2D image) => image.GetPixels32().Count(p => p.r == 255 && p.g == 75 && p.b == 32) > 100;
+                Check(HasPeak(left) && HasPeak(right), "Missing peak on either side");
+                comparison.RenderPair("arms", null, out var nextLeft, out var nextRight);
+                Check(left == nextLeft && right == nextRight && !HasPeak(left) && !HasPeak(right),
+                    "Old marker remained or preview images leaked");
+                Check(before.SequenceEqual(transforms.Select(t => t.localToWorldMatrix)), "Replay changed preview transforms");
                 var roundTrip = JsonUtility.FromJson<BuildComparisonResult>(JsonUtility.ToJson(r));
                 Check(roundTrip.issues.Count == 3 && roundTrip.issues[0].rendererKey == r.issues[0].rendererKey &&
                     comparison.Locate(roundTrip.issues[0], true) == null, "A detached diagnostic resolved a live renderer");
                 Check(before.SequenceEqual(transforms.Select(t => t.localToWorldMatrix)) && source.sharedMesh != corrupt,
                     "Posed or corrupted data escaped the probe");
+            }
+        }
+
+        private static void ComparePeak(string kind)
+        {
+            var root = Root();
+            root.AddComponent<VRCAvatarDescriptor>();
+            var marker = root.GetComponent<AvatarBuildObfuscator>();
+            marker.freezeUnusedBlendShapes = marker.pruneEmptyBlendShapes = marker.renameDynamicBlendShapes = false;
+            var source = Renderer(root, "Cloth", Mesh("Fold"));
+            source.SetBlendShapeWeight(0, 0);
+            source.gameObject.SetActive(false);
+            using (var comparison = new BuildComparison())
+            {
+                var result = comparison.Run(root);
+                Check(result.status == "sample-checks-passed", "Invalid peak fixture: " + JsonUtility.ToJson(result));
+                var left = comparison.Baseline.GetComponentInChildren<SkinnedMeshRenderer>(true);
+                var right = comparison.Obfuscated.GetComponentInChildren<SkinnedMeshRenderer>(true);
+                var mesh = right.sharedMesh = Track(Object.Instantiate(right.sharedMesh));
+                if (kind == "position")
+                {
+                    var vertices = mesh.vertices; vertices[1] += .5f * Vector3.right; mesh.vertices = vertices;
+                }
+                else if (kind == "normal")
+                {
+                    var normals = mesh.normals; normals[2] = Vector3.right; mesh.normals = normals;
+                }
+                else
+                {
+                    mesh.ClearBlendShapes();
+                    mesh.AddBlendShapeFrame("Fold", 100, new[] { Vector3.zero, Vector3.up, Vector3.zero }, null, null);
+                }
+                typeof(BuildComparison).GetMethod("CompareGeometry", System.Reflection.BindingFlags.Instance |
+                    System.Reflection.BindingFlags.NonPublic).Invoke(comparison, null);
+                var issue = result.issues.First(x => x.category == (kind == "shape" ? "shape" : "geometry"));
+                Check(issue.markerMetric == (kind == "normal" ? "normal" : "position") &&
+                    comparison.Locate(issue, false) == left && comparison.Locate(issue, true) == right, "Wrong peak selection");
+                comparison.RenderPair("initial", issue, out var a, out var b);
+                if (kind == "position")
+                {
+                    // The shared orthographic view faces -Z. The triangle spans x=0..1.5.
+                    int MarkerX(Texture2D image)
+                    {
+                        var pixels = image.GetPixels32();
+                        var ids = Enumerable.Range(0, pixels.Length).Where(i => pixels[i].r == 255 &&
+                            pixels[i].g == 75 && pixels[i].b == 32).ToArray();
+                        Check(ids.Length > 100, "Peak marker missing");
+                        return Mathf.RoundToInt((float)ids.Average(i => i % image.width));
+                    }
+                    Check(Mathf.Abs(issue.positionError - .5f) < .00001f &&
+                        Mathf.Abs(MarkerX(a) - 182) <= 2 && Mathf.Abs(MarkerX(b) - 35) <= 2,
+                        "Peak projected onto the wrong corner");
+                }
+                if (kind == "normal") Check(issue.positionError == 0 && issue.normalError > 1, "Normal-only peak missed");
+                if (kind == "shape") Check(issue.shape == "Fold" && issue.weight == 37 &&
+                    left.GetBlendShapeWeight(0) == 0 && right.GetBlendShapeWeight(0) == 0, "Shape replay leaked weights");
+                Check(!left.gameObject.activeSelf && !right.gameObject.activeSelf && !source.gameObject.activeSelf,
+                    "Inspection activated hidden clothing");
             }
         }
 

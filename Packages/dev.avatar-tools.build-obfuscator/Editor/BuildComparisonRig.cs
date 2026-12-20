@@ -173,6 +173,7 @@ namespace AvatarTools.Obfuscation.Editor
                     Quaternion.Angle(rest[1][slot], right.localRotation) > .1f;
             }
             if (!moved) return Result.problems.Count == before ? Skipped : Different;
+            poseInputs[label] = muscles;
             foreach (var key in sites[0].Keys)
                 if (sites[0][key].renderer is SkinnedMeshRenderer first && first.sharedMesh != null &&
                     sites[1][key].renderer is SkinnedMeshRenderer second && second.sharedMesh != null)

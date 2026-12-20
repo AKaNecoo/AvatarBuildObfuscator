@@ -379,24 +379,11 @@ namespace AvatarTools.Obfuscation.Editor
                         Problem("shape", "Missing merge inputs: " + key + " / " + shape, key);
                         continue;
                     }
-                    float wa = sa.GetBlendShapeWeight(ia), wb = sb.GetBlendShapeWeight(ib);
-                    var previous = indices.Select(sa.GetBlendShapeWeight).ToArray();
-                    try
-                    {
-                        float weight = Mathf.Approximately(wa, 37) ? 73 : 37;
-                        sa.SetBlendShapeWeight(ia, weight);
-                        foreach (int index in indices) sa.SetBlendShapeWeight(index, weight);
-                        sb.SetBlendShapeWeight(ib, weight);
-                        CompareMesh(sa, sb, key, shape: shape, weight: weight);
-                        Result.shapeSamples++;
-                        if (merged) Result.mergedShapeSamples++;
-                    }
-                    finally
-                    {
-                        sa.SetBlendShapeWeight(ia, wa);
-                        for (int i = 0; i < indices.Length; i++) sa.SetBlendShapeWeight(indices[i], previous[i]);
-                        sb.SetBlendShapeWeight(ib, wb);
-                    }
+                    float weight = Mathf.Approximately(sa.GetBlendShapeWeight(ia), 37) ? 73 : 37;
+                    WithWeights(sa, sb, ia, ib, indices, weight, () =>
+                        CompareMesh(sa, sb, key, shape: shape, weight: weight));
+                    Result.shapeSamples++;
+                    if (merged) Result.mergedShapeSamples++;
                     if (++sampled == 4) break;
                 }
             }
@@ -500,43 +487,24 @@ namespace AvatarTools.Obfuscation.Editor
             issue.obfuscatedPoint = right.vertices[peak.y];
         }
 
-        public Texture2D Render(bool obfuscated)
+        private static void WithWeights(SkinnedMeshRenderer sa, SkinnedMeshRenderer sb, int ia, int ib,
+            int[] partners, float weight, Action action)
         {
-            var target = obfuscated ? Obfuscated : Baseline;
-            if (target == null) return null;
-            foreach (var copy in copies) copy.SetActive(copy == target);
-            var bounds = new Bounds(target.transform.position, Vector3.zero);
-            foreach (var renderer in target.GetComponentsInChildren<Renderer>()) bounds.Encapsulate(renderer.bounds);
-            var go = new GameObject("ABO diagnostic camera"); SceneManager.MoveGameObjectToScene(go, scene);
-            var camera = go.AddComponent<Camera>(); camera.enabled = false; camera.scene = scene;
-            camera.overrideSceneCullingMask = EditorSceneManager.GetSceneCullingMask(scene);
-            var lightObject = new GameObject("ABO diagnostic light"); lightObject.transform.SetParent(go.transform, false);
-            var light = lightObject.AddComponent<Light>(); light.type = LightType.Directional; light.intensity = 1;
-            camera.clearFlags = CameraClearFlags.SolidColor; camera.backgroundColor = new Color(.17f, .17f, .17f, 1);
-            camera.transform.position = bounds.center + Vector3.forward * Mathf.Max(1, bounds.extents.magnitude * 2.8f); camera.transform.LookAt(bounds.center);
-            var animator = target.GetComponent<Animator>();
-            if (animator != null && animator.isHuman)
-            {
-                var head = animator.GetBoneTransform(HumanBodyBones.Head);
-                var foot = animator.GetBoneTransform(HumanBodyBones.LeftFoot);
-                if (head != null && foot != null)
-                {
-                    var center = (head.position + foot.position) * .5f;
-                    float height = Vector3.Distance(head.position, foot.position);
-                    var left = animator.GetBoneTransform(HumanBodyBones.LeftHand); var right = animator.GetBoneTransform(HumanBodyBones.RightHand);
-                    camera.orthographic = true;
-                    camera.orthographicSize = Mathf.Max(.5f, height * .75f, left != null && right != null ? Vector3.Distance(left.position, right.position) * .6f : 0);
-                    camera.transform.position = center + Vector3.forward * Mathf.Max(2, height * 3); camera.transform.LookAt(center);
-                }
-            }
-            camera.nearClipPlane = .01f; camera.farClipPlane = 100;
-            var render = RenderTexture.GetTemporary(512, 512, 24); var previous = RenderTexture.active;
+            float wa = sa.GetBlendShapeWeight(ia), wb = sb.GetBlendShapeWeight(ib);
+            var previous = partners.Select(sa.GetBlendShapeWeight).ToArray();
             try
             {
-                camera.targetTexture = render; camera.Render(); RenderTexture.active = render;
-                var texture = new Texture2D(512, 512, TextureFormat.RGBA32, false); texture.ReadPixels(new Rect(0, 0, 512, 512), 0, 0); texture.Apply(); transient.Add(texture); return texture;
+                sa.SetBlendShapeWeight(ia, weight);
+                foreach (int index in partners) sa.SetBlendShapeWeight(index, weight);
+                sb.SetBlendShapeWeight(ib, weight);
+                action();
             }
-            finally { camera.targetTexture = null; RenderTexture.active = previous; RenderTexture.ReleaseTemporary(render); Object.DestroyImmediate(go); target.SetActive(false); }
+            finally
+            {
+                sa.SetBlendShapeWeight(ia, wa);
+                for (int i = 0; i < partners.Length; i++) sa.SetBlendShapeWeight(partners[i], previous[i]);
+                sb.SetBlendShapeWeight(ib, wb);
+            }
         }
 
         public void Dispose()
@@ -548,6 +516,8 @@ namespace AvatarTools.Obfuscation.Editor
             foreach (var item in transient)
                 if (item != null && !EditorUtility.IsPersistent(item)) Object.DestroyImmediate(item);
             transient.Clear();
+            Array.Clear(previews, 0, previews.Length);
+            poseInputs.Clear();
             copies.Clear(); sites.Clear(); rigs.Clear(); capture = null;
             if (!string.IsNullOrEmpty(generatedPath) && generatedPath.StartsWith("Packages/nadena.dev.ndmf/__Generated/AvatarBuildObfuscatorDiagnostics_", StringComparison.Ordinal))
                 AssetDatabase.DeleteAsset(generatedPath);
