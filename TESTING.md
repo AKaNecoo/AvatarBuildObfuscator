@@ -1,5 +1,13 @@
 # Testing and validation
 
+## 0.8.9-beta.7
+
+All 267 synthetic Editor cases passed in each of Gamma and Linear on Unity 6000.0.67f1, Windows x64, Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. Linear used the unpacked local VPM ZIP.
+
+A triangle with one corner displaced by 0.5 units produced a peak marker within two pixels of the expected horizontal coordinate in each 512 × 512 preview. Additional cases covered a normal-only change, a hidden BlendShape, shuffled indices, bone selection, and rejection of issues from another session. The three-language window check exercised material and geometry filters, temporary object selection, and preview cleanup. All three posed images differed from the initial frame, and returning to the initial view reproduced it.
+
+In a reconstructed Windows rig, both modes again checked 53 assigned Human slots, 72 skinned meshes and 330 samples with no reported issues. This fixture omitted the original materials and full controller graph. The preview illustrates sampled geometry. It does not check the appearance of every shader, every animation state or the VRChat client. Unity 2022.3 and the complete source project were not retested.
+
 ## 0.8.9-beta.6
 
 All 263 synthetic Editor cases passed in each of Linear and Gamma on Unity 6000.0.67f1, Windows x64, Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. Gamma used the unpacked local VPM ZIP.

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.9-beta.7 — 2026-12-20
+
+- Filter comparison results by category and locate matching renderers or Humanoid bones on the temporary copies.
+- Switch poses and replay sampled BlendShapes without rebuilding. Show the largest position or normal difference in both previews.
+- Record structured issues in the local diagnostics JSON alongside the existing text messages.
+
 ## 0.8.9-beta.6 — 2026-12-19
 
 - Compare Humanoid bindings, scale and skinning references in the test window. Optionally sample torso, arm and leg poses, with separate results for each group.
