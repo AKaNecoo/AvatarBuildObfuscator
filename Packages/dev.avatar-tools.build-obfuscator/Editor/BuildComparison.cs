@@ -17,6 +17,17 @@ using Object = UnityEngine.Object;
 namespace AvatarTools.Obfuscation.Editor
 {
     [Serializable]
+    public sealed class ComparisonIssue
+    {
+        public string category, message, rendererKey, path, pose, shape;
+        public float weight, positionError, normalError;
+        // Points are in the respective avatar root spaces, never scene coordinates.
+        public string markerMetric;
+        public Vector3 baselinePoint, obfuscatedPoint;
+        public int baselineVertex = -1, obfuscatedVertex = -1, submesh = -1;
+    }
+
+    [Serializable]
     public sealed class BuildComparisonResult
     {
         public string createdUtc, status, error, mode;
@@ -26,6 +37,7 @@ namespace AvatarTools.Obfuscation.Editor
         public string rigStatus = "not-sampled", torsoStatus = "not-sampled", armStatus = "not-sampled", legStatus = "not-sampled";
         public float maximumPositionError, maximumNormalError;
         public bool sourceMemoryUnchanged, sourceFilesUnchanged, inMemoryOnly;
+        public List<ComparisonIssue> issues = new List<ComparisonIssue>();
         public List<string> problems = new List<string>();
         public string limits = "Samples initial geometry, matching BlendShapes and optional root Humanoid poses. Does not test Animator transitions, physics, network, external devices or VRChat client behavior.";
     }
@@ -35,6 +47,7 @@ namespace AvatarTools.Obfuscation.Editor
         private sealed class Site
         {
             public Renderer renderer;
+            public string path;
             public int rootBone;
             public int[] palette;
             public Dictionary<string, string> shapes = new Dictionary<string, string>();
@@ -50,6 +63,26 @@ namespace AvatarTools.Obfuscation.Editor
         public GameObject Baseline => copies.Count > 0 ? copies[0] : null;
         public GameObject Obfuscated => copies.Count > 1 ? copies[1] : null;
         public BuildComparisonResult Result { get; private set; }
+
+        private ComparisonIssue Problem(string category, string message, string key = null,
+            string pose = null, string shape = null, float weight = 0)
+        {
+            var issue = new ComparisonIssue
+            {
+                category = category, message = message, rendererKey = key, pose = pose, shape = shape, weight = weight
+            };
+            if (key != null && sites.Count > 0 && sites[0].TryGetValue(key, out var site)) issue.path = site.path;
+            Result.issues.Add(issue);
+            Result.problems.Add(message); // Preserve the original diagnostics API.
+            return issue;
+        }
+
+        public Renderer Locate(ComparisonIssue issue, bool obfuscated)
+        {
+            int index = obfuscated ? 1 : 0;
+            if (issue == null || issue.rendererKey == null || sites.Count != 2 || !Result.issues.Contains(issue)) return null;
+            return sites[index].TryGetValue(issue.rendererKey, out var site) ? site.renderer : null;
+        }
 
         private static int BoneId(Transform t) => t == null ? 0 : t.GetInstanceID();
 
@@ -71,7 +104,12 @@ namespace AvatarTools.Obfuscation.Editor
             {
                 string key = TransformKey(renderer.transform, root.transform) + "|" + renderer.GetType().FullName +
                     "|" + Array.IndexOf(renderer.GetComponents<Renderer>(), renderer);
-                var site = new Site { renderer = renderer };
+                var site = new Site
+                {
+                    renderer = renderer,
+                    path = renderer.transform == root.transform ? root.name :
+                        AnimationUtility.CalculateTransformPath(renderer.transform, root.transform)
+                };
                 if (renderer is SkinnedMeshRenderer skin)
                 {
                     site.rootBone = BoneId(skin.rootBone);
@@ -131,7 +169,7 @@ namespace AvatarTools.Obfuscation.Editor
             Application.LogCallback listener = (message, stack, type) =>
             {
                 if ((type == LogType.Error || type == LogType.Assert || type == LogType.Exception) && Result.problems.Count < 200)
-                    Result.problems.Add("Unity error observed during comparison: " + message);
+                    Problem("other", "Unity error observed during comparison: " + message);
             };
             Application.logMessageReceived += listener;
             try
@@ -178,9 +216,9 @@ namespace AvatarTools.Obfuscation.Editor
                     Result.sourceMemoryUnchanged = source != null && dirty == source.scene.isDirty && sourceMemory == Memory(source);
                     Result.sourceFilesUnchanged = sourceFiles.All(p => File.Exists(p.Key) && Digest(p.Key) == p.Value);
                 }
-                catch (Exception e) { Result.problems.Add("Source verification incomplete: " + e.Message); }
+                catch (Exception e) { Problem("source", "Source verification incomplete: " + e.Message); }
                 if (!Result.sourceMemoryUnchanged || !Result.sourceFilesUnchanged)
-                { Result.problems.Add("Source memory or saved dependency files changed during the check. No automatic restore was attempted."); Result.status = "source-change-detected"; }
+                { Problem("source", "Source memory or saved dependency files changed during the check. No automatic restore was attempted."); Result.status = "source-change-detected"; }
                 var folder = Path.Combine(Path.GetDirectoryName(Application.dataPath), "Library/AvatarBuildObfuscator/Diagnostics");
                 Directory.CreateDirectory(folder);
                 File.WriteAllText(Path.Combine(folder, "latest.json"), JsonUtility.ToJson(Result, true));
@@ -259,7 +297,7 @@ namespace AvatarTools.Obfuscation.Editor
                         if (musclesOnly && !mask.GetTransformActive(i) && path == template.GetTransformPath(i))
                         { Result.sdkMaskPlaceholders++; continue; }
                         Result.missingBindings++;
-                        Result.problems.Add("Unresolved AvatarMask path: " + mask.name + " / " + path);
+                        Problem("binding", "Unresolved AvatarMask path: " + mask.name + " / " + path);
                     }
                 }
             }
@@ -280,8 +318,10 @@ namespace AvatarTools.Obfuscation.Editor
                             target is SkinnedMeshRenderer skin && skin.sharedMesh != null &&
                             skin.sharedMesh.GetBlendShapeIndex(binding.propertyName.Substring(11)) >= 0)) continue;
                         Result.missingBindings++;
-                        Result.problems.Add("Unresolved animation binding: " + owner.name + " / " + clip.name +
-                            " / " + binding.path + " / " + binding.propertyName);
+                        var key = target is Renderer renderer
+                            ? sites[sites.Count - 1].FirstOrDefault(p => p.Value.renderer == renderer).Key : null;
+                        Problem("binding", "Unresolved animation binding: " + owner.name + " / " + clip.name +
+                            " / " + binding.path + " / " + binding.propertyName, key);
                     }
                 }
             }
@@ -298,29 +338,29 @@ namespace AvatarTools.Obfuscation.Editor
         {
             bool canPose = CheckRig();
             if (!new HashSet<string>(sites[0].Keys).SetEquals(sites[1].Keys))
-            { Result.problems.Add("Upstream renderer identities differ between the two builds; automatic geometry pairing is unavailable."); return; }
+            { Problem("geometry", "Upstream renderer identities differ between the two builds; automatic geometry pairing is unavailable."); return; }
             foreach (var key in sites[0].Keys)
             {
                 var a = sites[0][key]; var b = sites[1][key];
                 var materialsA = a.renderer.sharedMaterials; var materialsB = b.renderer.sharedMaterials;
-                if (materialsA.Length != materialsB.Length) Result.problems.Add("Material slot count changed: " + key);
+                if (materialsA.Length != materialsB.Length) Problem("material", "Material slot count changed: " + key, key);
                 else for (int i = 0; i < materialsA.Length; i++)
                 {
                     var left = materialsA[i]; var right = materialsB[i];
-                    if ((left == null) != (right == null)) { Result.problems.Add("Material reference missing: " + key + " / " + i); continue; }
+                    if ((left == null) != (right == null)) { Problem("material", "Material reference missing: " + key + " / " + i, key); continue; }
                     if (left == null) continue;
                     Result.materialPairs++;
-                    if (left.shader != null && right.shader == null) Result.problems.Add("Shader reference missing: " + key + " / " + i);
+                    if (left.shader != null && right.shader == null) Problem("material", "Shader reference missing: " + key + " / " + i, key);
                     var names = new HashSet<string>(right.GetTexturePropertyNames());
                     foreach (var property in left.GetTexturePropertyNames())
                         if (left.GetTexture(property) != null && (!names.Contains(property) || right.GetTexture(property) == null))
-                            Result.problems.Add("Texture reference missing: " + key + " / " + property);
+                            Problem("material", "Texture reference missing: " + key + " / " + property, key);
                 }
                 if (!(a.renderer is SkinnedMeshRenderer sa) || !(b.renderer is SkinnedMeshRenderer sb)) continue;
                 if (a.rootBone != BoneId(sa.rootBone) || b.rootBone != BoneId(sb.rootBone) ||
                     !a.palette.SequenceEqual(Palette(sa)) || !b.palette.SequenceEqual(Palette(sb)))
-                    Result.problems.Add("Skinning references changed: " + key);
-                if ((sa.sharedMesh == null) != (sb.sharedMesh == null)) Result.problems.Add("Mesh reference missing: " + key);
+                    Problem("skin", "Skinning references changed: " + key, key);
+                if ((sa.sharedMesh == null) != (sb.sharedMesh == null)) Problem("geometry", "Mesh reference missing: " + key, key);
                 if (sa.sharedMesh == null || sb.sharedMesh == null) continue;
                 Result.rendererPairs++;
                 CompareMesh(sa, sb, key);
@@ -336,7 +376,7 @@ namespace AvatarTools.Obfuscation.Editor
                     var indices = merged ? partners.Select(sa.sharedMesh.GetBlendShapeIndex).ToArray() : Array.Empty<int>();
                     if (indices.Any(index => index < 0))
                     {
-                        Result.problems.Add("Missing merge inputs: " + key + " / " + shape);
+                        Problem("shape", "Missing merge inputs: " + key + " / " + shape, key);
                         continue;
                     }
                     float wa = sa.GetBlendShapeWeight(ia), wb = sb.GetBlendShapeWeight(ib);
@@ -347,7 +387,7 @@ namespace AvatarTools.Obfuscation.Editor
                         sa.SetBlendShapeWeight(ia, weight);
                         foreach (int index in indices) sa.SetBlendShapeWeight(index, weight);
                         sb.SetBlendShapeWeight(ib, weight);
-                        CompareMesh(sa, sb, key + " / " + shape);
+                        CompareMesh(sa, sb, key, shape: shape, weight: weight);
                         Result.shapeSamples++;
                         if (merged) Result.mergedShapeSamples++;
                     }
@@ -398,38 +438,42 @@ namespace AvatarTools.Obfuscation.Editor
             leftBuffer = rightBuffer = null;
         }
 
-        private void CompareMesh(SkinnedMeshRenderer a, SkinnedMeshRenderer b, string label)
+        private void CompareMesh(SkinnedMeshRenderer a, SkinnedMeshRenderer b, string key,
+            string pose = null, string shape = null, float weight = 0)
         {
+            string label = key + (shape != null ? " / " + shape : pose != null ? " / " + pose : "");
+            string category = shape != null ? "shape" : "geometry";
             var left = leftBuffer ?? (leftBuffer = new BakeBuffer());
             var right = rightBuffer ?? (rightBuffer = new BakeBuffer());
             left.Bake(a, Baseline.transform);
             right.Bake(b, Obfuscated.transform);
             if (left.mesh.subMeshCount != right.mesh.subMeshCount)
-            { Result.problems.Add("Submesh count changed: " + label); return; }
+            { Problem(category, "Submesh count changed: " + label, key, pose, shape, weight); return; }
             float error = 0, normalError = 0;
+            (int x, int y, int sub) positionPeak = (-1, -1, -1), normalPeak = (-1, -1, -1);
             bool sampled = false, invalid = left.normals.Count != right.normals.Count;
             bool normals = left.normals.Count == left.vertices.Count && right.normals.Count == right.vertices.Count;
             for (int sub = 0; sub < left.mesh.subMeshCount; sub++)
             {
                 var topology = left.mesh.GetTopology(sub);
                 if (topology != right.mesh.GetTopology(sub))
-                { Result.problems.Add("Submesh topology changed: " + label); return; }
+                { Problem(category, "Submesh topology changed: " + label, key, pose, shape, weight); return; }
                 if (topology != MeshTopology.Triangles) continue;
                 left.mesh.GetTriangles(left.indices, sub);
                 right.mesh.GetTriangles(right.indices, sub);
                 if (left.indices.Count != right.indices.Count)
-                { Result.problems.Add("Triangle count changed: " + label); return; }
+                { Problem(category, "Triangle count changed: " + label, key, pose, shape, weight); return; }
                 for (int i = 0; i < left.indices.Count; i++)
                 {
                     sampled = true;
                     int x = left.indices[i], y = right.indices[i];
                     float distance = (left.vertices[x] - right.vertices[y]).sqrMagnitude;
                     if (!Finite(distance)) invalid = true;
-                    else error = Mathf.Max(error, distance);
+                    else if (distance > error) { error = distance; positionPeak = (x, y, sub); }
                     if (!normals) continue;
                     float n = (left.normals[x] - right.normals[y]).sqrMagnitude;
                     if (!Finite(n)) invalid = true;
-                    else normalError = Mathf.Max(normalError, n);
+                    else if (n > normalError) { normalError = n; normalPeak = (x, y, sub); }
                 }
             }
             if (!sampled) return;
@@ -438,8 +482,22 @@ namespace AvatarTools.Obfuscation.Editor
             Result.geometrySamples++;
             Result.maximumPositionError = Mathf.Max(Result.maximumPositionError, error);
             Result.maximumNormalError = Mathf.Max(Result.maximumNormalError, normalError);
-            if (invalid || error > .0002f || normalError > .002f)
-                Result.problems.Add("Geometry differs: " + label + " / position " + error + " / normal " + normalError);
+            if (!invalid && error <= .0002f && normalError <= .002f) return;
+            var issue = Problem(category, "Geometry differs: " + label + " / position " + error + " / normal " + normalError,
+                key, pose, shape, weight);
+            issue.positionError = error;
+            issue.normalError = normalError;
+            if (invalid) return;
+            // Palette and vertex shuffling can change indices. Pair corners from
+            // the same triangle, without assuming equal vertex IDs on both sides.
+            var peak = error > .0002f ? positionPeak : normalPeak;
+            if (peak.x < 0) return;
+            issue.markerMetric = error > .0002f ? "position" : "normal";
+            issue.submesh = peak.sub;
+            issue.baselineVertex = peak.x;
+            issue.obfuscatedVertex = peak.y;
+            issue.baselinePoint = left.vertices[peak.x];
+            issue.obfuscatedPoint = right.vertices[peak.y];
         }
 
         public Texture2D Render(bool obfuscated)

@@ -66,14 +66,14 @@ namespace AvatarTools.Obfuscation.Editor
             Result.rigStatus = Different;
             if (a.bones == null || b.bones == null || !Rig.IsHuman(a.animator) || !Rig.IsHuman(b.animator))
             {
-                Result.problems.Add("Humanoid Avatar missing from one of the builds.");
+                Problem("rig", "Humanoid Avatar missing from one of the builds.");
                 return false;
             }
             int before = Result.problems.Count;
             float left = a.animator.humanScale, right = b.animator.humanScale;
             if (!Finite(left) || !Finite(right) || !Finite(a.scale) || !Finite(b.scale) ||
                 Mathf.Abs(left - right) > .0001f || Mathf.Abs(left - a.scale) > .0001f || Mathf.Abs(right - b.scale) > .0001f)
-                Result.problems.Add("Humanoid scale differs between builds or changed during processing.");
+                Problem("rig", "Humanoid scale differs between builds or changed during processing.");
             for (int i = 0; i < a.bones.Length; i++)
             {
                 var slot = (HumanBodyBones)i;
@@ -82,7 +82,7 @@ namespace AvatarTools.Obfuscation.Editor
                 if (a.paths[i] != b.paths[i] || (x != null) != (a.paths[i] != null) || (y != null) != (b.paths[i] != null) ||
                     x != a.bones[i] || y != b.bones[i] ||
                     (x != null && (!x.IsChildOf(Baseline.transform) || !y.IsChildOf(Obfuscated.transform))))
-                    Result.problems.Add("Humanoid binding differs: " + slot);
+                    Problem("rig", "Humanoid binding differs: " + slot);
                 else if (x != null) Result.humanBonesChecked++;
             }
             if (Result.problems.Count != before) return false;
@@ -168,7 +168,7 @@ namespace AvatarTools.Obfuscation.Editor
                 if (left == null) continue;
                 float delta = Quaternion.Angle(left.localRotation, right.localRotation);
                 if (!Finite(delta) || delta > .1f)
-                    Result.problems.Add("Pose rotation differs: " + target + " / " + delta);
+                    Problem("rig", "Pose rotation differs: " + target + " / " + delta, pose: label);
                 moved |= Quaternion.Angle(rest[0][slot], left.localRotation) > .1f &&
                     Quaternion.Angle(rest[1][slot], right.localRotation) > .1f;
             }
@@ -176,7 +176,7 @@ namespace AvatarTools.Obfuscation.Editor
             foreach (var key in sites[0].Keys)
                 if (sites[0][key].renderer is SkinnedMeshRenderer first && first.sharedMesh != null &&
                     sites[1][key].renderer is SkinnedMeshRenderer second && second.sharedMesh != null)
-                    CompareMesh(first, second, key + " / " + label);
+                    CompareMesh(first, second, key, pose: label);
             Result.posedMeshSamples += Result.geometrySamples - samples;
             if (Result.problems.Count != before) return Different;
             return Result.geometrySamples == samples ? Skipped : Passed;

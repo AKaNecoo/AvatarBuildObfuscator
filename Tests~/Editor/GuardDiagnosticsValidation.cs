@@ -130,7 +130,8 @@ namespace AvatarTools.Obfuscation.Validation
             {
                 var r = comparison.Run(root);
                 Check(r.status == "differences-found" && r.problems.Any(p => p.Contains("MissingActive")) &&
-                    r.problems.Any(p => p.Contains("MissingExcluded")), "Custom mask errors were hidden");
+                    r.problems.Any(p => p.Contains("MissingExcluded")) && r.issues.All(x => x.category == "binding"),
+                    "Custom mask errors were hidden or misclassified");
             }
         }
 
@@ -154,6 +155,19 @@ namespace AvatarTools.Obfuscation.Validation
                 Check(r.armStatus == "differences-found" && r.legStatus == "differences-found" &&
                     r.torsoStatus == "differences-found" && r.maximumPositionError > .01f,
                     "Skinning error went undetected");
+                Check(r.issues.Count == r.problems.Count && r.issues.Select(x => x.pose).SequenceEqual(new[] { "torso", "arms", "legs" }),
+                    "Pose context was lost");
+                foreach (var issue in r.issues)
+                {
+                    Check(issue.category == "geometry" && issue.path == "Suit" && issue.markerMetric == "position" &&
+                        issue.submesh == 0 && issue.baselineVertex >= 0 && issue.obfuscatedVertex >= 0 &&
+                        comparison.Locate(issue, true) == skin && comparison.Locate(issue, false) != source &&
+                        Mathf.Abs(Vector3.Distance(issue.baselinePoint, issue.obfuscatedPoint) - issue.positionError) < .00001f,
+                        "Peak or renderer paired incorrectly");
+                }
+                var roundTrip = JsonUtility.FromJson<BuildComparisonResult>(JsonUtility.ToJson(r));
+                Check(roundTrip.issues.Count == 3 && roundTrip.issues[0].rendererKey == r.issues[0].rendererKey &&
+                    comparison.Locate(roundTrip.issues[0], true) == null, "A detached diagnostic resolved a live renderer");
                 Check(before.SequenceEqual(transforms.Select(t => t.localToWorldMatrix)) && source.sharedMesh != corrupt,
                     "Posed or corrupted data escaped the probe");
             }
@@ -188,7 +202,7 @@ namespace AvatarTools.Obfuscation.Validation
                 comparison.Obfuscated.GetComponent<Animator>().avatar = null;
                 var valid = (bool)typeof(BuildComparison).GetMethod("CheckRig", System.Reflection.BindingFlags.Instance |
                     System.Reflection.BindingFlags.NonPublic).Invoke(comparison, null);
-                Check(!valid && r.rigStatus == "differences-found" && r.problems.Count != 0, "Missing Avatar not reported");
+                Check(!valid && r.rigStatus == "differences-found" && r.issues.Any(x => x.category == "rig"), "Missing Avatar not reported");
             }
         }
 
