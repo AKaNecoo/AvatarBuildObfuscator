@@ -65,6 +65,7 @@ namespace AvatarTools.Obfuscation.Editor
             PreserveShapes = new HashSet<string>(component.preserveBlendShapes ?? new string[0], StringComparer.Ordinal);
             Exclusions = new HashSet<SkinnedMeshRenderer>(component.excludedRenderers ?? new SkinnedMeshRenderer[0]);
             CaptureSubtreeModes(component);
+            CaptureAccessoryNames(component);
         }
 
     }
@@ -87,6 +88,7 @@ namespace AvatarTools.Obfuscation.Editor
         public int PrunedEmptyShapes, RemovedEmptyShapeCurves, MergedShapePairs, TransformedUvMeshes;
         public int MergedShapeGroups, RemovedMergedShapeCurves;
         public int PreservedMmdRenderers, PreservedMmdShapeNames, RenamedMmdShapeNames;
+        public int SelectedAccessoryShapes, RenamedAccessoryShapes;
         public int TransformedUvMaterials, TransformedUvTextures, DecodedUvTextures;
         public int LosslessCompressedUvTextures, RecompressedUvTextures;
         public int SubtreeOverrides, ConservativeScopeRenderers, AggressiveScopeRenderers, ScopeFallbackRenderers;
@@ -110,6 +112,7 @@ namespace AvatarTools.Obfuscation.Editor
             "，参数改名 " + RenamedParameters + "，动画内部改名 " + RenamedAnimatorNames +
             "，Avatar 重建 " + RebuiltAvatars + "，顶点重排 " + ReorderedMeshes +
             "，形变重排网格 " + ShuffledShapeMeshes + "，同级重排组 " + ShuffledSiblingGroups +
+            (SelectedAccessoryShapes > 0 ? "，配件形变改名 " + RenamedAccessoryShapes + "/" + SelectedAccessoryShapes : "") +
             "，MMD 兼容网格 " + PreservedMmdRenderers +
             (PreservedMmdShapeNames + RenamedMmdShapeNames > 0 ? "（形变名保留 " + PreservedMmdShapeNames + " / 改名 " + RenamedMmdShapeNames + "）" : "") +
             "，顺序变化对象 " + ReorderedGameObjects + "，复制对象 " + CopiedObjects +
@@ -178,6 +181,7 @@ namespace AvatarTools.Obfuscation.Editor
             report.BonePaletteEnabled = settings.ReorderBonePalette;
             report.UvEnabled = settings.TransformUv;
             report.ShapeMergeEnabled = settings.MergeShapes;
+            report.SelectedAccessoryShapes = settings.AccessoryNames.Values.Sum(names => names.Count);
             try { report.SourceAvatarId = GlobalObjectId.GetGlobalObjectIdSlow(nadena.dev.ndmf.ObjectRegistry.GetReference(root).Object).ToString(); }
             catch (Exception) { report.SourceAvatarId = ""; }
             report.PackageVersion = UnityEditor.PackageManager.PackageInfo.FindForAssembly(typeof(AvatarBuildObfuscator).Assembly)?.version ?? "unmanaged";
@@ -531,11 +535,14 @@ namespace AvatarTools.Obfuscation.Editor
             return lookup[path];
         }
 
+        private static bool ContainsCompatibilityCharacters(string name) =>
+            name.Any(c => c >= '\u3040' && c <= '\u9fff' || c >= '\uff66' && c <= '\uff9f');
+
         private static bool CompatibilityShape(string name)
         {
             if (name.StartsWith("mmd", StringComparison.OrdinalIgnoreCase)) return true;
             // Protect Japanese/Chinese world-driven names, including less common MMD variants.
-            if (name.Any(c => c >= '\u3040' && c <= '\u9fff' || c >= '\uff66' && c <= '\uff9f')) return true;
+            if (ContainsCompatibilityCharacters(name)) return true;
             switch (name.ToLowerInvariant())
             {
                 case "blink": case "blink_l": case "blink_r": case "wink": case "wink_l": case "wink_r":
@@ -575,7 +582,7 @@ namespace AvatarTools.Obfuscation.Editor
                         report.Note(renderer.name + "：保守模式保留 MMD 网格全部形变名称、数据与索引");
                         continue;
                     }
-                    report.Note(renderer.name + "：保留 MMD 兼容形变名称及全表数据、索引，仅混淆其他形变名称");
+                    report.Note(renderer.name + "：保留 MMD 全表数据与索引，兼容形变默认保留原名");
                 }
                 string reason = null;
                 if (settings.Exclusions.Contains(renderer)) reason = RetentionReason.ExcludedRenderer;
@@ -608,6 +615,8 @@ namespace AvatarTools.Obfuscation.Editor
                 // Keep every frame and slot for external MMD/index consumers. In
                 // Aggressive, unrelated names can still change with internal curves.
                 bool keepMmdTable = mmdRenderers.Contains(renderer);
+                // Conservative MMD tables have already returned in ProcessShapes.
+                var selected = keepMmdTable ? SelectedAccessoryNames(renderer) : null;
                 bool[] empty;
                 Dictionary<int, List<int>> merges;
                 if (keepMmdTable) { empty = new bool[count]; merges = new Dictionary<int, List<int>>(); }
@@ -621,7 +630,7 @@ namespace AvatarTools.Obfuscation.Editor
                     var name = names[i];
                     bool preserve = settings.PreserveShapes.Contains(name) ||
                         fixedShapeNames.TryGetValue(renderer, out var fixedNames) && fixedNames.Contains(name) ||
-                        keepMmdTable && CompatibilityShape(name) ||
+                        keepMmdTable && CompatibilityShape(name) && (selected == null || !selected.Contains(name)) ||
                         settings.ModeFor(renderer) == ProtectionMode.Conservative && CompatibilityShape(name);
                     bool driven = animated.TryGetValue(renderer, out var used) && used.Contains(name) ||
                         nativeShapes.TryGetValue(renderer, out var native) && native.Contains(name);
@@ -741,6 +750,7 @@ namespace AvatarTools.Obfuscation.Editor
                 {
                     report.PreservedMmdShapeNames += count - renameMap.Count;
                     report.RenamedMmdShapeNames += renameMap.Count;
+                    if (selected != null) report.RenamedAccessoryShapes += renameMap.Keys.Count(selected.Contains);
                 }
                 report.ShapesAfter += retained.Length;
                 if (shuffled) report.ShuffledShapeMeshes++;

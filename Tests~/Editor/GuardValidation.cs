@@ -85,6 +85,10 @@ namespace AvatarTools.Obfuscation.Validation
             Run("Conservative retains MMD face names, order and Body path", () => ModeTest(ProtectionMode.Conservative));
             Run("Aggressive retains MMD targets while renaming unrelated face shapes", () => ModeTest(ProtectionMode.Aggressive));
             Run("MMD name-only processing retains every frame, weight and index", MmdNamesOnly);
+            Run("Accessory shape selections follow exact names and copied curves", AccessoryNamesAndCurves);
+            Run("Accessory shape selections respect facial and explicit protection", AccessoryProtection);
+            Run("Accessory selection is local to its renderer and aggressive scope", AccessoryScope);
+            Run("Accessory selection rejects ambiguous and replaced targets", AccessoryTargetChanges);
             Run("MMD object naming opt-in keeps shape data, indices and internal references", MmdObjectNames);
             Run("MMD object naming respects manual preservation and the object-name switch", MmdObjectNamesPreservation);
             Run("Explicit MMD opt-in restores aggressive shape processing", MmdOptOut);
@@ -277,6 +281,96 @@ namespace AvatarTools.Obfuscation.Validation
             var output = root.GetComponent<Animator>().runtimeAnimatorController.animationClips.Single();
             Check(AnimationUtility.GetCurveBindings(output).Single().propertyName == "blendShape.笑い" &&
                 AnimationUtility.GetCurveBindings(output).Single().path == "Body", "MMD animation path changed");
+        }
+
+        private static AccessoryShapeSelection Accessory(SkinnedMeshRenderer renderer, params string[] names) =>
+            new AccessoryShapeSelection { renderer = renderer, names = names };
+
+        private static void AccessoryNamesAndCurves()
+        {
+            var root = Root();
+            var marker = root.GetComponent<AvatarBuildObfuscator>();
+            var source = Mesh("開く", "開く2", "残す", "mMd開く", "blink", "手動");
+            var target = Renderer(root, "Prop", source);
+            var other = Renderer(root, "Other", source);
+            marker.preserveBlendShapes = new[] { "手動" };
+            marker.shuffleBlendShapeOrder = marker.mergeSynchronizedBlendShapes = marker.pruneEmptyBlendShapes = true;
+            marker.accessoryShapeSelections = new[] { null, Accessory(target, "開く", "開く", "ない", "mMd開く", "blink", "手動"),
+                Accessory(target, "開く"), Accessory(other, "開*") };
+            var clip = Clip("Prop", "開く"); Controller(root, clip);
+            target.SetBlendShapeWeight(0, 67);
+            var before = Baked(target);
+            var report = Process(root, ProtectionMode.Aggressive);
+            var result = target.sharedMesh;
+            Check(report.SelectedAccessoryShapes == 2 && report.RenamedAccessoryShapes == 1 &&
+                report.RenamedMmdShapeNames == 1 && report.ShuffledShapeMeshes == 0 &&
+                report.FrozenShapes == 0 && result.blendShapeCount == source.blendShapeCount, report.Summary);
+            Check(result.GetBlendShapeName(0) != "開く" && other.sharedMesh.GetBlendShapeName(0) == "開く" &&
+                result.GetBlendShapeName(1) == "開く2" && result.GetBlendShapeName(3) == "mMd開く" &&
+                result.GetBlendShapeName(4) == "blink" && result.GetBlendShapeName(5) == "手動", "Selection escaped its target");
+            Check(target.name == "Prop" && target.GetBlendShapeWeight(0) == 67 &&
+                Difference(before.vertices, Baked(target).vertices) < .00001f, "Slot, path or pose changed");
+            var output = root.GetComponent<Animator>().runtimeAnimatorController.animationClips.Single();
+            var binding = AnimationUtility.GetCurveBindings(output).Single();
+            Check(binding.path == "Prop" && binding.propertyName == "blendShape." + result.GetBlendShapeName(0) &&
+                AnimationUtility.GetEditorCurve(output, binding).Evaluate(1) == 50, "Copied curve did not follow its slot");
+            Check(source.GetBlendShapeName(0) == "開く" && AnimationUtility.GetCurveBindings(clip).Single().propertyName ==
+                "blendShape.開く", "Source clip or mesh changed");
+        }
+
+        private static void AccessoryProtection()
+        {
+            var root = Root(); var marker = root.GetComponent<AvatarBuildObfuscator>();
+            var source = Mesh("開く");
+            var targets = new[] { "Body_b", "FACE", "Mouth", "Eyelids", "Excluded", "Proxy" }
+                .Select(name => Renderer(root, name, source)).ToArray();
+            var descriptor = root.AddComponent<VRCAvatarDescriptor>();
+            descriptor.VisemeSkinnedMesh = targets[2];
+            var eyes = descriptor.customEyeLookSettings; eyes.eyelidsSkinnedMesh = targets[3];
+            descriptor.customEyeLookSettings = eyes;
+            marker.excludedRenderers = new[] { targets[4] };
+            Controller(root, Clip("Proxy", "開く", "proxy_readonly"));
+            marker.accessoryShapeSelections = targets.Select(r => Accessory(r, "開く")).ToArray();
+            var report = Process(root, ProtectionMode.Aggressive);
+            Check(report.SelectedAccessoryShapes == 2 && report.RenamedAccessoryShapes == 0 &&
+                targets.All(r => r.sharedMesh.GetBlendShapeName(0) == "開く"), "Protected binding renamed");
+        }
+
+        private static void AccessoryScope()
+        {
+            foreach (bool enabled in new[] { false, true })
+            {
+                var root = Root(); var marker = root.GetComponent<AvatarBuildObfuscator>();
+                var source = Mesh("調整");
+                var target = Renderer(root, "Prop", source); var other = Renderer(root, "Other", source);
+                marker.renameDynamicBlendShapes = enabled;
+                marker.subtreeModes = new[] { new SubtreeModeOverride { root = target.transform, mode = ProtectionMode.Aggressive } };
+                marker.accessoryShapeSelections = new[] { Accessory(target, "調整"), Accessory(other, "調整") };
+                var report = Process(root);
+                Check(report.RenamedAccessoryShapes == (enabled ? 1 : 0) &&
+                    (target.sharedMesh.GetBlendShapeName(0) != "調整") == enabled &&
+                    other.sharedMesh.GetBlendShapeName(0) == "調整", "Shape selection overrode mode or switch");
+            }
+        }
+
+        private static void AccessoryTargetChanges()
+        {
+            var root = Root(); var marker = root.GetComponent<AvatarBuildObfuscator>();
+            var source = Mesh("調整");
+            var prop = Renderer(root, "Prop", source);
+            var duplicate = Renderer(root, "Other", source);
+            var blocked = Renderer(root, "Part", source);
+            marker.mode = ProtectionMode.Aggressive;
+            marker.accessoryShapeSelections = new[] { Accessory(prop, "調整"), Accessory(duplicate, "調整"),
+                Accessory(blocked, "調整", "追加") };
+            var settings = new GuardSettings(marker);
+            prop.name = "Body";
+            new GameObject("Other").transform.SetParent(root.transform, false);
+            blocked.sharedMesh = Mesh("追加");
+            var replacement = Renderer(root, "Prop", source);
+            var report = new GuardProcessor(root, settings, x => Track(x)).Run();
+            Check(report.RenamedAccessoryShapes == 0 && report.RenamedShapes == 0 &&
+                replacement.sharedMesh.GetBlendShapeName(0) == "調整", "Selection followed a path, new name or ambiguous target");
         }
 
         private static void MmdNamesOnly()
