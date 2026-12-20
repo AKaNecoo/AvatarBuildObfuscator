@@ -14,6 +14,8 @@ VRChat Avatar 构建时混淆工具，自动处理 NDMF 构建副本，不覆盖
 2. 填写用户名并选择保守或激进模式。新组件默认读取已有 Avatar ID，可自行修改。该值的前缀（最多 32 字符）会出现在混淆名称和材质中的授权声明里，不希望公开时请更换。
 3. 使用 VRChat SDK 正常构建；源工程名称保持原样。
 
+报告中的 **形变依赖** 可按 ABO 处理前的名称、路径或动画片段查找形变，查看 SDK 引用、MMD 名称推断和处理结果。外部引用可能无法检测。报告仅存于工程 Library，分享前请检查内容。
+
 组件可打开可搜索的构建报告、核对声明与指纹，或生成临时副本做构建对照。对照检查可切换姿势、筛选差异并定位部件，橙圈标出最大位置差或法线差。关闭窗口后清理副本，实际功能仍需在 VRChat 内测试。支持蒙皮骨骼索引表重排、按 Renderer 保留处理项，以及不含身份信息的设置预设。
 
 支持“用户名＋`Ì/Í/Î/Ï`”名称混淆、固定／未使用 BlendShape 烘焙移除，以及形变、同级对象和顶点顺序重排。保守保护未知依赖，激进允许未知兼容风险。
@@ -44,6 +46,8 @@ Install from the [package repository page](https://akanecoo.github.io/AvatarBuil
 2. Enter your username and choose Conservative or Aggressive. New components default to an existing avatar ID. Up to 32 characters appear in generated names and embedded material notices. Change the value before building if you want to keep it private.
 3. Build normally with the VRChat SDK; original project names stay unchanged.
 
+Open **BlendShape dependencies** in the report to search by input name, path or clip. Check SDK references, MMD name hints and processing results. External bindings can go undetected. Review the local report in the project Library before sharing it.
+
 Open searchable build reports, inspect notices/fingerprints, or compare temporary builds from the component. Switch poses and filter issues to inspect matched parts. An orange ring marks the largest position or normal difference. Closing the window removes the copies. Test in VRChat as well. Supports skin bone-palette permutation, per-renderer preservation and identity-free operation presets.
 
 Supports username + `Ì/Í/Î/Ï` names, baking/removing supported fixed or unused BlendShapes, and morph/sibling/vertex order shuffling. Conservative protects unknown dependencies; Aggressive accepts unknown compatibility risks.
@@ -73,6 +77,8 @@ VRChat アバターのビルド時難読化ツールです。NDMF がコピー�
 1. **Hierarchy** でルートを選択し、右側の **Inspector** 下部で **Add Component（コンポーネントを追加）** をクリックします。**Avatar Build Obfuscator** を検索して選びます。
 2. ユーザー名と保守／積極モードを設定します。新規追加時は既存の Avatar ID が初期値になります。先頭部分（最大32文字）は生成名とマテリアルに埋め込む許諾声明に使われるため、公開したくない場合は変更してください。
 3. VRChat SDK で通常どおりビルドします。元の名前は変わりません。
+
+レポートの **ブレンドシェイプの参照** では、ABO 処理前の名前・パス・クリップ名で検索し、SDK 参照、名前による MMD 推定、処理結果を確認できます。外部参照は検出できない場合があります。レポートはプロジェクトの Library にのみ保存されます。共有前に内容をご確認ください。
 
 コンポーネントからレポート検索・声明と識別子の照合・一時ビルド比較ができます。ポーズを切り替え、差分を絞り込んで対象を確認できます。位置または法線の差が最大の点をオレンジの円で示します。ウィンドウを閉じると一時コピーを削除します。検査は VRChat 内のテストの代わりにはなりません。ボーン表並べ替え・Renderer ごとの保持・名義情報を含まないプリセットに対応します。
 
