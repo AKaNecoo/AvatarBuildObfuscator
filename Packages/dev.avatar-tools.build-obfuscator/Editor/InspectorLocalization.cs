@@ -31,7 +31,7 @@ namespace AvatarTools.Obfuscation.Editor
             { "randomizeEachBuild", new[] { "每次构建重新随机化", "Randomize each build", "ビルドごとにランダム化" } },
             { "randomizeEachBuild.tip", new[] { "同一用户名每次生成不同后缀与排列。关闭可复现相同输入；随机盐只存在于构建内存。", "Generates new suffixes and permutations each build. Disable for repeatable inputs; salts stay in build memory.", "同じユーザー名でも毎回異なる接尾辞と順序を生成します。無効時は同じ入力で再現可能です。ソルトはビルド中のメモリにのみ保持します。" } },
             { "auditBuild", new[] { "生成构建残留审计报告", "Write build audit report", "ビルド監査レポートを保存" } },
-            { "auditBuild.tip", new[] { "报告保留名称、源资源引用和保留原因。仅写入工程 Library，不随模型上传。", "Reports retained names, source references and reasons. Stored in project Library, outside the avatar.", "保持名・元アセット参照・保持理由を記録します。プロジェクトの Library にのみ保存し、モデルには含めません。" } },
+            { "auditBuild.tip", new[] { "报告记录保留原因、源资源引用和 ABO 处理前的形变名称、路径及动画片段名。仅存于工程 Library，不随模型上传。分享报告前请检查内容。", "Reports record retention reasons, source references and input shape names, paths and clip names. Stored in project Library only. Review before sharing.", "保持理由、元アセット参照、ABO 処理前の形状名・パス・クリップ名を記録します。プロジェクトの Library にのみ保存されます。共有前に内容をご確認ください。" } },
             { "viewAudit", new[] { "查看最近一次构建报告", "Show latest build report", "最新のビルドレポートを表示" } },
             { "noAudit", new[] { "尚无构建报告；启用审计并构建后再查看。", "No build report yet. Enable auditing and build first.", "レポートはまだありません。監査を有効にしてビルドしてください。" } },
             { "pruneEmptyBlendShapes", new[] { "移除无效果的空形变", "Prune zero-delta shapes", "変化のない空形状を削除" } },

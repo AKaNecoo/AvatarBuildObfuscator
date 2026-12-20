@@ -12,7 +12,7 @@ using UnityEngine.UIElements;
 
 namespace AvatarTools.Obfuscation.Editor
 {
-    public sealed class BuildReportWindow : EditorWindow
+    public sealed partial class BuildReportWindow : EditorWindow
     {
         private InspectorLanguage language;
         private GuardReport report;
@@ -73,6 +73,7 @@ namespace AvatarTools.Obfuscation.Editor
 
         private void Load(string path, VisualElement content)
         {
+            if (selectedPath != path) selectedShape = -1;
             selectedPath = path; content.Clear();
             try
             {
@@ -80,6 +81,24 @@ namespace AvatarTools.Obfuscation.Editor
                 if (report == null || string.IsNullOrEmpty(report.BuildFingerprint)) throw new InvalidDataException("Invalid report");
             }
             catch (Exception e) { content.Add(new HelpBox(e.Message, HelpBoxMessageType.Error)); return; }
+            DrawReport(content);
+        }
+
+        private void DrawReport(VisualElement content)
+        {
+            content.Clear();
+            entries = null;
+            if (report.ShapeTraceVersion == 1 && report.ShapeTraces?.Count > 0)
+            {
+                var toggle = new Button(() => { showShapeInputs = !showShapeInputs; DrawReport(content); })
+                {
+                    name = "shape-view",
+                    text = showShapeInputs ? T("返回构建报告", "Back to build report", "ビルドレポートに戻る") :
+                        T("形变依赖", "BlendShape dependencies", "ブレンドシェイプの参照") + "  ·  " + report.ShapeTraces.Count
+                };
+                content.Add(toggle);
+                if (showShapeInputs) { DrawShapeInputs(content); return; }
+            }
             var details = new ScrollView(ScrollViewMode.Vertical);
             details.style.maxHeight = Length.Percent(60);
             details.style.flexShrink = 1;
