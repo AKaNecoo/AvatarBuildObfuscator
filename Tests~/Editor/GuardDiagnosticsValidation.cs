@@ -39,6 +39,14 @@ namespace AvatarTools.Obfuscation.Validation
             Run("NDMF comparison remaps selected accessory bindings on the build copy only", CompareAccessoryNames);
             Run("A root-level name cannot hide a broken nested Animator binding", NestedBindingMismatch);
             Run("Retained names report MMD and explicit exclusions separately", AuditRetentionReasons);
+            Run("Shape evidence is local to each Animator root and survives SDK completion", TraceScopedClips);
+            Run("Shape evidence uses original SDK references and slots", TraceSdkInputs);
+            Run("Shape evidence records baking, pruning and merging without changing coverage", TraceShapeReductions);
+            Run("Ambiguous paths, swaps, proxies and unknown drivers remain separate", TraceAmbiguousInputs);
+            Run("MMD hints are independent of protected paths and selected exceptions", TraceMmdRules);
+            Run("An inactive audit does not capture input shapes or influence output", TraceAuditIsolation);
+            Run("An empty same-name sibling makes a shape path uncertain", TraceSiblingAmbiguity);
+            Run("Inactive shape processing and MMD opt-out do not imply a protected table", TraceDisabledShapeActions);
             Run("Coverage tracks actual assignments even for obfuscated-looking input names", NameCoverage);
             Run("Coverage recounts late changes and skips removed shapes and metadata", LateCoverage);
             Run("Deterministic fingerprints keep separate build histories", RepeatedAudit);
@@ -568,6 +576,161 @@ namespace AvatarTools.Obfuscation.Validation
             }
             Check(target.sharedMesh == source && source.GetBlendShapeName(0) == "閉じる" &&
                 marker.accessoryShapeSelections[0].renderer == target, "NDMF comparison modified the source");
+        }
+
+        private static void TraceScopedClips()
+        {
+            var root = Root();
+            var marker = root.GetComponent<AvatarBuildObfuscator>();
+            marker.auditBuild = true;
+            var clip = Clip("Prop", "Open", "Shared");
+            var source = Mesh("Open");
+            for (int i = 0; i < 2; i++)
+            {
+                var owner = new GameObject("Owner" + i);
+                owner.transform.SetParent(root.transform, false);
+                var skin = Renderer(owner, "Prop", source);
+                Controller(owner, clip);
+                if (i == 1) marker.excludedRenderers = new[] { skin };
+            }
+            var report = Process(root, ProtectionMode.Aggressive);
+            Check(report.ShapeTraceVersion == 1 && report.ShapeTraces.Count == 2 && report.ShapeClips.Count == 2,
+                "Lost a reused clip or an input renderer");
+            var before = JsonUtility.ToJson(report.ShapeTraces[0]);
+            Check(new BuildAuditCompletion().OnPreprocessAvatar(root), "SDK pass failed");
+            var loaded = JsonUtility.FromJson<GuardReport>(File.ReadAllText(
+                Path.Combine(BuildMetadataInspection.ReportsFolder, "latest.json")));
+            Check(loaded.AuditStage == "sdk-preprocess" && loaded.ShapeTraces.Count == 2 && loaded.ShapeClips.Count == 2 &&
+                JsonUtility.ToJson(loaded.ShapeTraces[0]) == before, "SDK duplicated or replaced input evidence");
+            for (int i = 0; i < 2; i++)
+            {
+                var record = loaded.ShapeTraces.Single(t => t.path == "Owner" + i + "/Prop");
+                var site = loaded.ShapeClips[record.clipSites.Single()];
+                Check(record.name == "Open" && site.clip == "Shared" && site.relativeRoot == "Owner" + i &&
+                    !site.proxy && !record.ambiguous && record.excluded == (i == 1) &&
+                    record.action == (i == 1 ? "retained" : "renamed"), "Nested binding attributed to the wrong root");
+            }
+            Check(source.GetBlendShapeName(0) == "Open" && clip.name == "Shared", "Input asset changed");
+        }
+
+        private static void TraceSdkInputs()
+        {
+            var root = Root(); var marker = root.GetComponent<AvatarBuildObfuscator>();
+            marker.auditBuild = marker.shuffleBlendShapeOrder = true;
+            var skin = Renderer(root, "Head", Mesh("Jaw", "Lip", "Lid", "LipAndEye"));
+            var descriptor = root.AddComponent<VRCAvatarDescriptor>();
+            descriptor.VisemeSkinnedMesh = skin;
+            descriptor.VisemeBlendShapes = new[] { "Lip", "LipAndEye" };
+            descriptor.MouthOpenBlendShapeName = "Jaw";
+            var eye = descriptor.customEyeLookSettings;
+            eye.eyelidsSkinnedMesh = skin; eye.eyelidsBlendshapes = new[] { 2, 3, -1 };
+            descriptor.customEyeLookSettings = eye;
+            Controller(root, Clip("Head", "LipAndEye"));
+            var report = Process(root, ProtectionMode.Aggressive);
+            var rows = report.ShapeTraces;
+            Check(rows.Count == 4 && rows.All(t => t.action == "renamed" && t.path == "Head") &&
+                rows[0].mouthOpen && !rows[0].viseme && rows[1].viseme && !rows[1].eyelid && rows[2].eyelid &&
+                !rows[2].viseme && rows[3].eyelid && rows[3].viseme && rows[3].clipSites.Count == 1 &&
+                rows[3].slot == 3 && rows[3].name == "LipAndEye", "SDK fields or original slot identity lost");
+        }
+
+        private static void TraceShapeReductions()
+        {
+            var root = Root(); var marker = root.GetComponent<AvatarBuildObfuscator>();
+            marker.auditBuild = marker.pruneEmptyBlendShapes = marker.mergeSynchronizedBlendShapes = true;
+            var mesh = Mesh("Left", "Right", "Static", "Unused");
+            mesh.AddBlendShapeFrame("Zero", 100, new Vector3[3], new Vector3[3], new Vector3[3]);
+            Renderer(root, "Prop", mesh).SetBlendShapeWeight(2, 15);
+            var clip = Clip("Prop", "Left");
+            AnimationUtility.SetEditorCurve(clip, EditorCurveBinding.FloatCurve("Prop", typeof(SkinnedMeshRenderer),
+                "blendShape.Right"), AnimationCurve.Linear(0, 0, 1, 50));
+            Controller(root, clip);
+            var report = Process(root, ProtectionMode.Aggressive);
+            Check(report.ShapeTraces.Select(t => t.action).SequenceEqual(new[] { "renamed", "merged", "baked", "removed", "empty" }) &&
+                report.ShapeTraces[1].clipSites.Single() == report.ShapeTraces[0].clipSites.Single() &&
+                report.ShapeClips.Count == 1 && report.NamedShapeSlots == 1 && report.MappedShapeSlots == 1 &&
+                !report.AuditEntries.Any(e => e.category == "retained-shape-name"), "Input actions distorted output totals");
+        }
+
+        private static void TraceAmbiguousInputs()
+        {
+            var root = Root(); var marker = root.GetComponent<AvatarBuildObfuscator>();
+            marker.auditBuild = true;
+            root.AddComponent<UnknownShapeDriver>();
+            var mesh = Mesh("Open");
+            Renderer(root, "Prop", mesh); Renderer(root, "Prop", mesh);
+            var clip = Clip("Prop", "Open", "proxy_Sample");
+            AnimationUtility.SetObjectReferenceCurve(clip, EditorCurveBinding.PPtrCurve("Prop", typeof(SkinnedMeshRenderer), "m_Mesh"),
+                new[] { new ObjectReferenceKeyframe { time = 0, value = mesh } });
+            Controller(root, clip);
+            var report = Process(root);
+            Check(report.UnknownShapeDrivers && report.ShapeTraces.Count == 2 &&
+                report.ShapeTraces.Select(t => t.rendererIndex).Distinct().Count() == 2 &&
+                report.ShapeTraces.All(t => t.ambiguous && t.meshSwap && t.action == "retained" &&
+                    report.ShapeClips[t.clipSites.Single()].proxy), "Ambiguity, proxy or unknown driver not reported");
+        }
+
+        private static void TraceMmdRules()
+        {
+            var root = Root(); var marker = root.GetComponent<AvatarBuildObfuscator>();
+            marker.auditBuild = true;
+            var skin = Renderer(root, "Prop", Mesh("飾り", "blink", "Local"));
+            marker.preserveBlendShapes = new[] { "Local" };
+            marker.accessoryShapeSelections = new[] { Accessory(skin, "飾り") };
+            var report = Process(root, ProtectionMode.Aggressive);
+            var rows = report.ShapeTraces;
+            Check(rows.All(t => t.protectedTable && t.protectedPath && t.clipSites.Count == 0) &&
+                rows[0].nameRule == "MMD precaution based on character range" && rows[0].selectedAccessory && rows[0].action == "renamed" &&
+                rows[1].nameRule == "MMD-compatible shape name" && rows[1].action == "retained" &&
+                rows[2].manual && rows[2].reason == "Explicitly preserved shape" && string.IsNullOrEmpty(rows[2].nameRule),
+                "Protection, user selection and name hints were conflated");
+        }
+
+        private static void TraceSiblingAmbiguity()
+        {
+            var root = Root(); var marker = root.GetComponent<AvatarBuildObfuscator>();
+            marker.auditBuild = true;
+            var prop = Renderer(root, "Prop", Mesh("調整"));
+            new GameObject("Prop").transform.SetParent(root.transform, false);
+            Controller(root, Clip("Prop", "調整"));
+            marker.accessoryShapeSelections = new[] { Accessory(prop, "調整") };
+            var report = Process(root, ProtectionMode.Aggressive);
+            var trace = report.ShapeTraces.Single();
+            Check(trace.ambiguous && trace.clipSites.Count == 1 && trace.action == "retained" &&
+                report.RenamedAccessoryShapes == 0, "Non-renderer sibling lost ambiguity or released a name");
+        }
+
+        private static void TraceDisabledShapeActions()
+        {
+            var root = Root(); var marker = root.GetComponent<AvatarBuildObfuscator>();
+            marker.auditBuild = marker.allowMmdObfuscation = true;
+            marker.freezeUnusedBlendShapes = marker.renameDynamicBlendShapes = false;
+            Renderer(root, "Prop", Mesh("開く"));
+            Controller(root, Clip("Prop", "開く"));
+            var report = Process(root, ProtectionMode.Aggressive);
+            var trace = report.ShapeTraces.Single();
+            Check(!trace.protectedPath && !trace.protectedTable && trace.action == "retained" &&
+                trace.reason == "Shape renaming disabled" && !string.IsNullOrEmpty(trace.nameRule) &&
+                report.ShapeClips[trace.clipSites.Single()].relativeRoot == "",
+                "MMD hint was treated as the active rule or analysis depended on pruning");
+        }
+
+        private static void TraceAuditIsolation()
+        {
+            string expected = null;
+            foreach (var enabled in new[] { false, true })
+            {
+                var root = Root(); var marker = root.GetComponent<AvatarBuildObfuscator>();
+                marker.auditBuild = enabled;
+                var skin = Renderer(root, "Prop", Mesh("Motion"));
+                Controller(root, Clip("Prop", "Motion"));
+                var report = Process(root, ProtectionMode.Aggressive);
+                var name = skin.sharedMesh.GetBlendShapeName(0);
+                if (!enabled) expected = name;
+                Check(name == expected && report.ShapeTraceVersion == (enabled ? 1 : 0) &&
+                    report.ShapeTraces.Count == (enabled ? 1 : 0) && report.ShapeClips.Count == (enabled ? 1 : 0),
+                    "Audit altered generated names or collected data while disabled");
+            }
         }
 
         private static void AuditRetentionReasons()

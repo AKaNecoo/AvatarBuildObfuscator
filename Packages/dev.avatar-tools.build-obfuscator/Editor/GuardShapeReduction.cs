@@ -49,6 +49,7 @@ namespace AvatarTools.Obfuscation.Editor
                 foreach (var renderer in targets)
                 {
                     Mark(animated, renderer, name);
+                    if (settings.AuditBuild) TraceShapeCurve(renderer, name, siteIndex, proxy, ambiguous);
                     if (proxy) Mark(fixedShapeNames, renderer, name);
                     if (unknownDriver || (!settings.PruneEmptyShapes && !settings.MergeShapes)) continue;
                     if (!shapeCurves.TryGetValue(renderer, out var list))

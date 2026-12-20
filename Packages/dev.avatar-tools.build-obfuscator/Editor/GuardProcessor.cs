@@ -102,6 +102,10 @@ namespace AvatarTools.Obfuscation.Editor
         public bool NoticeEnabled, FingerprintEnabled;
         public bool VertexPermutationEnabled, BonePaletteEnabled, UvEnabled, ShapeMergeEnabled;
         public bool Randomized;
+        public int ShapeTraceVersion;
+        public bool UnknownShapeDrivers;
+        public List<ShapeTrace> ShapeTraces = new List<ShapeTrace>();
+        public List<ShapeClipSite> ShapeClips = new List<ShapeClipSite>();
         public List<AuditEntry> AuditEntries = new List<AuditEntry>();
         public List<string> Notes = new List<string>();
         public List<GuardStageTiming> Timings = new List<GuardStageTiming>();
@@ -223,6 +227,7 @@ namespace AvatarTools.Obfuscation.Editor
                 throw new InvalidOperationException("Avatar Guard accepts a build copy, not a prefab asset.");
             renderersByPath.Clear();
             TimeStage("analysis", () => {
+                if (settings.AuditBuild) BeginShapeAudit();
                 CollectUsage(); CollectMmdRenderers(); PlanParameterNames();
                 if (settings.ShuffleHierarchy) PlanSiblingOrder();
             });
@@ -231,6 +236,7 @@ namespace AvatarTools.Obfuscation.Editor
                 else foreach (var r in root.GetComponentsInChildren<SkinnedMeshRenderer>(true))
                     if (r.sharedMesh != null) report.ShapesBefore += r.sharedMesh.blendShapeCount;
             });
+            if (settings.AuditBuild) FinishShapeAudit();
             shapeCurves.Clear();
             if (!settings.FreezeShapes && !settings.RenameShapes && !settings.ShuffleShapes && !settings.PruneEmptyShapes && !settings.MergeShapes) report.ShapesAfter = report.ShapesBefore;
             if (settings.RenameHierarchy) TimeStage("hierarchy-plan", PlanHierarchy);
@@ -535,6 +541,19 @@ namespace AvatarTools.Obfuscation.Editor
             return lookup[path];
         }
 
+        // A second Transform with no renderer is invisible to ResolveRenderers,
+        // but can still make a relative animation path ambiguous.
+        private bool AmbiguousShapePath(Transform node)
+        {
+            for (var t = node; t != root.transform; t = t.parent)
+            {
+                if (string.IsNullOrEmpty(t.name) || t.name.Contains("/")) return true;
+                foreach (Transform sibling in t.parent)
+                    if (sibling != t && sibling.name == t.name) return true;
+            }
+            return false;
+        }
+
         private static bool ContainsCompatibilityCharacters(string name) =>
             name.Any(c => c >= '\u3040' && c <= '\u9fff' || c >= '\uff66' && c <= '\uff9f');
 
@@ -754,6 +773,7 @@ namespace AvatarTools.Obfuscation.Editor
                 }
                 report.ShapesAfter += retained.Length;
                 if (shuffled) report.ShuffledShapeMeshes++;
+                if (settings.AuditBuild) TraceShapeChanges(renderer, weights, freeze, empty, mergedAway, renameMap);
             }
             catch (Exception exception)
             {

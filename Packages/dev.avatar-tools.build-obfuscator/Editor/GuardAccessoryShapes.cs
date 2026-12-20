@@ -56,13 +56,7 @@ namespace AvatarTools.Obfuscation.Editor
             if (!settings.AccessoryNames.TryGetValue(renderer, out var names) ||
                 settings.ModeFor(renderer) != ProtectionMode.Aggressive || nativeShapes.ContainsKey(renderer) ||
                 !GuardSettings.AccessoryTarget(root.transform, renderer)) return null;
-            for (var t = renderer.transform; t != root.transform; t = t.parent)
-            {
-                if (string.IsNullOrEmpty(t.name) || t.name.Contains("/")) return null;
-                foreach (Transform sibling in t.parent)
-                    if (sibling != t && sibling.name == t.name) return null;
-            }
-            return names;
+            return AmbiguousShapePath(renderer.transform) ? null : names;
         }
     }
 }
