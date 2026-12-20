@@ -1,5 +1,15 @@
 # Testing and validation
 
+## 0.8.9-beta.9
+
+All 280 synthetic Editor cases passed in each of Linear and Gamma on Unity 6000.0.67f1, Windows x64, Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. Both runs used the unpacked local VPM ZIP.
+
+The dependency tests followed a shared clip under different Animator roots, read SDK fields before shuffling, and checked the input actions for renaming, retention, baking, zero-weight removal, empty shapes and synchronized merging. They also covered proxy clips, mesh swaps, ambiguous paths, an empty same-name sibling, unknown drivers, manual rules and MMD hints with protection off. SDK completion preserved the input records without duplicating them. Disabling the audit left the deterministic shape name unchanged and collected no traces.
+
+Window checks exercised all nine filters in three languages, search by clip, root and path, empty results, selection after a language change and loading an older report. A separate lookup test included active and inactive scene components. The full Play and package-update workflows were not repeated.
+
+A reconstruction from a prior Windows bundle matched all 299 input shape names and slot indices across 72 skinned renderers, including eight selected accessory names. The reconstruction lacked the original materials and full controller graph. The animation references were tested with synthetic clips. Unity 2022.3, the complete source project and VRChat client behavior were not retested.
+
 ## 0.8.9-beta.8
 
 All 272 synthetic Editor cases passed in each of Linear and Gamma on Unity 6000.0.67f1, Windows x64, Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. Gamma used the unpacked local VPM ZIP.

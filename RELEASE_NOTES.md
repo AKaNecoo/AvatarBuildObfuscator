@@ -1,14 +1,14 @@
 ## 中文
 
-- 激进模式可单独勾选配件形变改名，保留索引和权重。默认不勾选。
-- 构建报告区分按字符范围保留的名称，显示配件改名数量。
+- 构建报告新增“形变依赖”，可按原名、路径或动画片段搜索。
+- 分开显示动画和 SDK 引用、MMD 名称推断及每个形变的处理结果。
 
 ## English
 
-- Select individual accessory BlendShapes to rename in Aggressive mode. Indices and weights stay intact. Off by default.
-- See character-based retention reasons and accessory rename counts in the build report.
+- Search input names, paths and clips in the new BlendShape dependencies view.
+- Check curve and SDK references separately from MMD name hints and processing results.
 
 ## 日本語
 
-- 積極モードでアクセサリーの形状名を個別に変更できます。インデックスとウェイトは維持され、初期状態では未選択です。
-- ビルドレポートに文字種による保持理由とアクセサリーの改名件数を表示します。
+- ビルドレポートの「ブレンドシェイプの参照」で元の名前・パス・クリップ名を検索できます。
+- カーブと SDK の参照、名前による MMD 推定、各形状の処理結果を分けて表示します。

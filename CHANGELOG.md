@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.9-beta.9 — 2026-12-20
+
+- Add a searchable BlendShape dependency view to local build reports. Inspect input names, paths, clip roots, SDK references and the action taken for each shape.
+- Separate observed references from MMD name hints, manual rules and ambiguous bindings. Existing obfuscation defaults are unchanged.
+- Resolve a Unity Inspector method name collision and update deprecated calls in the Editor test helpers.
+
 ## 0.8.9-beta.8 — 2026-12-20
 
 - Allow exact accessory BlendShape names kept by the character-range rule to be selected for renaming in Aggressive mode. The list starts empty.
