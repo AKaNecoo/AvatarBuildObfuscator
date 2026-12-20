@@ -1,5 +1,13 @@
 # Testing and validation
 
+## 0.8.9-beta.8
+
+All 272 synthetic Editor cases passed in each of Linear and Gamma on Unity 6000.0.67f1, Windows x64, Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. Gamma used the unpacked local VPM ZIP.
+
+Accessory tests covered exact names on shared meshes, copied animation curves, manual preservation, SDK facial targets, proxy clips, animated mesh swaps, stale references, duplicate paths and subtree modes. An NDMF comparison checked the selected binding on the build copy and the original mesh and settings after cleanup. Simulated IMGUI clicks in all three languages selected and cleared a shape, added a blank entry and removed it without changing the first selection.
+
+In a separate reconstruction from a Windows bundle, Aggressive renamed all eight selected names across two accessories. Conservative renamed none. Both retained the accessory weights and all 259 input names on the Body mesh in this fixture. Each mode passed 114 initial and shape samples. The full original controller graph and materials were absent. The synthetic tests supply the animation evidence. Unity 2022.3, the complete source project and VRChat world behavior were not tested for this release.
+
 ## 0.8.9-beta.7
 
 All 267 synthetic Editor cases passed in each of Gamma and Linear on Unity 6000.0.67f1, Windows x64, Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. Linear used the unpacked local VPM ZIP.

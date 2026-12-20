@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.9-beta.8 — 2026-12-20
+
+- Allow exact accessory BlendShape names kept by the character-range rule to be selected for renaming in Aggressive mode. The list starts empty.
+- Distinguish character-based MMD precautions in the build report and show how many selected accessory shapes were renamed.
+
 ## 0.8.9-beta.7 — 2026-12-20
 
 - Filter comparison results by category and locate matching renderers or Humanoid bones on the temporary copies.
