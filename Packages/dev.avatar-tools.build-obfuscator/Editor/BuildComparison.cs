@@ -24,7 +24,7 @@ namespace AvatarTools.Obfuscation.Editor
         // Points are in the respective avatar root spaces, never scene coordinates.
         public string markerMetric;
         public Vector3 baselinePoint, obfuscatedPoint;
-        public int baselineVertex = -1, obfuscatedVertex = -1, submesh = -1;
+        public int baselineVertex = -1, obfuscatedVertex = -1, submesh = -1, boneSlot = -1;
     }
 
     [Serializable]
@@ -82,6 +82,25 @@ namespace AvatarTools.Obfuscation.Editor
             int index = obfuscated ? 1 : 0;
             if (issue == null || issue.rendererKey == null || sites.Count != 2 || !Result.issues.Contains(issue)) return null;
             return sites[index].TryGetValue(issue.rendererKey, out var site) ? site.renderer : null;
+        }
+
+        public Transform LocateTransform(ComparisonIssue issue, bool obfuscated)
+        {
+            if (issue == null || copies.Count != 2 || !Result.issues.Contains(issue)) return null;
+            int index = obfuscated ? 1 : 0;
+            Transform t;
+            if (issue.boneSlot >= 0 && issue.boneSlot < (int)HumanBodyBones.LastBone)
+            {
+                var animator = rigs[index].animator;
+                if (!Rig.IsHuman(animator)) return null;
+                t = animator.GetBoneTransform((HumanBodyBones)issue.boneSlot);
+            }
+            else
+            {
+                var renderer = Locate(issue, obfuscated);
+                t = renderer != null ? renderer.transform : null;
+            }
+            return t != null && t.IsChildOf(copies[index].transform) ? t : null;
         }
 
         private static int BoneId(Transform t) => t == null ? 0 : t.GetInstanceID();

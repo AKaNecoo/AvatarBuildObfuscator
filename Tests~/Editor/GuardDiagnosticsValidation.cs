@@ -51,6 +51,7 @@ namespace AvatarTools.Obfuscation.Validation
             Run("Pose sampling detects a skinning mismatch and restores the previews", CompareBadSkin);
             Run("Lost Humanoid Avatar is a difference", CompareLostRig);
             Run("Empty submeshes cannot inherit a previous sample", CompareEmptySubmesh);
+            Run("Bone targets resolve only in their own preview session", CompareBoneLocation);
             Run("Peak marker follows the moved corner in both images", () => ComparePeak("position"));
             Run("Normal-only differences retain a matching vertex pair", () => ComparePeak("normal"));
             Run("Hidden shape replay restores original weights", () => ComparePeak("shape"));
@@ -180,6 +181,27 @@ namespace AvatarTools.Obfuscation.Validation
                     comparison.Locate(roundTrip.issues[0], true) == null, "A detached diagnostic resolved a live renderer");
                 Check(before.SequenceEqual(transforms.Select(t => t.localToWorldMatrix)) && source.sharedMesh != corrupt,
                     "Posed or corrupted data escaped the probe");
+            }
+        }
+
+        private static void CompareBoneLocation()
+        {
+            var root = ComparisonRig(out _);
+            var issue = new ComparisonIssue { category = "rig", boneSlot = (int)HumanBodyBones.Spine };
+            using (var comparison = new BuildComparison())
+            {
+                var result = comparison.Run(root, null, false);
+                Check(comparison.LocateTransform(issue, true) == null, "Foreign issue resolved");
+                result.issues.Add(issue);
+                foreach (bool processed in new[] { false, true })
+                {
+                    var copy = processed ? comparison.Obfuscated : comparison.Baseline;
+                    var target = comparison.LocateTransform(issue, processed);
+                    Check(target != null && target == copy.GetComponent<Animator>().GetBoneTransform(HumanBodyBones.Spine) &&
+                        !target.IsChildOf(root.transform), "Bone targets must stay on the matching preview copy");
+                }
+                issue.boneSlot = (int)HumanBodyBones.LastBone;
+                Check(comparison.LocateTransform(issue, false) == null, "Invalid slot resolved");
             }
         }
 

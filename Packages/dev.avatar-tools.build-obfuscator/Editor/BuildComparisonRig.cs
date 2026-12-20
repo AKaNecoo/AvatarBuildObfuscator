@@ -82,7 +82,7 @@ namespace AvatarTools.Obfuscation.Editor
                 if (a.paths[i] != b.paths[i] || (x != null) != (a.paths[i] != null) || (y != null) != (b.paths[i] != null) ||
                     x != a.bones[i] || y != b.bones[i] ||
                     (x != null && (!x.IsChildOf(Baseline.transform) || !y.IsChildOf(Obfuscated.transform))))
-                    Problem("rig", "Humanoid binding differs: " + slot);
+                    Problem("rig", "Humanoid binding differs: " + slot).boneSlot = i;
                 else if (x != null) Result.humanBonesChecked++;
             }
             if (Result.problems.Count != before) return false;
@@ -168,7 +168,7 @@ namespace AvatarTools.Obfuscation.Editor
                 if (left == null) continue;
                 float delta = Quaternion.Angle(left.localRotation, right.localRotation);
                 if (!Finite(delta) || delta > .1f)
-                    Problem("rig", "Pose rotation differs: " + target + " / " + delta, pose: label);
+                    Problem("rig", "Pose rotation differs: " + target + " / " + delta, pose: label).boneSlot = slot;
                 moved |= Quaternion.Angle(rest[0][slot], left.localRotation) > .1f &&
                     Quaternion.Angle(rest[1][slot], right.localRotation) > .1f;
             }
