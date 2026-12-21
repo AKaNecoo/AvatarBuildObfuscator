@@ -73,7 +73,11 @@ namespace AvatarTools.Obfuscation.Editor
 
         private void Load(string path, VisualElement content)
         {
-            if (selectedPath != path) selectedShape = -1;
+            if (selectedPath != path)
+            {
+                selectedShape = -1;
+                ResetResourceView();
+            }
             selectedPath = path; content.Clear();
             try
             {
@@ -88,17 +92,36 @@ namespace AvatarTools.Obfuscation.Editor
         {
             content.Clear();
             entries = null;
-            if (report.ShapeTraceVersion == 1 && report.ShapeTraces?.Count > 0)
+            var views = new VisualElement { style = { flexDirection = FlexDirection.Row } };
+            content.Add(views);
+            bool shapes = report.ShapeTraceVersion == 1 && report.ShapeTraces?.Count > 0;
+            bool resources = report.ResourceSnapshotVersion == 1 && report.ResourceSnapshots?.Count >= 2;
+            if (!resources) showResources = false;
+            if (!shapes) showShapeInputs = false;
+            if (shapes)
             {
-                var toggle = new Button(() => { showShapeInputs = !showShapeInputs; DrawReport(content); })
+                var toggle = new Button(() => { showResources = false; showShapeInputs = !showShapeInputs; DrawReport(content); })
                 {
                     name = "shape-view",
                     text = showShapeInputs ? T("返回构建报告", "Back to build report", "ビルドレポートに戻る") :
                         T("形变依赖", "BlendShape dependencies", "ブレンドシェイプの参照") + "  ·  " + report.ShapeTraces.Count
                 };
-                content.Add(toggle);
-                if (showShapeInputs) { DrawShapeInputs(content); return; }
+                toggle.style.flexGrow = 1;
+                views.Add(toggle);
             }
+            if (resources)
+            {
+                var toggle = new Button(() => { showShapeInputs = false; showResources = !showResources; DrawReport(content); })
+                {
+                    name = "resource-view",
+                    text = showResources ? T("返回构建报告", "Back to build report", "ビルドレポートに戻る") :
+                        T("包大小与贴图显存", "Bundle size and texture memory", "バンドルサイズとテクスチャメモリ")
+                };
+                toggle.style.flexGrow = 1;
+                views.Add(toggle);
+            }
+            if (showResources) { DrawResources(content); return; }
+            if (showShapeInputs) { DrawShapeInputs(content); return; }
             var details = new ScrollView(ScrollViewMode.Vertical);
             details.style.maxHeight = Length.Percent(60);
             details.style.flexShrink = 1;

@@ -99,7 +99,7 @@ namespace AvatarTools.Obfuscation.Validation
             Check(root.GetComponent<AvatarBuildObfuscator>() == null, "Build marker remained on prefab");
             string prefabPath = folder + "/Avatar.prefab";
             Check(PrefabUtility.SaveAsPrefabAsset(root, prefabPath) != null, "Prefab save failed");
-            const string bundleName = "abo-avatar";
+            const string bundleName = "abo-avatar.vrca";
             string destination = Path.Combine("Library", "AvatarBuildObfuscator", "Validation", Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(destination);
             AssetBundle bundle = null;
@@ -110,7 +110,22 @@ namespace AvatarTools.Obfuscation.Validation
                 var manifest = BuildPipeline.BuildAssetBundles(destination, new[] { build },
                     BuildAssetBundleOptions.StrictMode, BuildTarget.StandaloneWindows64);
                 Check(manifest != null, "Windows AssetBundle build failed");
-                bundle = AssetBundle.LoadFromFile(Path.Combine(destination, bundleName));
+                var bundlePath = Path.Combine(destination, bundleName);
+                var window = ScriptableObject.CreateInstance<BuildReportWindow>();
+                try
+                {
+                    const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+                    var read = typeof(BuildReportWindow).GetMethod("MeasureBundle", flags);
+                    Check((bool)read.Invoke(window, new object[] { 0, bundlePath }), "Local bundle size unavailable");
+                    var sizes = (long[])typeof(BuildReportWindow).GetField("bundleSizes", flags).GetValue(window);
+                    Check(sizes[0] == File.ReadAllBytes(bundlePath).LongLength && sizes[1] < 0,
+                        "Bundle measurement did not read the actual file length");
+                    Check(!(bool)read.Invoke(window, new object[] { 1, bundlePath + ".manifest" }) &&
+                        !(bool)read.Invoke(window, new object[] { 1, bundlePath + ".missing.vrca" }) && sizes[1] < 0,
+                        "Invalid or missing file was measured");
+                }
+                finally { Object.DestroyImmediate(window); }
+                bundle = AssetBundle.LoadFromFile(bundlePath);
                 Check(bundle != null, "Windows AssetBundle could not be reopened");
                 var prefab = bundle.LoadAsset<GameObject>(prefabPath);
                 Check(prefab != null, "Missing avatar prefab");
