@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.9-beta.10 — 2026-12-21
+
+- Compare estimated texture memory across build stages. Inspect shared references, copies, UV rotations and textures added late in the build.
+- Compare the sizes of two local .vrca files selected in the report window.
+
 ## 0.8.9-beta.9 — 2026-12-20
 
 - Add a searchable BlendShape dependency view to local build reports. Inspect input names, paths, clip roots, SDK references and the action taken for each shape.

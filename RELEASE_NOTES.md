@@ -1,14 +1,14 @@
 ## 中文
 
-- 构建报告新增“形变依赖”，可按原名、路径或动画片段搜索。
-- 分开显示动画和 SDK 引用、MMD 名称推断及每个形变的处理结果。
+- 构建报告可分阶段查看贴图显存估算、共享引用和 UV 旋转副本。
+- 可手动选择两个本地 .vrca 文件比较包大小。
 
 ## English
 
-- Search input names, paths and clips in the new BlendShape dependencies view.
-- Check curve and SDK references separately from MMD name hints and processing results.
+- Inspect estimated texture memory, shared references and UV copies by build stage.
+- Compare the sizes of two local .vrca files in the report window.
 
 ## 日本語
 
-- ビルドレポートの「ブレンドシェイプの参照」で元の名前・パス・クリップ名を検索できます。
-- カーブと SDK の参照、名前による MMD 推定、各形状の処理結果を分けて表示します。
+- 各処理段階のテクスチャメモリ推定値、共有参照、UV 回転コピーを表示します。
+- レポートでローカルの .vrca ファイルを 2 つ選んでサイズを比較できます。

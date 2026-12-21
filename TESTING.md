@@ -1,5 +1,17 @@
 # Testing and validation
 
+## 0.8.9-beta.10
+
+The unpacked VPM ZIP passed all 286 synthetic Editor cases in each of Gamma and Linear on Windows x64 with Unity 6000.0.67f1, Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4.
+
+The texture audit distinguished shared slots from distinct textures with the same name. Rotating an 8×8 RGBA32 texture with four mip levels kept the estimate unchanged when it replaced the input. When a menu icon still needed the unrotated image, the estimate grew by 340 bytes. An unreadable 8×8 DXT1 texture with four levels counted as 56 bytes. Tests also covered unknown sizes, disabled audits, refreshed snapshots and a late menu texture that added 128 bytes before SDK completion with no further growth during the pass.
+
+Window checks in all three languages covered eight filters, four stage comparisons, search, empty results, switching views and reports without texture snapshots. Both modes produced Windows test bundles that reopened successfully. The size reader matched the file lengths and rejected missing files and manifests. Separate checks used two existing local files to exercise the size display and reset. The native file picker was not automated.
+
+A separate fixture reused 87 distinct materials from an earlier Windows bundle. Counting their saved texture slots independently gave 343 references to 193 textures. The report matched those counts and flagged five textures without estimates. Assigning the same materials to a second renderer left the reference count and the estimated bytes unchanged.
+
+These checks cover estimates and local file lengths. Actual GPU residency, client downloads and in-game behavior remain unverified. The full source project, Unity 2022.3 and mobile builds were not retested.
+
 ## 0.8.9-beta.9
 
 All 280 synthetic Editor cases passed in each of Linear and Gamma on Unity 6000.0.67f1, Windows x64, Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. Both runs used the unpacked local VPM ZIP.
