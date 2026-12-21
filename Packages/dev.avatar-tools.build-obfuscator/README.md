@@ -16,6 +16,8 @@ VRChat Avatar 构建时混淆工具，自动处理 NDMF 构建副本，不覆盖
 
 报告中的 **形变依赖** 可按 ABO 处理前的名称、路径或动画片段查找形变，查看 SDK 引用、MMD 名称推断和处理结果。外部引用可能无法检测。报告仅存于工程 Library，分享前请检查内容。
 
+打开 **包大小与贴图显存**，可按阶段查看贴图副本、共享引用和 UV 旋转带来的变化。显存按 Texture2D 格式和全部 Mip 估算。手动选择两个同模型、同平台、同压缩设置的 `.vrca` 文件可比较本地包大小。
+
 组件可打开可搜索的构建报告、核对声明与指纹，或生成临时副本做构建对照。对照检查可切换姿势、筛选差异并定位部件，橙圈标出最大位置差或法线差。关闭窗口后清理副本，实际功能仍需在 VRChat 内测试。支持蒙皮骨骼索引表重排、按 Renderer 保留处理项，以及不含身份信息的设置预设。
 
 支持“用户名＋`Ì/Í/Î/Ï`”名称混淆、固定／未使用 BlendShape 烘焙移除，以及形变、同级对象和顶点顺序重排。保守保护未知依赖，激进允许未知兼容风险。
@@ -48,6 +50,8 @@ Install from the [package repository page](https://akanecoo.github.io/AvatarBuil
 
 Open **BlendShape dependencies** in the report to search by input name, path or clip. Check SDK references, MMD name hints and processing results. External bindings can go undetected. Review the local report in the project Library before sharing it.
 
+Open **Bundle size and texture memory** to check texture copies, shared references and UV rotations by stage. The estimate uses the Texture2D format and all mip levels. Select two local `.vrca` files built for the same avatar, platform and compression settings to compare file sizes.
+
 Open searchable build reports, inspect notices/fingerprints, or compare temporary builds from the component. Switch poses and filter issues to inspect matched parts. An orange ring marks the largest position or normal difference. Closing the window removes the copies. Test in VRChat as well. Supports skin bone-palette permutation, per-renderer preservation and identity-free operation presets.
 
 Supports username + `Ì/Í/Î/Ï` names, baking/removing supported fixed or unused BlendShapes, and morph/sibling/vertex order shuffling. Conservative protects unknown dependencies; Aggressive accepts unknown compatibility risks.
@@ -79,6 +83,8 @@ VRChat アバターのビルド時難読化ツールです。NDMF がコピー�
 3. VRChat SDK で通常どおりビルドします。元の名前は変わりません。
 
 レポートの **ブレンドシェイプの参照** では、ABO 処理前の名前・パス・クリップ名で検索し、SDK 参照、名前による MMD 推定、処理結果を確認できます。外部参照は検出できない場合があります。レポートはプロジェクトの Library にのみ保存されます。共有前に内容をご確認ください。
+
+**バンドルサイズとテクスチャメモリ** で、各段階のテクスチャのコピー、共有参照、UV 回転による変化を確認できます。メモリは Texture2D の形式と全 Mip から推定します。同じアバター・プラットフォーム・圧縮設定でビルドしたローカルの `.vrca` ファイルを 2 つ選ぶと、サイズを比較できます。
 
 コンポーネントからレポート検索・声明と識別子の照合・一時ビルド比較ができます。ポーズを切り替え、差分を絞り込んで対象を確認できます。位置または法線の差が最大の点をオレンジの円で示します。ウィンドウを閉じると一時コピーを削除します。検査は VRChat 内のテストの代わりにはなりません。ボーン表並べ替え・Renderer ごとの保持・名義情報を含まないプリセットに対応します。
 
