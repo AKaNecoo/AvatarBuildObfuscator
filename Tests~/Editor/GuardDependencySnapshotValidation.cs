@@ -19,6 +19,12 @@ namespace AvatarTools.Obfuscation.Validation
         {
             results = new Results(); Directory.CreateDirectory(Folder + "/Fixtures"); AssetDatabase.Refresh();
             Run("Dependency traversal handles cyclic managed data and repeated IDs on separate hosts", ManagedReferenceGraph);
+            Run("A UV replacement keeps the same full mip cost", () => ResourceUvCosts(false));
+            Run("A surviving shared menu copy accounts for the UV increase", () => ResourceUvCosts(true));
+            Run("Shared slots and independent textures with equal names stay distinct", SharedTextureCosts);
+            Run("Compressed mip costs include the minimum block and do not require readable pixels", CompressedTextureCosts);
+            Run("Unsupported textures stay unmeasured and disabled auditing captures nothing", UnknownTextureCosts);
+            Run("SDK snapshots distinguish late additions from the obfuscator pass", LateTextureCosts);
             Run("Dependency traversal retains texture slots, object keys, events and additive poses", ClipReferenceGraph);
             foreach (ProtectionMode mode in new[] { ProtectionMode.Conservative, ProtectionMode.Aggressive })
             {
@@ -35,6 +41,106 @@ namespace AvatarTools.Obfuscation.Validation
             }
             Directory.CreateDirectory(Path.GetDirectoryName(output));
             string json = JsonUtility.ToJson(results, true); File.WriteAllText(output, json); return json;
+        }
+
+        private static void ResourceUvCosts(bool shared)
+        {
+            var fixture = UvFixture();
+            var root = fixture.Item1;
+            root.GetComponent<AvatarBuildObfuscator>().auditBuild = true;
+            var texture = fixture.Item4;
+            texture.name = "Pattern";
+            if (shared)
+            {
+                var menu = Track(ScriptableObject.CreateInstance<VRCExpressionsMenu>());
+                menu.controls.Add(new VRCExpressionsMenu.Control { name = "Icon", icon = texture });
+                root.AddComponent<VRCAvatarDescriptor>().expressionsMenu = menu;
+            }
+            var report = Process(root);
+            var input = report.ResourceSnapshots.Single(s => s.stage == "input");
+            var output = report.ResourceSnapshots.Single(s => s.stage == "ndmf");
+            var source = input.textures.Single(t => t.sourceName == "Pattern");
+            var rows = output.textures.Where(t => t.sourceId == source.sourceId).ToArray();
+            Check(source.bytes == 340 && source.mipCount == 4 && source.slots == (shared ? 2 : 1) &&
+                !source.uv && !source.copy && rows.Length == (shared ? 2 : 1) &&
+                rows.Count(t => t.uv) == 1 && rows.All(t => t.copy && t.slots == 1 && t.sourceName == "Pattern") &&
+                rows.Select(t => t.textureId).Distinct().Count() == rows.Length, "Wrong UV lineage or reference count");
+            Check(output.uvBytes == 340 && output.knownTextureBytes - input.knownTextureBytes == (shared ? 340 : 0) &&
+                output.textures.Count == report.OutputTextures && texture.name == "Pattern" && fixture.Item3.mainTexture == texture,
+                "Rotated texture allocation was confused with growth or changed the source");
+        }
+
+        private static void SharedTextureCosts()
+        {
+            var root = Root();
+            root.GetComponent<AvatarBuildObfuscator>().auditBuild = true;
+            var first = Track(new Texture2D(4, 4, TextureFormat.RGBA32, false) { name = "Shared" });
+            var second = Track(new Texture2D(4, 4, TextureFormat.RGBA32, false) { name = "Shared" });
+            var menu = Track(ScriptableObject.CreateInstance<VRCExpressionsMenu>());
+            foreach (var image in new[] { first, second, first })
+                menu.controls.Add(new VRCExpressionsMenu.Control { icon = image, subMenu = menu });
+            root.AddComponent<VRCAvatarDescriptor>().expressionsMenu = menu;
+            var report = Process(root);
+            var stages = JsonUtility.FromJson<GuardReport>(JsonUtility.ToJson(report)).ResourceSnapshots;
+            Check(report.ResourceSnapshotVersion == 1 && stages.Count == 2, "Resource views did not survive JSON");
+            foreach (var stage in stages)
+            {
+                var rows = stage.textures.Where(t => t.sourceName == "Shared").ToArray();
+                Check(rows.Length == 2 && rows.Sum(t => t.bytes) == 128 && rows.Sum(t => t.slots) == 3 &&
+                    rows[0].sourceId != rows[1].sourceId, "Shared references counted as separate images or names used as keys");
+            }
+        }
+
+        private static void CompressedTextureCosts()
+        {
+            var root = Root(); var marker = root.GetComponent<AvatarBuildObfuscator>();
+            marker.auditBuild = true; marker.renameAssets = false;
+            var mesh = Renderer(root, "Prop", Mesh());
+            var image = Track(new Texture2D(8, 8, TextureFormat.DXT1, true) { name = "Opaque" });
+            image.Apply(false, true);
+            mesh.sharedMaterial = Track(new Material(Shader.Find("Unlit/Texture")) { mainTexture = image });
+            var report = Process(root);
+            var row = report.ResourceSnapshots.Single(s => s.stage == "ndmf").textures.Single(t => t.sourceName == "Opaque");
+            Check(!image.isReadable && row.bytes == 56 && row.mipCount == 4 && row.format == "DXT1" &&
+                row.graphicsFormat.Length > 0, "Unexpected DXT1 payload " + row.bytes + " or source changed");
+        }
+
+        private static void UnknownTextureCosts()
+        {
+            foreach (bool audit in new[] { true, false })
+            {
+                var root = Root(); var marker = root.GetComponent<AvatarBuildObfuscator>();
+                marker.auditBuild = audit; marker.renameAssets = false;
+                var rt = Track(new RenderTexture(16, 16, 0));
+                Renderer(root, "Prop", Mesh()).sharedMaterial =
+                    Track(new Material(Shader.Find("Unlit/Texture")) { mainTexture = rt });
+                var report = Process(root);
+                if (!audit)
+                    Check(report.ResourceSnapshotVersion == 0 && report.ResourceSnapshots.Count == 0, "Unexpected resource audit");
+                else
+                    Check(report.ResourceSnapshots.All(s => s.unknownTextures == 1 && s.textures.Single().bytes < 0 &&
+                        s.knownTextureBytes == 0), "Unknown format was treated as a measured zero");
+            }
+        }
+
+        private static void LateTextureCosts()
+        {
+            var root = Root(); var marker = root.GetComponent<AvatarBuildObfuscator>();
+            marker.auditBuild = true;
+            var descriptor = root.AddComponent<VRCAvatarDescriptor>();
+            descriptor.expressionsMenu = Track(ScriptableObject.CreateInstance<VRCExpressionsMenu>());
+            var report = Process(root);
+            var image = Track(new Texture2D(8, 4, TextureFormat.RGBA32, false) { name = "Later" });
+            descriptor.expressionsMenu.controls.Add(new VRCExpressionsMenu.Control { name = "Icon", icon = image });
+            Check(new BuildAuditCompletion().OnPreprocessAvatar(root), "Completion failed");
+            var snapshots = report.ResourceSnapshots;
+            Check(snapshots.Select(s => s.stage).SequenceEqual(new[] { "input", "ndmf", "sdk-input", "sdk" }) &&
+                snapshots.Take(2).All(s => s.textures.All(t => t.sourceName != "Later")), "Late texture leaked into earlier stages");
+            var late = snapshots[2].textures.Single(t => t.sourceName == "Later");
+            var output = snapshots[3].textures.Single(t => t.sourceName == "Later");
+            Check(!late.copy && output.copy && output.sourceId == late.sourceId && late.textureId != output.textureId &&
+                snapshots[2].knownTextureBytes == snapshots[3].knownTextureBytes &&
+                snapshots[2].knownTextureBytes - snapshots[1].knownTextureBytes == 128, "Late allocation misattributed");
         }
 
         private static Texture2D SnapshotTexture(string folder, string name)
@@ -120,6 +226,9 @@ namespace AvatarTools.Obfuscation.Validation
             Check(report.Timings.Any(t => t.Stage == "output-audit" && t.Seconds >= 0), "Output audit timing is missing");
             var entries = report.AuditEntries.Select(e => JsonUtility.ToJson(e)).ToArray();
             processor.AuditOutput("repeated-graph");
+            Check(report.ResourceSnapshots.Select(s => s.stage).SequenceEqual(new[] { "input", "ndmf" }) &&
+                report.ResourceSnapshots[1].textures.Count == report.ResourceSnapshots[0].textures.Count + 1,
+                "Refreshing the output duplicated a stage or replaced the input");
             Check(entries.SequenceEqual(report.AuditEntries.Select(e => JsonUtility.ToJson(e))), "Unchanged graph produced different audit entries");
             Check(EditorJsonUtility.ToJson(menu) == menuBefore && EditorJsonUtility.ToJson(first) == sourceBefore &&
                 menu.controls[0].icon == first && menu.controls[1].icon == second && menu.controls[0].subMenu == menu,

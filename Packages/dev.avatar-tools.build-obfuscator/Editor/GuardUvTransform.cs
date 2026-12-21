@@ -62,7 +62,10 @@ namespace AvatarTools.Obfuscation.Editor
                     report.Note("实验 UV：无法无损转换贴图，保留该网格：" + e.GetType().Name); continue;
                 }
                 foreach (var pair in pending)
-                { Own(pair.Value); rotated[pair.Key] = pair.Value; }
+                {
+                    Own(pair.Value); rotated[pair.Key] = pair.Value;
+                    if (settings.AuditBuild) TrackTextureCopy(pair.Key, pair.Value, true);
+                }
                 mesh.uv = replacementUv;
                 foreach (var material in materials)
                 {

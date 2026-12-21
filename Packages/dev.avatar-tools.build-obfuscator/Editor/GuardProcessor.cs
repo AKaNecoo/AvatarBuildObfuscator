@@ -102,6 +102,8 @@ namespace AvatarTools.Obfuscation.Editor
         public bool NoticeEnabled, FingerprintEnabled;
         public bool VertexPermutationEnabled, BonePaletteEnabled, UvEnabled, ShapeMergeEnabled;
         public bool Randomized;
+        public int ResourceSnapshotVersion;
+        public List<ResourceSnapshot> ResourceSnapshots = new List<ResourceSnapshot>();
         public int ShapeTraceVersion;
         public bool UnknownShapeDrivers;
         public List<ShapeTrace> ShapeTraces = new List<ShapeTrace>();
@@ -900,6 +902,8 @@ namespace AvatarTools.Obfuscation.Editor
             if (copy == original) return original;
             if (!(copy is Shader)) copy.name = settings.RenameAssets && namedAsset ? NewName() : original.name;
             map[original] = copy; // Register before walking cyclic state machines or menus.
+            if (settings.AuditBuild && original is Texture input && copy is Texture output)
+                TrackTextureCopy(input, output, false);
             if (animationObject) copiedAnimationRoots[copy] = relativeRoot;
             nadena.dev.ndmf.ObjectRegistry.TryRegisterReplacedObject(nadena.dev.ndmf.ObjectRegistry.GetReference(original), copy);
             Own(copy, namedAsset);

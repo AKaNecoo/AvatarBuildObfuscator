@@ -74,7 +74,7 @@ namespace AvatarTools.Obfuscation.Editor
             return RetentionReason.Layout;
         }
 
-        private void CaptureAuditSources() => CaptureAuditSources(WalkReferencedAssets());
+        private void CaptureAuditSources() => CaptureAuditSources(CaptureResourceStage("input"));
 
         private Object[] CaptureAuditSnapshot(string stage)
         {
@@ -82,7 +82,7 @@ namespace AvatarTools.Obfuscation.Editor
             Object[] assets = null;
             TimeStage(stage, () =>
             {
-                assets = WalkReferencedAssets().ToArray();
+                assets = CaptureResourceStage(stage == "source-audit" ? "input" : "sdk-input");
                 CaptureAuditSources(assets);
             });
             return assets;
@@ -158,7 +158,7 @@ namespace AvatarTools.Obfuscation.Editor
 
         private void CollectOutputAudit(string stage)
         {
-            var outputAssets = WalkReferencedAssets().ToArray();
+            var outputAssets = CaptureResourceStage(stage == "sdk-preprocess" ? "sdk" : "ndmf");
             // Counts are for this output snapshot. A later SDK pass may add, remove
             // or rename items, so operation counters are not a coverage numerator.
             report.NameCoverageVersion = 1;

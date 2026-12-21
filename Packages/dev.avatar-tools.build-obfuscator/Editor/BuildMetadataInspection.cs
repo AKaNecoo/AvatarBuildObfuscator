@@ -81,7 +81,11 @@ namespace AvatarTools.Obfuscation.Editor
             return new DirectoryInfo(ReportsFolder).GetFiles("*.json")
                 .Where(f => Regex.IsMatch(f.Name, @"\A[0-9a-f]{32}(-[0-9a-f]{32})?\.json\z"));
         }
-        internal static Object[] Dependencies(GameObject avatar)
+        internal static Object[] Dependencies(GameObject avatar) => CollectDependencies(avatar, null);
+
+        // Count serialized slots while walking each owner once. Reusing a material
+        // on two renderers does not create a second copy of its texture slots.
+        internal static Object[] CollectDependencies(GameObject avatar, Dictionary<Texture, int> references)
         {
             var visited = new HashSet<Object>();
             var queue = new Queue<Object>(avatar.GetComponentsInChildren<Component>(true).Where(c => c != null && !(c is Transform) && !(c is AvatarBuildObfuscator)));
@@ -100,6 +104,11 @@ namespace AvatarTools.Obfuscation.Editor
                     {
                         if (property.propertyType != SerializedPropertyType.ObjectReference) continue;
                         var dependency = property.objectReferenceValue;
+                        if (references != null && dependency is Texture texture && texture != null)
+                        {
+                            references.TryGetValue(texture, out int count);
+                            references[texture] = count + 1;
+                        }
                         if (dependency != null && !(dependency is GameObject || dependency is Component || dependency is MonoScript))
                             queue.Enqueue(dependency);
                     }

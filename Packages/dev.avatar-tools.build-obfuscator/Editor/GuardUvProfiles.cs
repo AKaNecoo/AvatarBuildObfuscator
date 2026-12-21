@@ -73,6 +73,7 @@ namespace AvatarTools.Obfuscation.Editor
                 foreach (var pair in pending)
                 {
                     Own(pair.Value); rotated[pair.Key] = pair.Value;
+                    if (settings.AuditBuild) TrackTextureCopy(pair.Key, pair.Value, true);
                     report.TransformedUvTextures++;
                     if (TryBlockFormat(pair.Key.format, out var block)) report.LosslessCompressedUvTextures++;
                     else if (!pair.Key.isReadable || BytesPerPixel(pair.Key.format) == 0) report.DecodedUvTextures++;

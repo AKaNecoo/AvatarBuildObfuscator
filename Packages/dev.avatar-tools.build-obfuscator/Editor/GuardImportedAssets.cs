@@ -212,6 +212,8 @@ namespace AvatarTools.Obfuscation.Editor
         {
             copy.name = name;
             sharedAssets[source] = copy;
+            if (settings.AuditBuild && source is Texture input && copy is Texture output)
+                TrackTextureCopy(input, output, false);
             nadena.dev.ndmf.ObjectRegistry.TryRegisterReplacedObject(nadena.dev.ndmf.ObjectRegistry.GetReference(source), copy);
             Own(copy);
             report.RenamedAssets++;
@@ -393,8 +395,7 @@ namespace AvatarTools.Obfuscation.Editor
                 sdkResourceCompletion = true;
                 try
                 {
-                    // Audit capture only records identities. Share this local snapshot
-                    // with import preparation, then discard it before rewriting references.
+                    // Share the current SDK dependency graph with import preparation.
                     // Every SDK completion and public preparation starts with a fresh graph.
                     PrepareImportedAssets(importedAssetFolder, CaptureAuditSnapshot("sdk-source-audit"));
                     TimeStage("sdk-asset-references", RewriteComponentAssets);
