@@ -35,9 +35,34 @@ namespace AvatarTools.Obfuscation.Editor
             if (issue != null && (Result == null || !Result.issues.Contains(issue)))
                 throw new ArgumentException("The issue belongs to another comparison.", nameof(issue));
             if (issue != null) pose = issue.pose;
+            RenderSample(pose, issue, Locate(issue, false), Locate(issue, true), out left, out right);
+        }
+
+        public IEnumerable<KeyValuePair<string, string>> PreviewTargets()
+        {
+            if (sites.Count != 2) yield break;
+            foreach (var pair in sites[0].OrderBy(p => p.Value.path, StringComparer.Ordinal))
+                if (sites[1].TryGetValue(pair.Key, out var other) && RenderMesh(pair.Value.renderer) != null &&
+                    RenderMesh(other.renderer) != null)
+                    yield return new KeyValuePair<string, string>(pair.Key, pair.Value.path);
+        }
+
+        internal Transform PreviewTransform(string key, bool obfuscated) =>
+            key != null && sites.Count == 2 && sites[obfuscated ? 1 : 0].TryGetValue(key, out var item) &&
+            item.renderer != null ? item.renderer.transform : null;
+
+        public void RenderTarget(string pose, string key, out Texture2D left, out Texture2D right)
+        {
+            if (sites.Count != 2 || key == null || !sites[0].TryGetValue(key, out var a) ||
+                !sites[1].TryGetValue(key, out var b) || RenderMesh(a.renderer) == null || RenderMesh(b.renderer) == null)
+                throw new ArgumentException("Renderer pair unavailable.", nameof(key));
+            RenderSample(pose, null, a.renderer, b.renderer, out left, out right);
+        }
+
+        private void RenderSample(string pose, ComparisonIssue issue, Renderer a, Renderer b,
+            out Texture2D left, out Texture2D right)
+        {
             if (!CanPreview(pose)) throw new InvalidOperationException("This sample is unavailable.");
-            var a = Locate(issue, false);
-            var b = Locate(issue, true);
             bool focus = a != null && b != null && (a is MeshRenderer || a is SkinnedMeshRenderer);
             var saved = copies.SelectMany(c => c.GetComponentsInChildren<Transform>(true))
                 .Select(t => new LocalTransform(t)).ToArray();
@@ -51,7 +76,7 @@ namespace AvatarTools.Obfuscation.Editor
                         using (var handler = new HumanPoseHandler(rigs[i].animator.avatar, copies[i].transform))
                             ApplyMuscles(handler, poseInputs[pose]);
                 }
-                if (focus && issue.shape != null)
+                if (focus && !string.IsNullOrEmpty(issue?.shape))
                 {
                     var sa = (SkinnedMeshRenderer)a;
                     var sb = (SkinnedMeshRenderer)b;
@@ -79,7 +104,7 @@ namespace AvatarTools.Obfuscation.Editor
 
         // Build a mesh-only view so an inactive clothing item can be inspected
         // without enabling its hierarchy, constraints or scripts.
-        private static Renderer Isolate(Renderer source, Transform stage, List<Mesh> baked)
+        private static Renderer Isolate(Renderer source, Transform stage, List<Mesh> baked, bool geometryOnly)
         {
             var chain = new Stack<Transform>();
             for (var t = source.transform; t != null; t = t.parent) chain.Push(t);
@@ -104,9 +129,21 @@ namespace AvatarTools.Obfuscation.Editor
             parent.gameObject.AddComponent<MeshFilter>().sharedMesh = mesh;
             var view = parent.gameObject.AddComponent<MeshRenderer>();
             var materials = source.sharedMaterials;
-            if (materials.Length == 0)
+            if (geometryOnly)
                 view.sharedMaterial = AssetDatabase.GetBuiltinExtraResource<Material>("Default-Material.mat");
+            else if (materials.Length == 0) view.enabled = false;
             else view.sharedMaterials = materials;
+            if (source.HasPropertyBlock())
+            {
+                var block = new MaterialPropertyBlock();
+                source.GetPropertyBlock(block);
+                if (!block.isEmpty) view.SetPropertyBlock(block);
+                for (int slot = 0; slot < materials.Length; slot++)
+                {
+                    source.GetPropertyBlock(block, slot);
+                    if (!block.isEmpty) view.SetPropertyBlock(block, slot);
+                }
+            }
             return view;
         }
 
@@ -128,8 +165,10 @@ namespace AvatarTools.Obfuscation.Editor
                 }
                 else
                 {
-                    groups[0] = new[] { Isolate(first, stage.transform, baked) };
-                    groups[1] = new[] { Isolate(second, stage.transform, baked) };
+                    // Keep shape-only fixtures visible, but never fill in a missing material on just one side.
+                    bool geometryOnly = first.sharedMaterials.Length == 0 && second.sharedMaterials.Length == 0;
+                    groups[0] = new[] { Isolate(first, stage.transform, baked, geometryOnly) };
+                    groups[1] = new[] { Isolate(second, stage.transform, baked, geometryOnly) };
                 }
 
                 Bounds? frame = null;
@@ -189,10 +228,15 @@ namespace AvatarTools.Obfuscation.Editor
                         transient.Add(previews[i]);
                     }
                     previews[i].ReadPixels(new Rect(0, 0, PreviewSize, PreviewSize), 0, 0);
-                    if (marker) MarkPeak(previews[i], camera.WorldToViewportPoint(points[i]));
-                    previews[i].Apply(false);
+                    // Read both frames before drawing diagnostic overlays.
                     foreach (var renderer in hidden) renderer.forceRenderingOff = false;
                     hidden.Clear();
+                }
+                MeasurePreview();
+                for (int i = 0; i < 2; i++)
+                {
+                    if (marker) MarkPeak(previews[i], camera.WorldToViewportPoint(points[i]));
+                    previews[i].Apply(false);
                 }
             }
             finally

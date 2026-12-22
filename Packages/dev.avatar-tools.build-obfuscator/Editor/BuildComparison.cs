@@ -42,7 +42,7 @@ namespace AvatarTools.Obfuscation.Editor
         public bool sourceMemoryUnchanged, sourceFilesUnchanged, inMemoryOnly;
         public List<ComparisonIssue> issues = new List<ComparisonIssue>();
         public List<string> problems = new List<string>();
-        public string limits = "Samples material references, initial geometry, matching BlendShapes and optional root Humanoid poses. Does not test Animator transitions, physics, network, external devices or VRChat client behavior.";
+        public string limits = "Samples material references, initial geometry, matching BlendShapes and optional root Humanoid poses. Preview pixel differences are visual aids only. Does not test Animator transitions, physics, network, external devices or VRChat client behavior.";
     }
 
     public sealed partial class BuildComparison : IDisposable
@@ -526,6 +526,7 @@ namespace AvatarTools.Obfuscation.Editor
                 if (item != null && !EditorUtility.IsPersistent(item)) Object.DestroyImmediate(item);
             transient.Clear();
             Array.Clear(previews, 0, previews.Length);
+            ClearDifference();
             shaderOrigins.Clear();
             poseInputs.Clear();
             copies.Clear(); sites.Clear(); rigs.Clear(); capture = null;

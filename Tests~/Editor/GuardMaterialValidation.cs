@@ -22,6 +22,8 @@ namespace AvatarTools.Obfuscation.Validation
             Run("Missing reflection and MatCap masks retain slot and path diagnostics", () => MaterialInspection("masks"));
             Run("New texture and missing material slots remain distinct", () => MaterialInspection("added"));
             Run("Shader and render queue changes are independent", () => MaterialInspection("shader"));
+            Run("Preview threshold uses unmarked RGB frames", PreviewThreshold);
+            Run("Hidden renderer heatmap detects changes with all references intact", PreviewAppearance);
             string json = JsonUtility.ToJson(results, true);
             File.WriteAllText(output, json);
             return json;

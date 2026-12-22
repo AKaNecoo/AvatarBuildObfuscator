@@ -17,7 +17,10 @@ namespace AvatarTools.Obfuscation.Editor
         private GameObject source;
         private BuildComparison session;
         private Label status;
-        private Image baseline, obfuscated;
+        private Image baseline, obfuscated, heatmap;
+        private Label deltaLabel;
+        private bool showHeatmap = true;
+        private int thresholdIndex = 1;
         private Button run, leftTarget, rightTarget;
         private VisualElement views;
         private UnityEngine.Object[] previousSelection;
@@ -46,9 +49,9 @@ namespace AvatarTools.Obfuscation.Editor
                 ClearSession();
             });
             root.Add(target);
-            root.Add(new HelpBox(T("对照两个临时副本的绑定、网格与形变。不会上传或保存源场景，关闭窗口时清理副本。",
-                "Compare bindings, meshes and BlendShapes on two temporary copies. Nothing is uploaded or saved to the source scene. Close the window to remove both copies.",
-                "2 つの一時コピーでバインド、メッシュ、ブレンドシェイプを比較します。アップロードや元シーンの保存は行いません。閉じるとコピーを削除します。"), HelpBoxMessageType.Info));
+            root.Add(new HelpBox(T("对照两个临时副本的材质、画面、绑定与形变。不会上传或保存源场景，关闭窗口时清理副本。",
+                "Compare materials, previews, bindings and BlendShapes on two temporary copies. Nothing is uploaded or saved to the source scene. Close the window to remove both copies.",
+                "2 つの一時コピーでマテリアル、表示、バインド、ブレンドシェイプを比較します。アップロードや元シーンの保存は行いません。閉じるとコピーを削除します。"), HelpBoxMessageType.Info));
             var controls = new VisualElement();
             controls.style.flexDirection = FlexDirection.Row;
             controls.style.alignItems = Align.Center;
@@ -62,7 +65,7 @@ namespace AvatarTools.Obfuscation.Editor
                 { text = T("构建并检查", "Build and inspect", "ビルドして検査") };
             run.style.minWidth = 150;
             controls.Add(run);
-            var statusScroll = new ScrollView(); statusScroll.style.maxHeight = 145; statusScroll.style.flexShrink = 0; root.Add(statusScroll);
+            var statusScroll = new ScrollView(); statusScroll.style.maxHeight = 112; statusScroll.style.flexShrink = 0; root.Add(statusScroll);
             status = new Label { enableRichText = false }; status.style.whiteSpace = WhiteSpace.Normal; statusScroll.Add(status);
             views = new VisualElement();
             views.style.flexShrink = 0;
@@ -70,6 +73,18 @@ namespace AvatarTools.Obfuscation.Editor
             var row = new VisualElement(); row.style.flexDirection = FlexDirection.Row; row.style.flexGrow = 1; row.style.flexBasis = 0; row.style.minHeight = 0; row.style.marginTop = 6; root.Add(row);
             baseline = Panel(row, out leftTarget, T("未混淆构建副本", "Baseline build copy", "難読化なしのコピー"));
             obfuscated = Panel(row, out rightTarget, T("混淆构建副本", "Obfuscated build copy", "難読化したコピー"));
+            var mapColumn = new VisualElement { name = "difference-column" };
+            mapColumn.style.flexGrow = 1;
+            mapColumn.style.flexBasis = 0;
+            mapColumn.style.minWidth = mapColumn.style.minHeight = 0;
+            mapColumn.style.display = DisplayStyle.None;
+            mapColumn.Add(new Label(T("画面差异 · 黄 → 红", "RGB delta · yellow → red", "画面の差分 · 黄 → 赤")));
+            heatmap = new Image { name = "heatmap", scaleMode = ScaleMode.ScaleToFit };
+            heatmap.style.flexGrow = 1;
+            heatmap.style.flexBasis = 0;
+            heatmap.style.minHeight = 0;
+            mapColumn.Add(heatmap);
+            row.Add(mapColumn);
             root.Add(new HelpBox(T("采样通过不代表所有功能已验证。Animator 状态切换、物理、联网、外部设备和 VRChat 客户端行为仍需实际测试。", "Passing these samples does not verify all functionality. Animator transitions, physics, network, external devices and VRChat client behavior require actual testing.", "サンプルの合格は全機能の検証ではありません。Animator の遷移・物理・通信・外部機器・VRChat 内の動作は実際のテストが必要です。"), HelpBoxMessageType.Warning));
         }
 
@@ -137,6 +152,9 @@ namespace AvatarTools.Obfuscation.Editor
                 summary += "\n" + T("有未保存的资源。仅在内存中对照，未验证文件导入与保存。",
                     "Unsaved assets detected. In-memory comparison only. File import and persistence were skipped.",
                     "未保存アセットを検出したため、メモリ上でのみ比較しました。ファイルのインポートと保存は未検証です。");
+            summary += "\n" + T("材质对／非空贴图槽／材质差异", "Material pairs / populated texture slots / material issues",
+                "マテリアル組数・割当済みテクスチャ枠・マテリアル差分") + "   " +
+                result.materialPairs + " / " + result.textureSlotsChecked + " / " + result.materialDifferences;
             return summary;
         }
 
@@ -170,6 +188,24 @@ namespace AvatarTools.Obfuscation.Editor
         private string Describe(ComparisonIssue issue)
         {
             if (issue == null) return "";
+            if (issue.materialSlot >= 0 && !string.IsNullOrEmpty(issue.materialChange))
+            {
+                string what;
+                switch (issue.materialChange)
+                {
+                    case "slot-removed": what = T("材质槽减少", "Fewer slots", "スロット減少"); break;
+                    case "slot-added": what = T("材质槽增加", "More slots", "スロット増加"); break;
+                    case "material-missing": what = T("材质丢失", "Missing material", "マテリアル欠落"); break;
+                    case "material-added": what = T("新增材质", "Added material", "マテリアル追加"); break;
+                    case "texture-missing": what = T("贴图丢失", "Missing texture", "テクスチャ欠落"); break;
+                    case "texture-added": what = T("新增贴图", "Added texture", "テクスチャ追加"); break;
+                    case "texture-type": what = T("贴图类型变化", "Texture type changed", "テクスチャ種別変更"); break;
+                    case "queue": what = T("渲染队列变化", "Render queue changed", "描画キュー変更"); break;
+                    default: what = T("Shader 变化", "Shader changed", "シェーダー変更"); break;
+                }
+                return T("材质槽", "Material slot", "マテリアル枠") + " [" + issue.materialSlot + "]   ·   " +
+                    what + "   " + issue.materialProperty + "   ·   " + issue.before + " → " + issue.after;
+            }
             if (string.IsNullOrEmpty(issue.markerMetric)) return string.IsNullOrEmpty(issue.rendererKey)
                 ? issue.message : issue.message.Replace(issue.rendererKey, issue.path ?? "");
             string metric = issue.markerMetric == "position"
@@ -178,6 +214,21 @@ namespace AvatarTools.Obfuscation.Editor
             return metric + "   ·   " + T("子网格", "Submesh", "サブメッシュ") + " " + issue.submesh +
                 "   ·   " + T("对应顶点", "Vertex pair", "対応頂点") + " " +
                 issue.baselineVertex + " ↔ " + issue.obfuscatedVertex;
+        }
+
+        private void RefreshHeatmap()
+        {
+            heatmap.image = session.Heatmap;
+            heatmap.parent.style.display = showHeatmap && heatmap.image != null ? DisplayStyle.Flex : DisplayStyle.None;
+            heatmap.MarkDirtyRepaint();
+            if (heatmap.image == null) { deltaLabel.text = ""; return; }
+            float percent = 100f * session.ChangedPixels / (session.Heatmap.width * session.Heatmap.height);
+            string summary = T("差异像素", "Changed pixels", "差分ピクセル") + "  " + session.ChangedPixels +
+                " (" + percent.ToString("0.###") + "%)   ·   " + T("最大通道差", "Peak RGB delta", "最大チャンネル差") +
+                "  " + session.PeakDelta + "/255";
+            deltaLabel.text = session.HasPreviewDetail ? summary : T("画面缺少细节，请选择单个渲染器检查。",
+                "No visible detail. Inspect a renderer.", "表示に細部がありません。個別に確認してください。");
+            deltaLabel.tooltip = summary;
         }
 
         private void ShowViews(BuildComparisonResult result)
@@ -195,12 +246,41 @@ namespace AvatarTools.Obfuscation.Editor
             details.style.overflow = Overflow.Hidden;
             var selected = new List<ComparisonIssue>();
             var buttons = new Dictionary<string, Button>();
+            var targets = session.PreviewTargets().ToList();
+            var choices = new List<string> { T("自动（整模或选中差异）", "Auto (avatar or selected issue)", "自動（全体または選択中の差分）") };
+            choices.AddRange(targets.Select((p, i) => (i + 1) + " · " + p.Value.Replace("/", " › ")));
+            var picker = new PopupField<string>(choices, 0) { name = "preview-target" };
+            picker.style.flexGrow = 1;
+            picker.style.flexBasis = 0;
+            picker.style.minWidth = 90;
+            picker.tooltip = T("单独查看渲染器，包括隐藏的衣物。", "Isolate a renderer, including hidden clothing.",
+                "非表示の衣装を含め、レンダラーを単独で表示します。");
+            var deltaBar = new VisualElement { style = { flexDirection = FlexDirection.Row, alignItems = Align.Center } };
+            var toggle = new Toggle { name = "show-heatmap", value = showHeatmap, text = T("热图", "Heatmap", "差分図") };
+            var thresholds = new[] { 0, 3, 8, 16, 32 };
+            var tolerance = new PopupField<string>(thresholds.Select(t => "RGB > " + t).ToList(), thresholdIndex)
+                { name = "delta-threshold" };
+            deltaLabel = new Label { name = "delta-stats" };
+            deltaLabel.style.fontSize = 11;
+            deltaLabel.style.flexShrink = 0;
+            var hintText = T("按每个像素最大的 RGB 通道差统计。动态 Shader 可能产生差异，热图不计入检查结论。",
+                "Largest RGB channel difference per pixel. Animated shaders may vary. The heatmap does not affect the check result.",
+                "各画素の RGB 最大差を集計します。動的なシェーダーでも差が生じます。差分図は検査結果に影響しません。");
+            toggle.tooltip = tolerance.tooltip = hintText;
+            deltaBar.Add(picker);
+            deltaBar.Add(toggle);
+            deltaBar.Add(tolerance);
+            deltaBar.Add(deltaLabel);
+            string currentPose = "initial";
             void Preview(string pose, ComparisonIssue issue)
             {
                 if (session == null) return;
-                var a = session.LocateTransform(issue, false);
-                var b = session.LocateTransform(issue, true);
-                bool paired = a != null && b != null && issue.rendererKey != null;
+                currentPose = pose ?? "initial";
+                if (issue != null) picker.SetValueWithoutNotify(choices[0]);
+                string targetKey = picker.index > 0 ? targets[picker.index - 1].Key : null;
+                var a = targetKey == null ? session.LocateTransform(issue, false) : session.PreviewTransform(targetKey, false);
+                var b = targetKey == null ? session.LocateTransform(issue, true) : session.PreviewTransform(targetKey, true);
+                bool paired = a != null && b != null && issue?.rendererKey != null;
                 foreach (var item in buttons)
                     item.Value.style.unityFontStyleAndWeight = !paired && item.Key == pose ? FontStyle.Bold : FontStyle.Normal;
                 SetTarget(leftTarget, a);
@@ -211,10 +291,13 @@ namespace AvatarTools.Obfuscation.Editor
                 if (issue != null && !string.IsNullOrEmpty(issue.markerMetric))
                     hint = T("橙圈", "Orange ring", "オレンジの円") + " · " + hint;
                 details.text = hint;
-                details.tooltip = issue?.message ?? "";
+                details.tooltip = issue == null ? "" : hint + "\n" + issue.message;
                 try
                 {
-                    session.RenderPair(pose, issue, out var left, out var right);
+                    Texture2D left, right;
+                    if (targetKey != null) session.RenderTarget(currentPose, targetKey, out left, out right);
+                    else session.RenderPair(currentPose, issue, out left, out right);
+                    RefreshHeatmap();
                     baseline.image = left;
                     obfuscated.image = right;
                     baseline.MarkDirtyRepaint();
@@ -222,7 +305,9 @@ namespace AvatarTools.Obfuscation.Editor
                 }
                 catch (Exception e)
                 {
-                    baseline.image = obfuscated.image = null;
+                    baseline.image = obfuscated.image = heatmap.image = null;
+                    heatmap.parent.style.display = DisplayStyle.None;
+                    deltaLabel.text = "";
                     details.text = T("预览失败", "Preview unavailable", "プレビュー不可") + " · " + e.Message;
                 }
             }
@@ -252,8 +337,10 @@ namespace AvatarTools.Obfuscation.Editor
                 {
                     var entry = selected[index];
                     var row = (Label)element;
-                    row.text = Category(entry.category) + "   ·   " + (entry.shape ?? PoseName(entry.pose)) +
-                        "   ·   " + (entry.path ?? entry.message);
+                    string item = entry.materialSlot >= 0 && entry.category == "material"
+                        ? "[" + entry.materialSlot + "] " + entry.materialProperty
+                        : entry.shape ?? PoseName(entry.pose);
+                    row.text = Category(entry.category) + "   ·   " + item + "   ·   " + (entry.path ?? entry.message);
                     row.style.unityTextAlign = TextAnchor.MiddleLeft;
                     row.style.overflow = Overflow.Hidden;
                     row.style.textOverflow = TextOverflow.Ellipsis;
@@ -282,6 +369,28 @@ namespace AvatarTools.Obfuscation.Editor
                 Filter("all");
             }
             views.Add(details);
+            views.Add(deltaBar);
+            var note = new Label(hintText);
+            note.style.whiteSpace = WhiteSpace.Normal;
+            note.style.fontSize = 11;
+            views.Add(note);
+            picker.RegisterValueChangedCallback(e =>
+            {
+                list.ClearSelection();
+                Preview(currentPose, null);
+            });
+            toggle.RegisterValueChangedCallback(e =>
+            {
+                showHeatmap = e.newValue;
+                if (baseline.image != null) RefreshHeatmap();
+            });
+            tolerance.RegisterValueChangedCallback(e =>
+            {
+                thresholdIndex = tolerance.index;
+                session.SetDifferenceThreshold(thresholds[thresholdIndex]);
+                if (baseline.image != null) RefreshHeatmap();
+            });
+            session.SetDifferenceThreshold(thresholds[thresholdIndex]);
             Preview("initial", null);
         }
 
@@ -297,6 +406,12 @@ namespace AvatarTools.Obfuscation.Editor
         private void ClearSession()
         {
             if (baseline != null) baseline.image = obfuscated.image = null;
+            if (heatmap != null)
+            {
+                heatmap.image = null;
+                heatmap.parent.style.display = DisplayStyle.None;
+            }
+            deltaLabel = null;
             if (leftTarget != null)
             {
                 leftTarget.userData = rightTarget.userData = null;
