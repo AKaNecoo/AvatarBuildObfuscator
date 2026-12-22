@@ -41,6 +41,136 @@ namespace AvatarTools.Obfuscation.Validation
         }
 
         // Opt-in integration tests: requires the exact upstream shader packages in TESTING.md.
+        public static string RunSamplingGroups(string output)
+        {
+            results = new Results();
+            foreach (string layer in new[] { "2nd", "3rd" })
+            {
+                string n = layer;
+                Run("lilToon independent " + n + " layer with active emission mask", () => LayerGroup(n, "independent"));
+                Run("lilToon " + n + " decal retained", () => LayerGroup(n, "decal"));
+                Run("lilToon " + n + " non-default projection retained", () => LayerGroup(n, "projection"));
+                Run("lilToon " + n + " animated ST retained", () => LayerGroup(n, "animated"));
+                Run("lilToon " + n + " unsupported wrap preserves primary", () => LayerGroup(n, "wrap"));
+            }
+            foreach (string mode in new[] { "separate", "pan", "locked", "shared", "stochastic", "block" })
+            {
+                string captured = mode;
+                Run("Poiyomi grouped samplers " + mode, () => DetailGroup(captured));
+            }
+            Run("lilToon standard layer sampling", () => ProfileRendering("lilToon", "_MainTex"));
+            Run("Poiyomi standard sampling", () => ProfileRendering(".poiyomi/Poiyomi Toon", "_MainTex"));
+            Run("lilToon unsupported compressed mip layout", ProfileCompressedLayout);
+            Run("lilToon unverified emission stays untouched", () => ProfilePreserve("emission-mask"));
+            Run("Excluded shared material", () => ProfilePreserve("sharing-excluded"));
+            Run("Locked Poiyomi", () => PoiyomiPreserved("_ShaderOptimizerEnabled"));
+            Directory.CreateDirectory(Path.GetDirectoryName(output));
+            File.WriteAllText(output, JsonUtility.ToJson(results, true));
+            return JsonUtility.ToJson(results, true);
+        }
+
+        private static void VerifyGroupSlot(Material original, Material copy, string property, bool rotated)
+        {
+            var from = (Texture2D)original.GetTexture(property);
+            var to = (Texture2D)copy.GetTexture(property);
+            var scale = original.GetTextureScale(property);
+            var offset = original.GetTextureOffset(property);
+            Check(to != null && from.mipmapCount == to.mipmapCount && to.format == from.format, property + " missing or changed format");
+            Check(copy.GetTextureScale(property) == (rotated ? -scale : scale) &&
+                copy.GetTextureOffset(property) == (rotated ? Vector2.one - offset : offset), property + " unexpected ST");
+            for (int mip = 0; mip < from.mipmapCount; mip++)
+            {
+                var pixels = from.GetPixels32(mip);
+                if (rotated) Array.Reverse(pixels);
+                Check(pixels.SequenceEqual(to.GetPixels32(mip)), property + " pixel mismatch at mip " + mip);
+            }
+        }
+
+        private static void LayerGroup(string layer, string mode)
+        {
+            var f = ProfileFixture("lilToon", "_MainTex");
+            var m = f.Item3;
+            string tex = "_Main" + layer + "Tex";
+            var overlay = Track(Object.Instantiate(f.Item4));
+            m.SetFloat("_UseMain" + layer + "Tex", 1);
+            m.SetTexture(tex, overlay);
+            m.SetTextureScale(tex, new Vector2(.75f, -.87f));
+            m.SetTextureOffset(tex, new Vector2(.34f, .11f));
+            if (mode != "wrap") m.SetTexture("_EmissionBlendMask", f.Item4);
+            if (mode == "projection") m.SetFloat(tex + "_UVMode", 4);
+            if (mode == "decal") m.SetFloat(tex + "IsDecal", 1);
+            if (mode == "wrap") overlay.wrapMode = TextureWrapMode.MirrorOnce;
+            if (mode == "animated")
+            {
+                var clip = Track(new AnimationClip());
+                AnimationUtility.SetEditorCurve(clip, EditorCurveBinding.FloatCurve("Body", typeof(SkinnedMeshRenderer),
+                    "material." + tex + "_ST.x"), AnimationCurve.Linear(0, 0, 1, 1));
+                Controller(f.Item1, clip);
+            }
+            string source = EditorJsonUtility.ToJson(m);
+            var before = UvPixels(f.Item1);
+            if (mode == "independent")
+            {
+                m.SetTexture(tex, Texture2D.blackTexture);
+                var muted = UvPixels(f.Item1);
+                m.SetTexture(tex, overlay);
+                Check(PixelDifference(before, muted) > 10, "Layer missing from shader output");
+            }
+            var report = Process(f.Item1);
+            var copy = f.Item2.sharedMaterial;
+            bool change = mode == "independent";
+            Check(copy != m && source == EditorJsonUtility.ToJson(m), "Source material changed");
+            VerifyGroupSlot(m, copy, tex, change);
+            VerifyGroupSlot(m, copy, "_MainTex", mode == "wrap");
+            Check(report.TransformedUvMaterials == (change || mode == "wrap" ? 1 : 0), "Material count wrong");
+            Check(PixelDifference(before, UvPixels(f.Item1)) <= 3, "lilToon render changed");
+        }
+
+        private static void DetailGroup(string mode)
+        {
+            var f = ProfileFixture(".poiyomi/Poiyomi Toon", "_MainTex");
+            var m = f.Item3;
+            var detail = Track(Object.Instantiate(f.Item4));
+            m.SetTexture("_DetailTex", detail);
+            m.SetTexture("_DetailMask", detail);
+            m.SetTexture("_AlphaMask", detail);
+            m.SetTextureScale("_DetailTex", new Vector2(.75f, -.87f));
+            m.SetTextureOffset("_DetailTex", new Vector2(.34f, .11f));
+            m.SetFloat("_DetailEnabled", 1);
+            m.EnableKeyword("FINALPASS");
+            if (mode != "shared") m.SetFloat("_MainTexStochastic", 1);
+            if (mode == "pan") m.SetVector("_DetailTexPan", Vector4.one);
+            if (mode == "locked") m.SetFloat("_ShaderOptimizerEnabled", 1);
+            if (mode == "stochastic") m.SetFloat("_DetailTexStochastic", 1);
+            if (mode == "block")
+            {
+                var block = new MaterialPropertyBlock();
+                block.SetVector("_DetailTex_ST", Vector4.one);
+                f.Item2.SetPropertyBlock(block);
+            }
+            var before = UvPixels(f.Item1);
+            if (mode == "shared")
+            {
+                m.SetTexture("_DetailTex", Texture2D.blackTexture);
+                var muted = UvPixels(f.Item1);
+                m.SetTexture("_DetailTex", detail);
+                Check(PixelDifference(before, muted) > 10, "Detail not visible in render");
+            }
+            string source = EditorJsonUtility.ToJson(m);
+            var report = Process(f.Item1);
+            var copy = f.Item2.sharedMaterial;
+            bool blocked = mode == "locked" || mode == "block";
+            bool changed = !blocked && mode != "pan" && mode != "stochastic";
+            Check(source == EditorJsonUtility.ToJson(m), "Source material changed");
+            VerifyGroupSlot(m, copy, "_MainTex", mode == "shared");
+            VerifyGroupSlot(m, copy, "_DetailTex", changed);
+            VerifyGroupSlot(m, copy, "_AlphaMask", !blocked);
+            VerifyGroupSlot(m, copy, "_DetailMask", !blocked);
+            Check(copy.GetTexture("_AlphaMask") == copy.GetTexture("_DetailMask"), "Shared masks changed");
+            Check(report.TransformedUvTextures == (blocked ? 0 : mode == "shared" ? 2 : 1), "Duplicate rotated texture");
+            Check(PixelDifference(before, UvPixels(f.Item1)) <= 3, "Poiyomi render changed");
+        }
+
         public static string RunShaders(string output)
         {
             results = new Results();
