@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.0-beta.2 — 2026-12-22
+
+- Rotate eligible lilToon second and third layers and Poiyomi alpha and detail maps independently of the main texture.
+- Keep coupled masks together and reuse rotated textures across sampling groups. Experimental rotation remains off by default.
+
 ## 0.9.0-beta.1 — 2026-12-22
 
 - Locate missing material slots and texture references, including masks, in build comparisons. Compare the remaining slots even when a slot is removed.
