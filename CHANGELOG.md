@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.0-beta.3 — 2026-12-22
+
+- Reuse animation bindings and renderer lookups during a build. Materials that share a copied shader can start with that shader directly.
+- Avoid repeated BC7 recompression when the same texture already failed the 1/255 quality check during experimental rotation.
+
 ## 0.9.0-beta.2 — 2026-12-22
 
 - Rotate eligible lilToon second and third layers and Poiyomi alpha and detail maps independently of the main texture.

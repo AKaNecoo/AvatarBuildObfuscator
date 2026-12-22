@@ -1,5 +1,27 @@
 # Testing and validation
 
+## 0.9.0-beta.3
+
+The unpacked VPM ZIP passed 328 Editor cases in each of Gamma and Linear on Windows x64 with Unity 6000.0.67f1, Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. The shader fixtures used lilToon 2.4.1 and the standard Poiyomi Toon 10.0.27 shader.
+
+Run `GuardValidation.RunBuildReuse(outputJsonPath)` with the shader fixtures below. Its 15 cases cover shared clips under different animator roots, edits between builds, repeated material slots, inactive users, overrides, swaps, exclusions and BC7 quality fallback. The material reference suite also checks two materials that share a shader but have different tags, render queues and mask offsets.
+
+### Timing comparison with beta.2
+
+Each row used two warm-up pairs and ten measured pairs in one Linear Editor session, alternating which version ran first. Times in milliseconds cover settings construction and the ABO processor on synthetic lilToon inputs. Each cell gives the median and the observed minimum–maximum. The two versions agreed on output counts and the source material stayed unchanged.
+
+| Input | beta.2 (ms) | beta.3 (ms) | Faster pairs |
+| --- | ---: | ---: | ---: |
+| 41 materials, 1 clip | 96.76 (93.47–101.44) | 84.32 (73.07–97.52) | 9/10 |
+| 41 materials, 1 clip, UV rotation | 38.21 (37.25–42.34) | 36.73 (34.44–55.29) | 6/10 |
+| 81 materials, 12 clips | 177.95 (157.69–207.61) | 113.86 (107.36–124.04) | 10/10 |
+| 81 materials, 12 clips, UV rotation | 205.61 (186.71–216.73) | 76.96 (73.18–100.45) | 10/10 |
+| 1 shared material, 1 clip, UV rotation | 5.94 (5.74–21.59) | 4.77 (4.39–5.94) | 10/10 |
+
+The single-clip inputs used 40 animated child renderers. The 12-clip inputs used 80, each with a material color curve in every clip. Auditing was off. Asset renaming was on for the two rows without rotation and off for the rotation rows. Compare versions within a row. The smaller rotation workload showed substantial overlap.
+
+These timings exclude the full NDMF pipeline, SDK packaging and upload. Peak memory, Unity 2022.3, mobile platforms, Thry upload locking and VRChat client behavior were not measured in this run.
+
 ## 0.9.0-beta.2
 
 The unpacked VPM ZIP passed 313 Editor cases in each of Gamma and Linear on Windows x64 with Unity 6000.0.67f1, Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4.
