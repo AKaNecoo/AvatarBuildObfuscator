@@ -40,7 +40,7 @@ namespace AvatarTools.Obfuscation.Editor
         {
             var site = clips[siteIndex];
             bool proxy = IsProxy(site.Clip);
-            foreach (var binding in AnimationUtility.GetCurveBindings(site.Clip))
+            foreach (var binding in ReadBindings(site.Clip).Floats)
             {
                 if (!IsShapeBinding(binding)) continue;
                 string name = binding.propertyName.Substring(11);

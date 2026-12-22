@@ -160,6 +160,31 @@ namespace AvatarTools.Obfuscation.Editor
             new Dictionary<Transform, Dictionary<string, string>>();
         private readonly HashSet<string> usedNames = new HashSet<string>(StringComparer.Ordinal);
 
+        // Only immutable source bindings are shared. Relative roots still resolve their own
+        // paths, and mutable keyframe arrays are always read from the source at rewrite time.
+        private sealed class SourceBindings
+        {
+            internal readonly EditorCurveBinding[] Floats;
+            internal readonly EditorCurveBinding[] Objects;
+
+            internal SourceBindings(AnimationClip clip)
+            {
+                Floats = AnimationUtility.GetCurveBindings(clip);
+                Objects = AnimationUtility.GetObjectReferenceCurveBindings(clip);
+            }
+        }
+
+        private Dictionary<AnimationClip, SourceBindings> bindingsByClip;
+
+        private SourceBindings ReadBindings(AnimationClip clip)
+        {
+            // Late SDK resources can have changed since the NDMF pass.
+            if (bindingsByClip == null) return new SourceBindings(clip);
+            if (!bindingsByClip.TryGetValue(clip, out var bindings))
+                bindingsByClip.Add(clip, bindings = new SourceBindings(clip));
+            return bindings;
+        }
+
         private sealed class ClipSite
         {
             public AnimationClip Clip;
@@ -227,6 +252,13 @@ namespace AvatarTools.Obfuscation.Editor
         {
             if (PrefabUtility.IsPartOfPrefabAsset(root))
                 throw new InvalidOperationException("Avatar Guard accepts a build copy, not a prefab asset.");
+            bindingsByClip = new Dictionary<AnimationClip, SourceBindings>();
+            try { return RunBuildPass(); }
+            finally { bindingsByClip = null; }
+        }
+
+        private GuardReport RunBuildPass()
+        {
             renderersByPath.Clear();
             TimeStage("analysis", () => {
                 if (settings.AuditBuild) BeginShapeAudit();
@@ -363,7 +395,8 @@ namespace AvatarTools.Obfuscation.Editor
                 {
                     if (!proxyPaths.TryGetValue(site.Root, out var paths))
                         proxyPaths.Add(site.Root, paths = new HashSet<string>(StringComparer.Ordinal));
-                    foreach (var b in AnimationUtility.GetCurveBindings(site.Clip).Concat(AnimationUtility.GetObjectReferenceCurveBindings(site.Clip)))
+                    var bindings = ReadBindings(site.Clip);
+                    foreach (var b in bindings.Floats.Concat(bindings.Objects))
                         paths.Add(b.path);
                 }
             }
@@ -406,13 +439,15 @@ namespace AvatarTools.Obfuscation.Editor
 
         private void CollectUsage()
         {
-            var sites = new HashSet<string>();
+            var sites = new HashSet<(AnimationClip, Transform)>();
+            var controllerSites = new HashSet<(RuntimeAnimatorController, Transform)>();
             Action<RuntimeAnimatorController, Transform> addController = (controller, relativeRoot) =>
             {
-                if (controller == null) return;
-                controllers.Add(controller);
+                if (controller == null || !controllerSites.Add((controller, relativeRoot))) return;
                 foreach (var clip in controller.animationClips)
                     AddClip(clip, relativeRoot, sites);
+                // The controller graph is shared, but clip paths above are relative to each animator.
+                if (!controllers.Add(controller)) return;
                 foreach (var behaviour in FindBehaviours(controller))
                     if (behaviour != null)
                     {
@@ -456,9 +491,10 @@ namespace AvatarTools.Obfuscation.Editor
                     while (walker.Next(property))
                         if (property.propertyType == SerializedPropertyType.ObjectReference)
                         {
-                            if (property.objectReferenceValue is AnimationClip clip)
+                            var value = property.objectReferenceValue;
+                            if (value is AnimationClip clip)
                                 AddClip(clip, component is Animator a ? a.transform : root.transform, sites);
-                            else if (property.objectReferenceValue is RuntimeAnimatorController controller)
+                            else if (value is RuntimeAnimatorController controller)
                                 addController(controller, component is Animator a2 ? a2.transform : root.transform);
                         }
                 }
@@ -472,7 +508,7 @@ namespace AvatarTools.Obfuscation.Editor
             {
                 var site = clips[siteIndex];
                 CollectShapeCurves(siteIndex);
-                foreach (var binding in AnimationUtility.GetObjectReferenceCurveBindings(site.Clip))
+                foreach (var binding in ReadBindings(site.Clip).Objects)
                 {
                     var frames = AnimationUtility.GetObjectReferenceCurve(site.Clip, binding);
                     if (binding.propertyName == "m_Mesh" || frames.Any(f => f.value is Mesh))
@@ -484,10 +520,10 @@ namespace AvatarTools.Obfuscation.Editor
             }
         }
 
-        private void AddClip(AnimationClip clip, Transform relativeRoot, HashSet<string> seen)
+        private void AddClip(AnimationClip clip, Transform relativeRoot, HashSet<(AnimationClip, Transform)> seen)
         {
             if (clip == null) return;
-            if (!seen.Add(clip.GetInstanceID() + ":" + relativeRoot.GetInstanceID())) return;
+            if (!seen.Add((clip, relativeRoot))) return;
             clips.Add(new ClipSite { Clip = clip, Root = relativeRoot });
             AddClip(AnimationUtility.GetAnimationClipSettings(clip).additiveReferencePoseClip, relativeRoot, seen);
         }
@@ -516,8 +552,8 @@ namespace AvatarTools.Obfuscation.Editor
                     var p = so.GetIterator();
                     var walker = new SerializedReferenceWalker(current);
                     while (walker.Next(p))
-                        if (p.propertyType == SerializedPropertyType.ObjectReference && p.objectReferenceValue != null)
-                            pending.Push(p.objectReferenceValue);
+                        if (p.propertyType == SerializedPropertyType.ObjectReference && p.objectReferenceValue is Object value && value != null)
+                            pending.Push(value);
                 }
             }
         }
@@ -1016,7 +1052,8 @@ namespace AvatarTools.Obfuscation.Editor
             var oldBindings = new List<EditorCurveBinding>();
             var newBindings = new List<EditorCurveBinding>();
             var curves = new List<AnimationCurve>();
-            foreach (var binding in AnimationUtility.GetCurveBindings(source))
+            var bindings = ReadBindings(source);
+            foreach (var binding in bindings.Floats)
             {
                 if (RemoveShapeBinding(binding, relativeRoot)) { oldBindings.Add(binding); continue; }
                 var mapped = MapBinding(binding, relativeRoot);
@@ -1029,7 +1066,7 @@ namespace AvatarTools.Obfuscation.Editor
                 AnimationUtility.SetEditorCurves(copy, oldBindings.ToArray(), new AnimationCurve[oldBindings.Count]);
                 AnimationUtility.SetEditorCurves(copy, newBindings.ToArray(), curves.ToArray());
             }
-            var objectBindings = AnimationUtility.GetObjectReferenceCurveBindings(source);
+            var objectBindings = bindings.Objects;
             var mappedObjectBindings = objectBindings.Select(b => MapBinding(b, relativeRoot)).ToArray();
             var objectCurves = new ObjectReferenceKeyframe[objectBindings.Length][];
             for (int i = 0; i < objectBindings.Length; i++)
