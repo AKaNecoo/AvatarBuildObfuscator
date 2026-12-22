@@ -936,13 +936,27 @@ namespace AvatarTools.Obfuscation.Editor
             return copy;
         }
 
+        private readonly struct TextureSlot
+        {
+            public readonly int Property;
+            public readonly Texture Texture;
+            public readonly Vector2 Scale, Offset;
+
+            public TextureSlot(Material source, int property)
+            {
+                Property = property;
+                Texture = source.GetTexture(property);
+                Scale = source.GetTextureScale(property);
+                Offset = source.GetTextureOffset(property);
+            }
+        }
+
         private void RewriteMaterialReferences(Material source, Material copy, Transform relativeRoot)
         {
-            var textures = source.GetTexturePropertyNames().Select(property => new
-            {
-                Property = property, Texture = source.GetTexture(property),
-                Scale = source.GetTextureScale(property), Offset = source.GetTextureOffset(property)
-            }).ToArray();
+            // In-place SDK rewrites must capture every slot before changing the shader.
+            var properties = source.GetTexturePropertyNameIDs();
+            var textures = new TextureSlot[properties.Length];
+            for (int i = 0; i < properties.Length; i++) textures[i] = new TextureSlot(source, properties[i]);
             if (source.shader != null)
             {
                 var shader = (Shader)CloneAsset(source.shader, relativeRoot);
@@ -1063,7 +1077,32 @@ namespace AvatarTools.Obfuscation.Editor
                 path == "Resources/unity_builtin_extra" || path == "Library/unity default resources";
         }
 
-        private static Object CreateAssetCopy(Object source)
+        private Material CreateMaterialCopy(Material source)
+        {
+            // The first user resolves the shader in the usual order. Later users can start
+            // with the same build shader, avoiding a second initialization of its property sheet.
+            // Keep variant inheritance and unresolved or retained shaders on the original route.
+            var shader = source.shader;
+            if (shader == null || source.isVariant || !sharedAssets.TryGetValue(shader, out var mapped) ||
+                !(mapped is Shader target) || target == null || target == shader || !owned.Contains(target))
+                return new Material(source);
+
+            var copy = new Material(target);
+            try
+            {
+                // AssetSaver may inspect this material before texture references are remapped.
+                copy.CopyPropertiesFromMaterial(source);
+                return copy;
+            }
+            catch (Exception error)
+            {
+                Object.DestroyImmediate(copy);
+                if (error is OperationCanceledException) throw;
+                return new Material(source);
+            }
+        }
+
+        private Object CreateAssetCopy(Object source)
         {
             Object copy;
             // Instantiate recursively duplicates Unity's native strong references inside NDMF's
@@ -1080,7 +1119,7 @@ namespace AvatarTools.Obfuscation.Editor
             else if (source is AvatarMask) copy = new AvatarMask();
             else if (source is AnimationClip) copy = new AnimationClip();
             else if (source is ScriptableObject) copy = ScriptableObject.CreateInstance(source.GetType());
-            else if (source is Material material) return new Material(material);
+            else if (source is Material material) return CreateMaterialCopy(material);
             else return Object.Instantiate(source);
             EditorUtility.CopySerialized(source, copy);
             return copy;

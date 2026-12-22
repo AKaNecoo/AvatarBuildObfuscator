@@ -81,7 +81,14 @@ namespace AvatarTools.Obfuscation.Validation
             material.SetTextureOffset("_MatCapBlendMask", new Vector2(.2f, .4f));
             material.SetColor("_Color", Color.cyan); material.SetVector("_Vector", new Vector4(.1f, .2f, .3f, .4f));
             material.EnableKeyword("ABO_TEST"); material.SetShaderPassEnabled("MaskPass", false);
-            material.SetOverrideTag("ABOFixture", "Keep this tag"); renderer.sharedMaterial = material;
+            material.SetOverrideTag("ABOFixture", "Keep this tag");
+            // Only the later user can start with a shader copy resolved by an earlier one.
+            var second = Track(new Material(material) { name = "OtherMaterial", renderQueue = 2503, doubleSidedGI = true });
+            second.SetOverrideTag("ABOFixture", "Independent");
+            second.SetTextureOffset("_ReflectionColorTex", new Vector2(.27f, .81f));
+            second.SetColor("_Color", Color.magenta);
+            renderer.sharedMaterials = new[] { material, second, second };
+            string otherJson = EditorJsonUtility.ToJson(second);
             string sourceJson = EditorJsonUtility.ToJson(material);
             var beforeMain = Pixels(main); var beforeMask = Pixels(mask);
             // Match NDMF's immediate asset saving without saving unrelated dirty project assets.
@@ -92,6 +99,18 @@ namespace AvatarTools.Obfuscation.Validation
             });
             processor.Run();
             var output = renderer.sharedMaterial;
+            var others = renderer.sharedMaterials;
+            var next = others[1];
+            Check(next != second && next != output && next == others[2] && EditorUtility.IsPersistent(next),
+                "Material copy was not saved or shared at the expected slots");
+            Check(next.shader == output.shader && (!rename || next.shader != shader), "Shader copy not reused");
+            Check(next.renderQueue == 2503 && next.doubleSidedGI && next.GetColor("_Color") == Color.magenta &&
+                next.IsKeywordEnabled("ABO_TEST") && !next.GetShaderPassEnabled("MaskPass") &&
+                next.GetTag("ABOFixture", false, "") == "Independent", "Second material lost render settings");
+            Check(next.GetTexture("_ReflectionColorTex") == output.GetTexture("_ReflectionColorTex") &&
+                next.GetTexture("_MatCapBlendMask") == output.GetTexture("_MatCapBlendMask") &&
+                next.GetTextureOffset("_ReflectionColorTex") == second.GetTextureOffset("_ReflectionColorTex") &&
+                EditorJsonUtility.ToJson(second) == otherJson, "Second material changed a shared mask, ST or the source");
             Check(output != material && EditorUtility.IsPersistent(output), "Expected an independently saved material copy");
             Check(output.GetTexture("_ReflectionColorTex") != null && output.GetTexture("_MatCapBlendMask") != null,
                 "Generated mask references were cleared on the saved material");
