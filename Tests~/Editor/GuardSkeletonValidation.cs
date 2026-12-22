@@ -7,6 +7,7 @@ using System.Linq;
 using System.Reflection;
 using AvatarTools.Obfuscation;
 using AvatarTools.Obfuscation.Editor;
+using UnityEditor;
 using UnityEngine;
 
 namespace AvatarTools.Obfuscation.Validation
@@ -77,9 +78,64 @@ namespace AvatarTools.Obfuscation.Validation
             renames = (Dictionary<Transform, string>)typeof(GuardProcessor).GetField("objectNames", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(processor);
             var all = root.GetComponentsInChildren<Transform>(true);
             foreach (var t in all) renames[t] = "Mapped_" + renames.Count;
-            Action<Transform> keep = t => protectedPaths.Add(t);
+            Action<Transform, string> keep = (t, reason) => protectedPaths.Add(t);
             return (bool)typeof(GuardProcessor).GetMethod("TryPreserveOriginalAvatar", BindingFlags.Instance | BindingFlags.NonPublic)
                 .Invoke(processor, new object[] { root.GetComponent<Animator>(), all, keep });
+        }
+
+        private static void HumanoidCollision(ProtectionMode mode, string scenario)
+        {
+            var root = HumanoidFixture(true);
+            var marker = root.GetComponent<AvatarBuildObfuscator>();
+            marker.shuffleGameObjectOrder = true;
+            marker.auditBuild = true;
+            var rig = root.GetComponent<Animator>();
+            var avatar = rig.avatar;
+            float scale = rig.humanScale;
+            var before = Enumerable.Range(0, (int)HumanBodyBones.LastBone)
+                .Select(i => rig.GetBoneTransform((HumanBodyBones)i)).ToArray();
+            var spine = before[(int)HumanBodyBones.Spine];
+            string oldName = spine.name;
+            var other = new GameObject("Accessory").transform;
+            other.SetParent(root.transform, false);
+            var helper = new GameObject(oldName).transform;
+            helper.SetParent(scenario == "pinned bone" ? other : spine, false);
+            var first = new GameObject("Joint").transform;
+            var second = new GameObject("Joint").transform;
+            first.SetParent(helper, false);
+            second.SetParent(scenario == "same path" ? helper : other, false);
+            if (scenario == "pinned bone") marker.preserveGameObjects = new[] { spine };
+            if (scenario == "pinned helper") marker.preserveGameObjects = new[] { helper };
+            if (scenario == "disabled") marker.renameBones = false;
+            var body = root.transform.Find("Body");
+            var clip = rig.runtimeAnimatorController.animationClips.Single();
+            var oldPath = AnimationUtility.CalculateTransformPath(helper, root.transform);
+            AnimationUtility.SetEditorCurve(clip, EditorCurveBinding.FloatCurve(oldPath, typeof(GameObject), "m_IsActive"),
+                AnimationCurve.Constant(0, 1, 1));
+            var report = Process(root, mode);
+            rig.Rebind();
+            Check(before.Select((t, i) => t == rig.GetBoneTransform((HumanBodyBones)i)).All(x => x) &&
+                Mathf.Abs(rig.humanScale - scale) < .0001f, "Human binding or scale changed");
+            Check(body.name == "Body" && root.transform.Find("Body") == body, "MMD path changed");
+            Check(avatar.humanDescription.human.Any(x => x.boneName == oldName), "Source Avatar changed");
+            var binding = AnimationUtility.GetCurveBindings(rig.runtimeAnimatorController.animationClips.Single()).Single();
+            Check(root.transform.Find(binding.path) == helper && AnimationUtility.GetCurveBindings(clip).Single().path == oldPath,
+                "Namesake animation followed the bone or modified the source");
+            if (scenario == "pinned helper" || scenario == "disabled" || scenario == "same path")
+            {
+                Check(report.RebuiltAvatars == 0 && spine.name == oldName && helper.name == oldName,
+                    "Unable to preserve an unresolved Human binding");
+                if (scenario == "same path") Check(first.name == "Joint" && second.name == "Joint", "Duplicate path changed");
+                return;
+            }
+            Check(report.RebuiltAvatars == 1 && rig.avatar != avatar && UsernameNameGenerator.IsGeneratedName(helper.name) &&
+                helper.name != spine.name, "Humanoid namesake was not resolved");
+            Check(scenario == "pinned bone" ? spine.name == oldName : UsernameNameGenerator.IsGeneratedName(spine.name),
+                "Human bone ignored its preservation rule");
+            Check(rig.avatar.humanDescription.human.Single(b => b.humanName == "Spine").boneName == spine.name,
+                "Human description followed an accessory");
+            Check(first.name != second.name && UsernameNameGenerator.IsGeneratedName(first.name) &&
+                UsernameNameGenerator.IsGeneratedName(second.name), "Unrelated namesakes on separate paths were blocked");
         }
 
         private static void HumanoidFallback()

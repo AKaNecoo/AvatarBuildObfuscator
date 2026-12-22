@@ -12,11 +12,11 @@ using UnityEngine.UIElements;
 
 namespace AvatarTools.Obfuscation.Editor
 {
-    public sealed class BuildReportWindow : EditorWindow
+    public sealed partial class BuildReportWindow : EditorWindow
     {
         private InspectorLanguage language;
         private GuardReport report;
-        private string selectedPath, query = "";
+        private string selectedPath, selectedReason, query = "";
         private VisualElement body;
         private readonly List<AuditEntry> filtered = new List<AuditEntry>();
         private ListView entries;
@@ -58,11 +58,13 @@ namespace AvatarTools.Obfuscation.Editor
         private void RefreshHistory()
         {
             body.Clear();
-            var files = Directory.Exists(BuildMetadataInspection.ReportsFolder) ? new DirectoryInfo(BuildMetadataInspection.ReportsFolder)
-                .GetFiles("*.json").OrderByDescending(f => f.LastWriteTimeUtc).ToArray() : new FileInfo[0];
+            var files = BuildMetadataInspection.ReportHistory().OrderByDescending(f => f.LastWriteTimeUtc).ToArray();
+            string latest = Path.Combine(BuildMetadataInspection.ReportsFolder, "latest.json");
+            if (files.Length == 0 && File.Exists(latest)) files = new[] { new FileInfo(latest) };
             if (files.Length == 0) { body.Add(new HelpBox(InspectorLocalization.Text("noAudit", language), HelpBoxMessageType.Info)); return; }
             int index = Math.Max(0, Array.FindIndex(files, f => f.FullName == selectedPath));
-            var choices = files.Select(f => f.Name).ToList();
+            var choices = files.Select(f => f.LastWriteTime.ToString("yyyy-MM-dd HH:mm:ss") + " · " +
+                Path.GetFileNameWithoutExtension(f.Name)).ToList();
             var history = new PopupField<string>(T("本地历史", "Local history", "ローカル履歴"), choices, index); body.Add(history);
             var content = new VisualElement(); content.style.flexGrow = 1; body.Add(content);
             history.RegisterValueChangedCallback(e => Load(files[history.index].FullName, content));
@@ -71,6 +73,11 @@ namespace AvatarTools.Obfuscation.Editor
 
         private void Load(string path, VisualElement content)
         {
+            if (selectedPath != path)
+            {
+                selectedShape = -1;
+                ResetResourceView();
+            }
             selectedPath = path; content.Clear();
             try
             {
@@ -78,15 +85,70 @@ namespace AvatarTools.Obfuscation.Editor
                 if (report == null || string.IsNullOrEmpty(report.BuildFingerprint)) throw new InvalidDataException("Invalid report");
             }
             catch (Exception e) { content.Add(new HelpBox(e.Message, HelpBoxMessageType.Error)); return; }
+            DrawReport(content);
+        }
+
+        private void DrawReport(VisualElement content)
+        {
+            content.Clear();
+            entries = null;
+            var views = new VisualElement { style = { flexDirection = FlexDirection.Row } };
+            content.Add(views);
+            bool shapes = report.ShapeTraceVersion == 1 && report.ShapeTraces?.Count > 0;
+            bool resources = report.ResourceSnapshotVersion == 1 && report.ResourceSnapshots?.Count >= 2;
+            if (!resources) showResources = false;
+            if (!shapes) showShapeInputs = false;
+            if (shapes)
+            {
+                var toggle = new Button(() => { showResources = false; showShapeInputs = !showShapeInputs; DrawReport(content); })
+                {
+                    name = "shape-view",
+                    text = showShapeInputs ? T("返回构建报告", "Back to build report", "ビルドレポートに戻る") :
+                        T("形变依赖", "BlendShape dependencies", "ブレンドシェイプの参照") + "  ·  " + report.ShapeTraces.Count
+                };
+                toggle.style.flexGrow = 1;
+                views.Add(toggle);
+            }
+            if (resources)
+            {
+                var toggle = new Button(() => { showShapeInputs = false; showResources = !showResources; DrawReport(content); })
+                {
+                    name = "resource-view",
+                    text = showResources ? T("返回构建报告", "Back to build report", "ビルドレポートに戻る") :
+                        T("包大小与贴图显存", "Bundle size and texture memory", "バンドルサイズとテクスチャメモリ")
+                };
+                toggle.style.flexGrow = 1;
+                views.Add(toggle);
+            }
+            if (showResources) { DrawResources(content); return; }
+            if (showShapeInputs) { DrawShapeInputs(content); return; }
+            var details = new ScrollView(ScrollViewMode.Vertical);
+            details.style.maxHeight = Length.Percent(60);
+            details.style.flexShrink = 1;
+            content.Add(details);
             var heading = new Label((report.AvatarName ?? "") + " · " + report.Mode + " · " + report.PackageVersion + "\n" + report.CreatedUtc + "\n" + report.BuildFingerprint + " · " + report.AuditStage);
-            heading.style.whiteSpace = WhiteSpace.Normal; content.Add(heading);
-            if (string.IsNullOrEmpty(report.CreatedUtc)) content.Add(new HelpBox(T("旧版报告未记录全部统计；缺少的字段不能按零处理量解读。", "Older reports lack some statistics. Missing fields do not indicate zero processing.", "旧版の記録には一部の統計がありません。欠落項目を処理件数ゼロと解釈しないでください。"), HelpBoxMessageType.Info));
+            heading.style.whiteSpace = WhiteSpace.Normal; details.Add(heading);
+            if (string.IsNullOrEmpty(report.CreatedUtc)) details.Add(new HelpBox(T("旧版报告未记录全部统计；缺少的字段不能按零处理量解读。", "Older reports lack some statistics. Missing fields do not indicate zero processing.", "旧版の記録には一部の統計がありません。欠落項目を処理件数ゼロと解釈しないでください。"), HelpBoxMessageType.Info));
             var summary = new Label(T("形变", "Shapes", "形状") + ": " + report.ShapesBefore + " → " + report.ShapesAfter +
                 "   |   " + T("资源改名", "Renamed assets", "アセット改名") + ": " + report.RenamedAssets +
                 "   |   " + T("对象改名", "Renamed objects", "オブジェクト改名") + ": " + report.RenamedGameObjects +
                 "\n" + T("顶点重排／骨骼表／UV 网格", "Vertex / bone-palette / UV meshes", "頂点・ボーン表・UV メッシュ") + ": " + report.ReorderedMeshes + " / " + report.ReorderedBonePalettes + " / " + report.TransformedUvMeshes +
                 "\n" + T("材质声明／指纹／总材质", "Material notices / fingerprints / total materials", "声明・識別子・全マテリアル") + ": " + report.NoticeMaterials + " / " + report.FingerprintMaterials + " / " + report.OutputMaterials);
             summary.text += "\n" + T("输出对象／网格／贴图", "Output objects / meshes / textures", "出力オブジェクト・メッシュ・テクスチャ") + ": " + report.OutputObjects + " / " + report.OutputMeshes + " / " + report.OutputTextures;
+            if (report.SelectedAccessoryShapes > 0)
+                summary.text += "\n" + T("配件形变改名／有效选择", "Accessory shapes renamed / valid selections",
+                    "アクセサリーの改名数／有効な選択数") + ": " + report.RenamedAccessoryShapes + " / " + report.SelectedAccessoryShapes;
+            if (report.ShapeMergeEnabled || report.PrunedEmptyShapes > 0 || report.FrozenShapes > 0)
+            {
+                summary.text += "\n" + T("烘焙移除／空形变移除／合并减少", "Baked / empty / merged away",
+                    "ベイク削除・空形状削除・統合で削減") + ": " + report.FrozenShapes + " / " +
+                    report.PrunedEmptyShapes + " / " + report.MergedShapePairs;
+                if (report.MergedShapeGroups > 0)
+                    summary.text += "  (" + T("合并组数", "Merged groups", "統合グループ数") + ": " + report.MergedShapeGroups + ")";
+            }
+            if (report.GeneratedCrunchCopies > 0)
+                summary.text += "\n" + T("NDMF Crunch 贴图独立副本", "Independent NDMF Crunch copies", "NDMF Crunch テクスチャの独立コピー") +
+                    ": " + report.GeneratedCrunchCopies;
             if (report.NativeTextureCopies > 0)
                 summary.text += "\n" + T("原生贴图副本／文件导入副本", "Native / file-imported texture copies", "ネイティブ・ファイル経由のテクスチャ複製") +
                     ": " + report.NativeTextureCopies + " / " + report.ImportedTextureCopies;
@@ -102,13 +164,48 @@ namespace AvatarTools.Obfuscation.Editor
             if (report.SubtreeOverrides != 0)
                 summary.text += "\n" + T("子树配置／保守Renderer／激进Renderer／来源回退", "Subtree overrides / conservative / aggressive / provenance fallback", "サブツリー設定・保守Renderer・積極Renderer・由来不明の保持") + ": " +
                     report.SubtreeOverrides + " / " + report.ConservativeScopeRenderers + " / " + report.AggressiveScopeRenderers + " / " + report.ScopeFallbackRenderers;
-            summary.style.whiteSpace = WhiteSpace.Normal; summary.style.marginTop = summary.style.marginBottom = 8; content.Add(summary);
-            AddTimings(content);
+            summary.style.whiteSpace = WhiteSpace.Normal; summary.style.marginTop = summary.style.marginBottom = 8; details.Add(summary);
+            AddTimings(details);
             var notes = new Foldout { text = T("处理与保留说明", "Processing and preservation notes", "処理と保持の説明"), value = false };
             foreach (var note in report.Notes ?? new List<string>()) { var label = new Label(note); label.style.whiteSpace = WhiteSpace.Normal; notes.Add(label); }
-            content.Add(notes);
-            content.Add(new HelpBox(T("以下是保留项和原始引用，不是成功混淆列表。历史记录的源对象可能已不可定位。", "The list shows retained items and source references, not successful renames. Historical source objects may no longer resolve.", "以下は保持項目と元参照です。改名成功の一覧ではありません。履歴の元オブジェクトは特定できない場合があります。"), HelpBoxMessageType.Info));
-            var search = new ToolbarSearchField { value = query }; search.RegisterValueChangedCallback(e => { query = e.newValue; Filter(); }); content.Add(search);
+            details.Add(notes);
+            details.Add(new HelpBox(T("以下是保留项和原始引用，不是成功混淆列表。历史记录的源对象可能已不可定位。", "The list shows retained items and source references, not successful renames. Historical source objects may no longer resolve.", "以下は保持項目と元参照です。改名成功の一覧ではありません。履歴の元オブジェクトは特定できない場合があります。"), HelpBoxMessageType.Info));
+            if (report.NameCoverageVersion != 1) coverageFilter = CoverageFilter.None;
+            var search = new ToolbarSearchField
+            {
+                value = coverageFilter != CoverageFilter.None ? CoverageLabel(coverageFilter) :
+                    selectedReason == null ? query : ReasonText(selectedReason)
+            };
+            search.RegisterValueChangedCallback(e =>
+            {
+                selectedReason = null;
+                coverageFilter = CoverageFilter.None;
+                query = e.newValue;
+                Filter();
+            });
+            AddCoverage(details, search);
+            var reasons = (report.AuditEntries ?? new List<AuditEntry>())
+                .Where(IsRetainedName)
+                .GroupBy(e => e.reason).OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.Ordinal)
+                .Take(3).ToArray();
+            if (reasons.Length > 0)
+            {
+                var top = new Foldout { text = T("对象与形变保留原因（点击筛选）",
+                    "Top object and shape retention reasons (click to filter)", "オブジェクトと形状の主な保持理由（クリックで絞り込み）"), value = false };
+                foreach (var group in reasons)
+                {
+                    string label = ReasonText(group.Key);
+                    top.Add(new Button(() =>
+                    {
+                        coverageFilter = CoverageFilter.None;
+                        selectedReason = group.Key;
+                        search.SetValueWithoutNotify(label);
+                        Filter();
+                    }) { text = label + " · " + group.Count() });
+                }
+                details.Add(top);
+            }
+            content.Add(search);
             entries = new ListView { itemsSource = filtered, fixedItemHeight = 76, selectionType = SelectionType.Single };
             entries.style.flexGrow = 1;
             entries.makeItem = () =>
@@ -117,8 +214,137 @@ namespace AvatarTools.Obfuscation.Editor
                 var label = new Label(); label.name = "entry"; label.style.flexGrow = 1; label.style.whiteSpace = WhiteSpace.Normal; row.Add(label);
                 var locate = new Button(() => Locate(row.userData as AuditEntry)) { text = T("定位", "Locate", "表示") }; row.Add(locate); return row;
             };
-            entries.bindItem = (row, i) => { var entry = filtered[i]; row.userData = entry; row.Q<Label>("entry").text = entry.category + " · " + entry.type + " · " + entry.name + "\n" + entry.path + "\n" + entry.reason; };
+            entries.bindItem = (row, i) =>
+            {
+                var entry = filtered[i];
+                row.userData = entry;
+                row.Q<Label>("entry").text = entry.category + " · " + entry.type + " · " + entry.name +
+                    "\n" + entry.path + "\n" + ReasonText(entry.reason);
+            };
             content.Add(entries); Filter();
+        }
+
+        private enum CoverageFilter { None, Objects, Shapes, Resources, Sources, WithoutClone }
+        private CoverageFilter coverageFilter;
+
+        private string CoverageLabel(CoverageFilter kind)
+        {
+            switch (kind)
+            {
+                case CoverageFilter.Objects: return T("对象", "Objects", "オブジェクト");
+                case CoverageFilter.Shapes: return T("形态键", "BlendShapes", "ブレンドシェイプ");
+                case CoverageFilter.Resources: return T("资源", "Resources", "アセット");
+                case CoverageFilter.WithoutClone: return T("未匹配资源（排除名称为 (Clone) 的项）",
+                    "Unmatched assets except bare (Clone)", "未一致アセット（(Clone) のみの名前を除外）");
+                case CoverageFilter.Sources: return T("源资源引用", "Source asset references", "元アセット参照");
+                default: return "";
+            }
+        }
+
+        private static bool MatchesCoverage(AuditEntry entry, CoverageFilter kind)
+        {
+            if (kind == CoverageFilter.Sources) return entry.category == "source-resource-reference";
+            if (string.IsNullOrEmpty(entry.name)) return false;
+            switch (kind)
+            {
+                case CoverageFilter.Objects: return entry.category == "retained-object-name";
+                case CoverageFilter.Shapes: return entry.category == "retained-shape-name";
+                case CoverageFilter.WithoutClone:
+                case CoverageFilter.Resources:
+                    return (kind != CoverageFilter.WithoutClone || entry.name != "(Clone)") &&
+                        (entry.category == "retained-resource-name" || entry.category == "source-resource-reference");
+                default: return false;
+            }
+        }
+
+        private void AddCoverage(VisualElement parent, ToolbarSearchField search)
+        {
+            if (report.NameCoverageVersion != 1) return;
+            var section = new Foldout
+            {
+                text = T("名称混淆覆盖率", "Name coverage", "名前の難読化率"),
+                value = coverageFilter != CoverageFilter.None
+            };
+            section.Add(new Label(T(
+                "本次改名数 / 仍有名称的输出项。形态键按 Renderer 统计，资源去重。点击查看未匹配本次改名的条目。",
+                "Names assigned by this build / named outputs. Shapes count per Renderer. Resources count once. Select a row to see unmatched names.",
+                "今回の変更名 / 名前のある出力項目。形状は Renderer ごと、アセットは重複を除いて集計します。行を選ぶと未一致の名前を表示します。"))
+                { style = { whiteSpace = WhiteSpace.Normal } });
+
+            void Row(CoverageFilter kind, int mapped, int total)
+            {
+                bool countOnly = kind == CoverageFilter.Sources || kind == CoverageFilter.WithoutClone;
+                int remaining = total - mapped;
+                string label = CoverageLabel(kind);
+                string ratio = total == 0 ? "—" : (100d * mapped / total).ToString("0.#") + "%";
+                string text = countOnly ? label + "  ·  " + total :
+                    label + "  " + mapped + " / " + total + "  (" + ratio + ")  ·  " +
+                    T("未匹配 ", "Unmatched ", "未一致 ") + remaining;
+                var row = new Button(() =>
+                {
+                    selectedReason = null;
+                    coverageFilter = kind;
+                    search.SetValueWithoutNotify(label);
+                    Filter();
+                }) { name = "coverage-" + kind, text = text };
+                row.SetEnabled(remaining > 0);
+                section.Add(row);
+            }
+            Row(CoverageFilter.Objects, report.MappedObjects, report.NamedObjects);
+            Row(CoverageFilter.Shapes, report.MappedShapeSlots, report.NamedShapeSlots);
+            Row(CoverageFilter.Resources, report.MappedResources, report.NamedResources);
+            // Keep the original denominator and the full resource list. A named
+            // clone such as "Shirt(Clone)" still carries useful source information.
+            if (report.AuditEntries?.Any(e => e.name == "(Clone)" && MatchesCoverage(e, CoverageFilter.Resources)) == true)
+                Row(CoverageFilter.WithoutClone, 0, report.AuditEntries.Count(e => MatchesCoverage(e, CoverageFilter.WithoutClone)));
+            Row(CoverageFilter.Sources, 0, report.SourceResourceReferences);
+            parent.Add(section);
+        }
+
+        private string ReasonText(string reason)
+        {
+            switch (reason)
+            {
+                case RetentionReason.HumanDisabled: return T("已关闭骨骼改名，保留 Humanoid 路径", reason, "ボーン改名が無効のため人型リグのパスを保持");
+                case RetentionReason.SkinDisabled: return T("已关闭骨骼改名，保留蒙皮路径", reason, "ボーン改名が無効のためスキニングのパスを保持");
+                case RetentionReason.RigAmbiguity: return T("骨架名称无法唯一定位，保留相关路径", reason, "リグ名が一意でないため関連パスを保持");
+                case RetentionReason.ObjectDuplicate: return T("层级路径重复，保留相关子树和路径", reason, "階層パスの重複により関連するサブツリーとパスを保持");
+                case RetentionReason.ReservedPath: return T("保留名称或路径分隔符", reason, "予約名またはパス区切り文字");
+                case RetentionReason.StringPath: return T("序列化字符串或动画事件引用的名称或路径", reason, "シリアライズされた文字列またはイベントから参照される名前やパス");
+                case RetentionReason.GenericRig: return T("Generic 或无效 Avatar 层级", reason, "Generic または無効な Avatar の階層");
+                case RetentionReason.RigFallback: return T("Humanoid 预检回退，保留整个层级", reason, "人型リグの事前検証により階層全体を保持");
+                case RetentionReason.HumanFallback: return T("原 Avatar 的人形骨骼路径", reason, "元の Avatar の人型ボーンパス");
+                case RetentionReason.SkinFallback: return T("原 Avatar 的蒙皮骨骼路径", reason, "元の Avatar のスキニングパス");
+                case RetentionReason.DescriptionFallback: return T("原 Avatar 的骨架描述路径", reason, "元の Avatar のスケルトン定義のパス");
+                case RetentionReason.MmdPath: return T("MMD 对象路径", reason, "MMD オブジェクトパス");
+                case RetentionReason.MmdTable: return T("保守模式保留 MMD 整表", reason, "保守モードの MMD 全形状保持");
+                case RetentionReason.CharacterRange: return T("按字符范围保留（可能用于 MMD）", reason, "文字種に基づく保持（MMD の可能性）");
+                case RetentionReason.MmdName: return T("MMD 兼容形变名称", reason, "MMD 互換の形状名");
+                case RetentionReason.ManualShape: return T("手动保留形变", reason, "手動で保持した形状");
+                case RetentionReason.ExcludedRenderer: return T("已跳过此 Renderer 的形变", reason, "形状処理から除外した Renderer");
+                case RetentionReason.ManualObject: return T("手动保留的子树或祖先", reason, "手動で保持したサブツリーまたは祖先");
+                case RetentionReason.Unknown: return T("保守模式遇到未知驱动", reason, "保守モードの未知の制御");
+                case RetentionReason.MeshSwap: return T("动画切换网格", reason, "アニメーションによるメッシュ切替");
+                case RetentionReason.DuplicatePath: return T("Renderer 路径重复", reason, "Renderer パスの重複");
+                case RetentionReason.Proxy: return T("SDK 代理动画绑定", reason, "SDK プロキシアニメーションの参照");
+                case RetentionReason.Disabled: return T("形变改名已关闭", reason, "形状の改名が無効");
+                case RetentionReason.Layout: return T("形变结构不支持或处理回退", reason, "未対応の形状または処理の中断");
+                case RetentionReason.Crunch: return T("Crunch 贴图未取得通过验证的独立副本", reason, "検証済みの独立コピーがない Crunch テクスチャ");
+                case RetentionReason.ChangedAfterRename: return T("ABO 改名后名称再次变化", reason, "ABO による変更後に再改名");
+                case "Object added after initial scan": return T("初次扫描后新增对象", reason, "初回走査後に追加されたオブジェクト");
+                case "SDK/built-in identity contract": return T("SDK 或内置资源标识", reason, "SDK または組み込みアセットの識別子");
+                case "Resource naming disabled": return T("资源改名已关闭", reason, "アセット改名が無効");
+                case "Resource naming disabled; source data retained": return T("资源改名已关闭，保留源引用", reason, "アセット改名が無効で元参照を保持");
+                case "Fixed shader identity or unsupported shader source": return T("固定或不支持的着色器", reason, "固定名または未対応のシェーダー");
+                case "Renaming disabled or resource contract retained": return T("未改名或需要保留的资源", reason, "未変更または保持が必要なアセット");
+                case "Unsupported, explicitly preserved or unavailable independent copy; see build notes":
+                    return T("保留源引用，详见处理说明", reason, "元参照を保持。処理の説明を参照");
+                case "Avatar root identity": return T("Avatar 根对象", reason, "アバターのルート");
+                case "Object renaming disabled": return T("对象改名已关闭", reason, "オブジェクトの改名が無効");
+                case "SDK, humanoid or fixed-path contract; see build notes":
+                    return T("SDK、骨架或固定路径依赖", reason, "SDK・リグ・固定パスへの依存");
+                default: return reason;
+            }
         }
 
         private void AddTimings(VisualElement content)
@@ -159,6 +385,9 @@ namespace AvatarTools.Obfuscation.Editor
                 case "hierarchy-plan": return T("层级规划", "Hierarchy planning", "階層の計画");
                 case "asset-references": return T("资源引用改写", "Asset reference rewriting", "アセット参照の更新");
                 case "sdk-asset-references": return T("SDK 阶段引用改写", "SDK-stage reference rewriting", "SDK 段階の参照更新");
+                case "sdk-owned-references": return T("SDK 阶段副本引用复查", "SDK-stage copied asset references", "SDK 段階の複製アセット参照確認");
+                case "sdk-metadata": return T("SDK 阶段声明与指纹", "SDK-stage notices and fingerprints", "SDK 段階の声明と識別子");
+                case "sdk-save": return T("SDK 阶段保存生成资源", "SDK-stage generated asset saves", "SDK 段階の生成アセット保存");
                 case "vertex-order": return T("顶点重排", "Vertex reordering", "頂点の並べ替え");
                 case "bone-palettes": return T("骨骼索引重排", "Bone index reordering", "ボーンインデックスの並べ替え");
                 case "uv-textures": return T("UV 与贴图处理", "UV and texture processing", "UV とテクスチャ処理");
@@ -167,11 +396,26 @@ namespace AvatarTools.Obfuscation.Editor
             }
         }
 
+        private static bool IsRetainedName(AuditEntry entry) =>
+            (entry.category == "retained-object-name" || entry.category == "retained-shape-name") &&
+            !string.IsNullOrEmpty(entry.reason);
+
         private void Filter()
         {
             filtered.Clear();
-            if (report?.AuditEntries != null) filtered.AddRange(report.AuditEntries.Where(e => string.IsNullOrEmpty(query) ||
-                (e.category + " " + e.type + " " + e.name + " " + e.path + " " + e.reason).IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0));
+            // A reason button represents an exact category count in any UI language.
+            // Typing in the search box switches back to free text.
+            if (report?.AuditEntries != null)
+            {
+                if (coverageFilter != CoverageFilter.None)
+                    filtered.AddRange(report.AuditEntries.Where(e => MatchesCoverage(e, coverageFilter)));
+                else if (selectedReason != null)
+                    filtered.AddRange(report.AuditEntries.Where(e => IsRetainedName(e) && e.reason == selectedReason));
+                else
+                    filtered.AddRange(report.AuditEntries.Where(e => string.IsNullOrEmpty(query) ||
+                        (e.category + " " + e.type + " " + e.name + " " + e.path + " " + e.reason + " " + ReasonText(e.reason))
+                            .IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0));
+            }
             entries?.Rebuild();
         }
 

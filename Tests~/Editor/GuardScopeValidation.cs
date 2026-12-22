@@ -81,9 +81,21 @@ namespace AvatarTools.Obfuscation.Validation
                 Object.DestroyImmediate(body.gameObject); new GuardProcessor(root, s);
                 Check(s.ModeFor(cloth) == ProtectionMode.Aggressive, "Unrelated unchanged mesh downgraded");
             });
-            Run("Two subtree modes bake and retain compatibility shapes independently", () => {
+            Run("Default MMD protection keeps both shared shape tables across subtree modes", () => {
+                var root = Root();
+                var mesh = Mesh("smile");
+                var body = Renderer(root, "Body", mesh);
+                var cloth = Renderer(root, "Clothes", mesh);
+                root.GetComponent<AvatarBuildObfuscator>().subtreeModes = new[] { Scope(cloth.transform, ProtectionMode.Aggressive) };
+                var report = Process(root);
+                Check(report.PreservedMmdRenderers == 2 && report.FrozenShapes == 0 &&
+                    body.sharedMesh.GetBlendShapeIndex("smile") == 0 && cloth.sharedMesh.GetBlendShapeIndex("smile") == 0,
+                    "Default MMD protection was lost in a subtree");
+            });
+            Run("With MMD opt-in the two subtree modes bake and retain compatibility shapes independently", () => {
                 var root = Root(); var mesh = Mesh("smile"); var before = EditorJsonUtility.ToJson(mesh);
                 var body = Renderer(root, "Body", mesh); var cloth = Renderer(root, "Clothes", mesh);
+                root.GetComponent<AvatarBuildObfuscator>().allowMmdObfuscation = true;
                 root.GetComponent<AvatarBuildObfuscator>().subtreeModes = new[] { Scope(cloth.transform, ProtectionMode.Aggressive) };
                 var report = Process(root);
                 Check(body.sharedMesh.blendShapeCount == 1 && body.sharedMesh.GetBlendShapeName(0) == "smile", "Conservative shape changed");

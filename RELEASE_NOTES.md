@@ -1,14 +1,17 @@
 ## 中文
 
-- 修复 Unity 6.0 Windows 构建同时复制音频和贴图时可能丢失 Animator 音频引用的问题。
-- 保留跨平台同步参数名，减少重复扫描，构建报告显示各阶段耗时。
+- 修复部分菜单、Animator 参数和同名骨骼的绑定问题。
+- 激进模式可指定配件形变改名。构建对照支持姿势检查和形变回放。
+- 报告新增形变依赖、贴图显存估算和本地 .vrca 大小对比。
 
 ## English
 
-- Fix missing Animator audio references when Unity 6.0 Windows builds copy both audio and textures.
-- Preserve cross-platform synced parameter names, reduce redundant scans, and show stage timings in build reports.
+- Fix binding issues with menus, Animator parameters and duplicate bone names.
+- Select accessory BlendShapes to rename in Aggressive mode. Check poses and replay sampled shapes in build comparisons.
+- Inspect BlendShape dependencies, estimate texture memory and compare local .vrca file sizes.
 
 ## 日本語
 
-- Unity 6.0 の Windows ビルドで音声とテクスチャを同時に複製すると、Animator の音声参照が失われる問題を修正。
-- プラットフォーム間で同期するパラメーター名を保持し、重複した走査を削減。ビルドレポートに工程ごとの処理時間を表示。
+- メニュー、Animator パラメーター、同名ボーンの紐付けに関する不具合を修正しました。
+- 積極モードで名前を変更するアクセサリーのブレンドシェイプを選べます。ビルド比較ではポーズを確認し、サンプリングしたブレンドシェイプを再生できます。
+- レポートにブレンドシェイプの参照、テクスチャメモリの推定値、ローカルの .vrca ファイルのサイズ比較を追加しました。

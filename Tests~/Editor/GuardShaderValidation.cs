@@ -13,6 +13,33 @@ namespace AvatarTools.Obfuscation.Validation
 {
     public static partial class GuardValidation
     {
+        public static string RunCompressedMips(string output)
+        {
+            results = new Results();
+            foreach (var format in new[] { TextureFormat.DXT1, TextureFormat.DXT5, TextureFormat.BC4, TextureFormat.BC5 })
+            foreach (bool linear in new[] { true, false })
+                Run("Verify unreadable blocks " + format + " linear=" + linear, () => ProfileMips(format, linear));
+            Run("Reject a corrupted lower mip even if the base mip matches", () =>
+            {
+                var original = Track(new Texture2D(8, 8, TextureFormat.RGBA32, true, true));
+                original.SetPixels(Enumerable.Repeat(Color.black, 64).ToArray());
+                original.Apply();
+                var copy = Track(UnityEngine.Object.Instantiate(original));
+                copy.SetPixel(0, 0, Color.white, 2);
+                copy.Apply(false, false);
+                var verify = typeof(GuardProcessor).GetMethod("VerifyRotatedMips",
+                    System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+                try { verify.Invoke(null, new object[] { original, copy }); }
+                catch (System.Reflection.TargetInvocationException e) when (e.InnerException is InvalidOperationException &&
+                    e.InnerException.Message.Contains("GPU samples differ")) { return; }
+                throw new InvalidOperationException("Accepted a damaged mip");
+            });
+            Directory.CreateDirectory(Path.GetDirectoryName(output));
+            string json = JsonUtility.ToJson(results, true);
+            File.WriteAllText(output, json);
+            return json;
+        }
+
         // Opt-in integration tests: requires the exact upstream shader packages in TESTING.md.
         public static string RunShaders(string output)
         {

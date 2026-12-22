@@ -21,7 +21,7 @@
 
 最低要求为 **Unity 2022.3、Avatar SDK 3.7.0+ 和 NDMF 1.14.8+**。请先在软件包管理器中安装 SDK 和 [NDMF](https://github.com/bdunderscore/ndmf)。
 
-**Unity 6.0（6000.0.67f1）** 已通过 Windows Avatar 构建验证，使用的是 [VRChat Avatar SDK 3.11.0-beta.1](https://ask.vrchat.com/t/developer-update-19-november-2026/49409)。
+**Unity 6.0** 也已通过 Windows Avatar 构建验证。
 
 **[ALCOM](https://vrc-get.anatawa12.com/zh-hans/alcom/)／[VCC](https://vrchat.com/home/download)／[VCL](https://start.gamemode1.com/pages/vrclearnlauncher/)（推荐）**
 
@@ -68,18 +68,21 @@ https://github.com/AKaNecoo/AvatarBuildObfuscator.git?path=/Packages/dev.avatar-
 
 - 组件支持简体中文、English、日本語。处理项可独立开关，也可通过保留列表跳过指定 Renderer 的处理。
 - **按子树设置模式** 可为身体、衣服或配件分别选择；预设只保存处理开关与模式。共享资源和其他详细规则见[实现说明](ARCHITECTURE.md)。
-- **查看最近一次构建报告** 可搜索处理记录、查看保留原因并核对声明／指纹。Console 的 `[Avatar Build Obfuscator]` 日志也会显示处理数量与保留原因。
-- **测试构建与对照检查** 会生成临时副本进行采样比较，关闭窗口后清理；采样不能代替 VRChat 内的功能测试。
-- 实验性的 **UV／贴图旋转**和**同步形变合并**默认关闭，支持范围见[兼容说明](ARCHITECTURE.md#exact-pruning-and-experimental-transforms)。
+- **查看最近一次构建报告** 可查看本次构建的名称混淆覆盖率和耗时，筛选未改名的对象、形态键和资源，核对声明与指纹。
+- 报告中的 **形变依赖** 可按 ABO 处理前的名称、路径或动画片段查找形变，查看 SDK 引用、MMD 名称推断和处理结果。外部引用可能无法检测。报告仅存于工程 Library，分享前请检查内容。
+- 打开 **包大小与贴图显存**，可按阶段查看贴图副本、共享引用和 UV 旋转带来的变化。显存按 Texture2D 格式和全部 Mip 估算。手动选择两个同模型、同平台、同压缩设置的 `.vrca` 文件可比较本地包大小。
+- **测试构建与对照检查** 在临时副本上核对绑定、蒙皮和形变。可切换初始、躯干、双臂和双腿预览。按类别选择差异可定位对应部件，橙圈标出最大位置差或法线差。关闭窗口会清理副本，实际功能仍需在 VRChat 内测试。
+- **配件形变改名**（实验）仅在激进模式下生效。保持两个 MMD 开关关闭，在此项中添加配件的 Skinned Mesh Renderer，勾选因日文或汉字等字符被保留的名称。只选择不依赖外部控制的形变，手动保留优先。
+- 实验性的 **UV／贴图旋转** 和 **同步形变合并** 默认关闭。后者可将初始权重与所有已知动画曲线相同的多个单帧形态键合为一个。支持范围见[兼容说明](ARCHITECTURE.md#exact-pruning-and-experimental-transforms)。
 
 </details>
 
 ## 注意
 
-- **公开前缀：** 用户名的前缀（最多 32 字符）会出现在产物名称中。新组件默认读取已有 Avatar ID，可自行修改；没有 ID 时手动填写。不希望公开该值时，请在构建前更换。
-- **下载体积：** 混淆可能增加 Avatar 下载大小，实验性贴图旋转可能进一步增大体积。上传前请查看 SDK 构建统计。
-- **保护边界：** 混淆不能保证防提取，贴图像素、最终几何和必要动态 BlendShape 仍可提取。
-- **授权声明：** 填写的权利人和联系地址会随声明公开；声明不认证身份，也不保证 AI 会拒绝协助逆向本模型。
+- **公开前缀** 最多取用户名的前 32 个字符，用于混淆名称和材质中的授权声明。新组件默认使用已有 Avatar ID。没有 ID 或不想公开这段内容时，请自行填写用户名。
+- **下载体积** 可能因混淆而增加，启用实验性贴图旋转时尤其需要留意。上传前请查看 SDK 构建统计。
+- **混淆无法阻止提取**。贴图像素、最终几何和必要的动态 BlendShape 仍可获取。
+- **授权声明** 会公开填写的权利人、联系方式和补充条款。声明无法证明身份，也不保证 AI 拒绝协助逆向本模型。
 
 ## 更新
 

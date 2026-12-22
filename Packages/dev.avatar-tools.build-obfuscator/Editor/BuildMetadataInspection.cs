@@ -21,10 +21,71 @@ namespace AvatarTools.Obfuscation.Editor
         public List<string> matchingReports = new List<string>();
     }
 
+    // Visit only object and string fields. Do not descend into strings (one
+    // property per character) or revisit shared managed data on the same host.
+    internal struct SerializedReferenceWalker
+    {
+        private readonly bool material;
+        private HashSet<long> visited;
+        private bool first;
+
+        internal SerializedReferenceWalker(Object target)
+        {
+            material = target is Material;
+            visited = null;
+            first = true;
+        }
+
+        internal bool Next(SerializedProperty field)
+        {
+            bool children = first;
+            first = false;
+            while (field.Next(children))
+            {
+                children = false;
+                switch (field.propertyType)
+                {
+                    case SerializedPropertyType.ObjectReference:
+                    case SerializedPropertyType.String:
+                        return true;
+                    case SerializedPropertyType.ManagedReference:
+                        if (visited == null) visited = new HashSet<long>();
+                        children = visited.Add(field.managedReferenceId);
+                        break;
+                    case SerializedPropertyType.ExposedReference:
+                        children = true;
+                        break;
+                    case SerializedPropertyType.Generic:
+                        children = true;
+                        // Only known numeric tables can be omitted. Keep texture
+                        // environments, object curves, events and custom arrays.
+                        if (material && field.depth == 1)
+                        {
+                            string path = field.propertyPath;
+                            children = path != "m_SavedProperties.m_Floats" &&
+                                path != "m_SavedProperties.m_Ints" && path != "m_SavedProperties.m_Colors";
+                        }
+                        break;
+                }
+            }
+            return false;
+        }
+    }
+
     public static class BuildMetadataInspection
     {
         public static string ReportsFolder => Path.Combine(Path.GetDirectoryName(Application.dataPath), "Library/AvatarBuildObfuscator/Reports");
-        internal static Object[] Dependencies(GameObject avatar)
+        internal static IEnumerable<FileInfo> ReportHistory()
+        {
+            if (!Directory.Exists(ReportsFolder)) return Array.Empty<FileInfo>();
+            return new DirectoryInfo(ReportsFolder).GetFiles("*.json")
+                .Where(f => Regex.IsMatch(f.Name, @"\A[0-9a-f]{32}(-[0-9a-f]{32})?\.json\z"));
+        }
+        internal static Object[] Dependencies(GameObject avatar) => CollectDependencies(avatar, null);
+
+        // Count serialized slots while walking each owner once. Reusing a material
+        // on two renderers does not create a second copy of its texture slots.
+        internal static Object[] CollectDependencies(GameObject avatar, Dictionary<Texture, int> references)
         {
             var visited = new HashSet<Object>();
             var queue = new Queue<Object>(avatar.GetComponentsInChildren<Component>(true).Where(c => c != null && !(c is Transform) && !(c is AvatarBuildObfuscator)));
@@ -38,10 +99,16 @@ namespace AvatarTools.Obfuscation.Editor
                 using (var serialized = new SerializedObject(current))
                 {
                     var property = serialized.GetIterator();
-                    while (property.Next(true))
+                    var walker = new SerializedReferenceWalker(current);
+                    while (walker.Next(property))
                     {
                         if (property.propertyType != SerializedPropertyType.ObjectReference) continue;
                         var dependency = property.objectReferenceValue;
+                        if (references != null && dependency is Texture texture && texture != null)
+                        {
+                            references.TryGetValue(texture, out int count);
+                            references[texture] = count + 1;
+                        }
                         if (dependency != null && !(dependency is GameObject || dependency is Component || dependency is MonoScript))
                             queue.Enqueue(dependency);
                     }
@@ -71,14 +138,15 @@ namespace AvatarTools.Obfuscation.Editor
                 if (t.name.StartsWith(prefix, StringComparison.Ordinal))
                 { result.hierarchyFingerprints++; AddFingerprint(result, t.name.Substring(prefix.Length)); }
             }
-            foreach (var fingerprint in matchLocalReports ? result.fingerprints : Enumerable.Empty<string>())
+            if (!matchLocalReports || result.fingerprints.Count == 0) return result;
+            foreach (var file in ReportHistory().OrderByDescending(f => f.LastWriteTimeUtc))
             {
-                var path = Path.Combine(ReportsFolder, fingerprint + ".json");
-                if (!File.Exists(path)) continue;
+                string fingerprint = file.Name.Substring(0, 32);
+                if (!result.fingerprints.Contains(fingerprint)) continue;
                 try
                 {
-                    var report = JsonUtility.FromJson<GuardReport>(File.ReadAllText(path));
-                    if (report != null && report.BuildFingerprint == fingerprint) result.matchingReports.Add(path);
+                    var report = JsonUtility.FromJson<GuardReport>(File.ReadAllText(file.FullName));
+                    if (report != null && report.BuildFingerprint == fingerprint) result.matchingReports.Add(file.FullName);
                 }
                 catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is ArgumentException) { }
             }

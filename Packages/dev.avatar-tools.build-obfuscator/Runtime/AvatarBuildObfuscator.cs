@@ -17,6 +17,13 @@ namespace AvatarTools.Obfuscation
         public ProtectionMode mode = ProtectionMode.Conservative;
     }
 
+    [System.Serializable]
+    public sealed class AccessoryShapeSelection
+    {
+        public SkinnedMeshRenderer renderer;
+        public string[] names = new string[0];
+    }
+
     /// <summary>Editor-only build instructions. NDMF runs them on its build copy.</summary>
     [AddComponentMenu("Avatar Tools/Avatar Build Obfuscator")]
     [DisallowMultipleComponent]
@@ -40,6 +47,7 @@ namespace AvatarTools.Obfuscation
         public bool embedBuildFingerprint = true;
         public bool experimentalUvTransform;
         public bool mergeSynchronizedBlendShapes;
+        public AccessoryShapeSelection[] accessoryShapeSelections = new AccessoryShapeSelection[0];
         public bool renameAssets = true;
         public bool freezeUnusedBlendShapes = true;
         public bool renameDynamicBlendShapes = true;

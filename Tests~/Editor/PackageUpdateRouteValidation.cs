@@ -54,7 +54,8 @@ namespace AvatarTools.Obfuscation.Validation
             settledAfter = 0;
             SessionState.SetString(Key, output);
             var marker = sourceInstanceId != 0 ? EditorUtility.InstanceIDToObject(sourceInstanceId) as AvatarBuildObfuscator :
-                UnityEngine.Object.FindObjectsOfType<AvatarBuildObfuscator>(true)
+                UnityEngine.Object.FindObjectsByType<AvatarBuildObfuscator>(
+                    FindObjectsInactive.Include, FindObjectsSortMode.InstanceID)
                     .Where(c => c.gameObject.scene.IsValid() && !EditorSceneManager.IsPreviewScene(c.gameObject.scene)).Single();
             if (marker == null || EditorUtility.IsPersistent(marker)) throw new Exception("Select a scene component to validate");
             var identity = GlobalObjectId.GetGlobalObjectIdSlow(marker);

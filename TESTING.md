@@ -1,5 +1,118 @@
 # Testing and validation
 
+## 0.8.9
+
+A VRChat client smoke test of 0.8.9-beta.10 found no issues with the avatar functions tested while MMD obfuscation was disabled. This check did not cover configurations with MMD obfuscation enabled.
+
+The stable package uses the same code, defaults and Unity asset GUIDs as 0.8.9-beta.10. Only the package version and release URLs changed. The Editor and bundle results below apply to that code. Unity tests were not repeated for the version change.
+
+## 0.8.9-beta.10
+
+The unpacked VPM ZIP passed all 286 synthetic Editor cases in each of Gamma and Linear on Windows x64 with Unity 6000.0.67f1, Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4.
+
+The texture audit distinguished shared slots from distinct textures with the same name. Rotating an 8×8 RGBA32 texture with four mip levels kept the estimate unchanged when it replaced the input. When a menu icon still needed the unrotated image, the estimate grew by 340 bytes. An unreadable 8×8 DXT1 texture with four levels counted as 56 bytes. Tests also covered unknown sizes, disabled audits, refreshed snapshots and a late menu texture that added 128 bytes before SDK completion with no further growth during the pass.
+
+Window checks in all three languages covered eight filters, four stage comparisons, search, empty results, switching views and reports without texture snapshots. Both modes produced Windows test bundles that reopened successfully. The size reader matched the file lengths and rejected missing files and manifests. Separate checks used two existing local files to exercise the size display and reset. The native file picker was not automated.
+
+A separate fixture reused 87 distinct materials from an earlier Windows bundle. Counting their saved texture slots independently gave 343 references to 193 textures. The report matched those counts and flagged five textures without estimates. Assigning the same materials to a second renderer left the reference count and the estimated bytes unchanged.
+
+These checks cover estimates and local file lengths. Actual GPU residency, client downloads and in-game behavior remain unverified. The full source project, Unity 2022.3 and mobile builds were not retested.
+
+## 0.8.9-beta.9
+
+All 280 synthetic Editor cases passed in each of Linear and Gamma on Unity 6000.0.67f1, Windows x64, Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. Both runs used the unpacked local VPM ZIP.
+
+The dependency tests followed a shared clip under different Animator roots, read SDK fields before shuffling, and checked the input actions for renaming, retention, baking, zero-weight removal, empty shapes and synchronized merging. They also covered proxy clips, mesh swaps, ambiguous paths, an empty same-name sibling, unknown drivers, manual rules and MMD hints with protection off. SDK completion preserved the input records without duplicating them. Disabling the audit left the deterministic shape name unchanged and collected no traces.
+
+Window checks exercised all nine filters in three languages, search by clip, root and path, empty results, selection after a language change and loading an older report. A separate lookup test included active and inactive scene components. The full Play and package-update workflows were not repeated.
+
+A reconstruction from a prior Windows bundle matched all 299 input shape names and slot indices across 72 skinned renderers, including eight selected accessory names. The reconstruction lacked the original materials and full controller graph. The animation references were tested with synthetic clips. Unity 2022.3, the complete source project and VRChat client behavior were not retested.
+
+## 0.8.9-beta.8
+
+All 272 synthetic Editor cases passed in each of Linear and Gamma on Unity 6000.0.67f1, Windows x64, Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. Gamma used the unpacked local VPM ZIP.
+
+Accessory tests covered exact names on shared meshes, copied animation curves, manual preservation, SDK facial targets, proxy clips, animated mesh swaps, stale references, duplicate paths and subtree modes. An NDMF comparison checked the selected binding on the build copy and the original mesh and settings after cleanup. Simulated IMGUI clicks in all three languages selected and cleared a shape, added a blank entry and removed it without changing the first selection.
+
+In a separate reconstruction from a Windows bundle, Aggressive renamed all eight selected names across two accessories. Conservative renamed none. Both retained the accessory weights and all 259 input names on the Body mesh in this fixture. Each mode passed 114 initial and shape samples. The full original controller graph and materials were absent. The synthetic tests supply the animation evidence. Unity 2022.3, the complete source project and VRChat world behavior were not tested for this release.
+
+## 0.8.9-beta.7
+
+All 267 synthetic Editor cases passed in each of Gamma and Linear on Unity 6000.0.67f1, Windows x64, Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. Linear used the unpacked local VPM ZIP.
+
+A triangle with one corner displaced by 0.5 units produced a peak marker within two pixels of the expected horizontal coordinate in each 512 × 512 preview. Additional cases covered a normal-only change, a hidden BlendShape, shuffled indices, bone selection, and rejection of issues from another session. The three-language window check exercised material and geometry filters, temporary object selection, and preview cleanup. All three posed images differed from the initial frame, and returning to the initial view reproduced it.
+
+In a reconstructed Windows rig, both modes again checked 53 assigned Human slots, 72 skinned meshes and 330 samples with no reported issues. This fixture omitted the original materials and full controller graph. The preview illustrates sampled geometry. It does not check the appearance of every shader, every animation state or the VRChat client. Unity 2022.3 and the complete source project were not retested.
+
+## 0.8.9-beta.6
+
+All 263 synthetic Editor cases passed in each of Linear and Gamma on Unity 6000.0.67f1, Windows x64, Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. Gamma used the unpacked local VPM ZIP.
+
+The comparison tests covered both modes with pose sampling on and off, pose restoration, an intentionally altered bind pose, a missing Humanoid Avatar, an empty submesh, missing geometry and custom mask paths. The SDK muscle mask's inactive sample paths were counted separately. A custom mask with the same name still reported unresolved active and inactive paths. Window checks covered all three languages, both preview images and cleanup on target change.
+
+A separate fixture reconstructed a Humanoid hierarchy and 72 skinned meshes from a prior Windows bundle. Each mode checked 53 assigned Human slots and 795,429 input vertices. The 330 mesh samples comprised 72 initial meshes, 42 shape samples and 216 posed meshes across the torso, arms and legs. Maximum measured position and normal differences were below 0.000001. Reusing the mesh buffers produced identical results apart from the timestamp. The original rig, mesh references and hierarchy were unchanged.
+
+This fixture had no source files to hash and omitted the original materials, full controller graph and project plugins. Unity 2022.3, the complete source project, upload time and VRChat client behavior were not retested.
+
+## 0.8.9-beta.5
+
+All 254 synthetic Editor cases passed in each of Gamma and Linear on Unity 6000.0.67f1, Windows x64, Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. Linear used the unpacked local VPM ZIP. Only the bundled README changed after that run. Both modes covered nested namesakes, protected bones and accessories, duplicate paths, disabled bone renaming, animation bindings and MMD path preservation. The report window checks covered 11 new retention reasons in all three languages.
+
+A separate test reconstructed a rig from an earlier Windows bundle. Some accessories had the same names as the bound spine, chest and head. With the same hierarchy and settings, both modes produced these counts.
+
+| Rig fixture | Humanoid rebuild | Objects renamed | Objects retained |
+| --- | --- | ---: | ---: |
+| 0.8.9-beta.4 | Fell back to the original Avatar | 367 | 1,335 |
+| 0.8.9-beta.5 | Passed | 1,652 | 50 |
+
+The 50 retained objects comprised 43 on MMD paths and seven covered by reserved-name or path-separator rules. After the rebuilt rig was saved and reloaded from a new Windows AssetBundle, all 53 bound Human slots, scale and skinning references matched. Reattaching the same 72 meshes and sampling five poses produced no measured difference in transform matrices or the positions of 795,429 baked vertices per pose.
+
+These counts describe rename decisions on a reconstructed hierarchy. The test excludes the full source project, its complete animation and plugin graph, Unity 2022.3, client behavior and upload time.
+
+## 0.8.9-beta.4
+
+All 242 synthetic Editor cases passed in each of Linear and Gamma on Unity 6000.0.67f1, Windows x64, Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. The Gamma run used the unpacked local VPM ZIP. Both modes passed the Windows AssetBundle reload check with an NDMF-saved Crunch texture, shared material masks, a menu icon, Animator audio and synchronized BlendShapes.
+
+The 18 new cases cover DXT1 and DXT5 Crunch copies, shared references, repeated SDK completion and preservation of dirty, mixed, foreign, unreadable or non-streaming mipmapped inputs. They also check disabled resource naming and a simulated non-Windows target. A separate report window check in all three languages excluded only the exact name `(Clone)`, kept `Mesh(Clone)` and preserved the totals.
+
+In a separate fixture, 13 readable Crunch textures from a previous Windows build were placed in individual NDMF containers. After SDK completion and a fresh bundle reload, all 13 had distinct assigned names in both modes. The compressed bytes, formats, mip settings and material/menu sharing matched the inputs. All 13 input containers and their metadata were unchanged.
+
+This fixture covers the selected textures only. The full source avatar, Unity 2022.3, other graphics backends, upload time and VRChat client behavior were not tested in this round.
+
+## 0.8.9-beta.3
+
+All 224 synthetic Editor cases passed in both Gamma and Linear on Unity 6000.0.67f1, Windows x64, Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. New cases cover cyclic managed references, clip events and object keys, pre-existing obfuscated names and late output changes. The report window retained its category filters across language changes. Older reports remained readable.
+
+A separate comparison alternated the previous and current dependency scans after warmup. Two Editor sessions used opposite starting orders, with eight pairs each. Every run returned the same objects in the same order. The table gives the median time per scan across all 16 pairs.
+
+| Input | Fields visited, before → after | Previous | Current |
+| --- | ---: | ---: | ---: |
+| Reloaded Windows avatar prefab | 1,310,955 → 85,106 | 202.6 ms | 42.1 ms |
+| 1,238 clips from that bundle in a test controller | 2,010,031 → 1,498,842 | 281.8 ms | 221.0 ms |
+| 48 synthetic clips with long binding paths | 1,591,129 → 39,527 | 202.2 ms | 6.8 ms |
+
+These are isolated traversal measurements. A reloaded bundle exposes a different graph from the original Editor build. Total build time, upload time, Unity 2022.3 and VRChat client behavior were not retested here.
+
+## 0.8.9-beta.2
+
+The same 220 synthetic Editor cases passed in Linear and Gamma color spaces on Unity 6000.0.67f1, Windows x64, Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4.
+
+- An Animator float parameter named `blendShape.Decoy` lost its curve in the previous release when pruning a matching empty shape. Its curve now survives and follows the renamed parameter.
+- Two synchronized groups of three and two inputs became two outputs. Three independent inputs stayed separate. Sampled positions, normals and tangents matched in both modes. Additional cases cover shared clips under different Animator roots, manual exclusions and an MMD-protected mesh.
+- Removing a zero-weight shape left all three base vertex streams byte-identical. Both Windows AssetBundles reloaded successfully. Sampling the merged clip at 0.25 and 0.75 seconds reproduced the expected weight and position. Audio, menu icons and material mask references also passed.
+
+These checks do not establish full-avatar build times, external animation compatibility or VRChat client behavior. Unity 2022.3 was not rerun for this beta.
+
+## 0.8.9-beta.1
+
+All 214 synthetic Editor cases passed on Unity 6000.0.67f1, Windows x64, Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. The Gamma run used the source tree. The Linear rerun used the package files from the released ZIP.
+
+- In both modes, local menu parameters stayed linked to the Animator with asset renaming disabled. Reloaded Windows AssetBundles retained menu icons, shared reflection and MatCap masks, Animator audio references and empty audio slots.
+- Comparison checks detected a broken nested Animator path even with a matching path at the avatar root. They sampled both a merged pair and an unrelated renderer. The unsaved source mesh and its weights survived closing the comparison.
+- GPU checks covered every mip of unreadable DXT1, DXT5, BC4 and BC5 test textures with both linear and sRGB input settings. A deliberately corrupted lower mip was rejected.
+
+This run covers synthetic assets. Full-avatar build time, Unity 2022.3 and VRChat client behavior were not retested for this beta.
+
 ## 0.8.8
 
 This release uses the processing code and Unity asset GUIDs tested in 0.8.8-beta.1. Basic VRChat model functions passed a client smoke test before promotion. The 149 Editor cases and the Windows bundle readback below cover the promoted audio fix.
@@ -10,7 +123,7 @@ This release uses the processing code and Unity asset GUIDs tested in 0.8.8-beta
 - The Windows test avatar retained 291 AudioClips and all 326 populated Animator audio slots after SDK preprocessing and in the reopened LZMA bundle. The build used 291 native audio copies and 199 file-imported texture copies. All 145 Animator audio behaviour slots aligned with the full reference bundle.
 - All 213 clips shared by the reproduced failure and the fix in the same Editor session have identical encoded payloads and playback metadata. Comparing the fix to the older complete baseline found 17 encoded payload differences and identical playback metadata. The 322 texture records, 3,750 material texture slot records, and 161 sampled mip levels matched the older baseline. The test covers local bundle content. VRChat client audio playback still needs its own check.
 
-## 0.8.7 (withdrawn)
+## 0.8.7 (Release withdrawn)
 
 The release ships the processing code and Unity asset GUIDs from 0.8.7-beta.3. The basic VRChat model-function smoke test was completed before promotion. The 137 Unity Editor cases and Windows bundle comparison below cover the promoted code. PC-to-mobile synchronization and runtime texture streaming still need separate client checks.
 
@@ -43,14 +156,14 @@ On Unity 6000.0.67f1 with Avatar SDK 3.11.0-beta.1, 115 Editor cases passed. The
 
 **0.8.6** promotes the processing code from **0.8.6-beta.4**. Only release metadata differs within the distributed package. The Editor and bundle results below come from the tested beta.4 code and earlier checks identified by version. The release also includes the Thry/Poiyomi locking fix and the shader, audio and resource-scan optimizations.
 
-## Current results
+### 0.8.6 and earlier checks
 
 | Check | Result and scope |
 | --- | --- |
 | Basic VRChat smoke check | The avatar creator completed a basic online model-function check before promoting beta.4. The result applies to the tested avatar and its settings. |
 | Dependency snapshots | Eight new cases pass in both modes. Public preparation and repeated SDK completion discover later resources; final audits reflect rewritten references. Unchanged graphs retain identical audit entries, cyclic/shared menu references remain intact, and source texture/importer bytes are unchanged. SDK processing is also checked with auditing disabled. |
-| Latest full-avatar timing | Sequential beta.3/candidate builds use the same avatar/settings and SDK `None`/LZMA flags. Main auditing scans once instead of twice, with 8,669 nodes; SDK completion scans three times instead of five, with 8,715 nodes each. SDK scan time drops from 17.12 to 11.01 seconds. Whole preprocessing takes 158.63 versus 161.10 seconds, bundling 156.76 versus 148.24, and total time 316.38 versus 310.32: about six seconds less in this pair. Both retain 135 materials, 42 shaders and 2,043 audit entries with matching category/type/reason counts. Randomized names, hierarchy paths and permutation counts differ. Cache/order effects remain, so this is not a fixed speedup or a byte-identical output claim. |
-| Latest output reload | Both full LZMA prefabs reload without missing shaders or ABO markers. Their traversed dependency graphs have matching type counts, metadata for 39 AudioClips, size/shape/bone-count summaries for 85 meshes, import/storage summaries for 393 Texture2Ds, and 4,146 material texture-slot signatures including null slots and scale/offset. This does not compare every vertex/pixel, enumerate all unused packed subassets or establish VRChat client behavior. |
+| Full-avatar timing | Sequential beta.3/candidate builds use the same avatar/settings and SDK `None`/LZMA flags. Main auditing scans once instead of twice, with 8,669 nodes; SDK completion scans three times instead of five, with 8,715 nodes each. SDK scan time drops from 17.12 to 11.01 seconds. Whole preprocessing takes 158.63 versus 161.10 seconds, bundling 156.76 versus 148.24, and total time 316.38 versus 310.32: about six seconds less in this pair. Both retain 135 materials, 42 shaders and 2,043 audit entries with matching category/type/reason counts. Randomized names, hierarchy paths and permutation counts differ. Cache/order effects remain, so this is not a fixed speedup or a byte-identical output claim. |
+| Output reload | Both full LZMA prefabs reload without missing shaders or ABO markers. Their traversed dependency graphs have matching type counts, metadata for 39 AudioClips, size/shape/bone-count summaries for 85 meshes, import/storage summaries for 393 Texture2Ds, and 4,146 material texture-slot signatures including null slots and scale/offset. This does not compare every vertex/pixel, enumerate all unused packed subassets or establish VRChat client behavior. |
 | Native audio contracts | Eight cases pass across both modes and all three audio load types. Copies retain the complete native serialized contract, shared references and generated names without new WAV files. Late SDK audio is persisted independently, repeated completion reuses it, and source bytes/importer metadata remain unchanged. A separate LZMA probe builds a bundle containing only copies: all three audio load types load, one Decompress-on-Load PCM comparison matches an independent reference bundle, and the paired reference/copy resources address the same encoded byte range. |
 | Controlled audio-stage timing | For the same 325 imported clips, the file route takes 37.90 seconds including preparation, reference rewriting and saving; the native route takes 0.22 seconds. Preparation alone takes 37.84 versus 0.033 seconds. These sequential runs use the same input set and Editor session, with unchanged source memory. This measures the audio stage, rather than a full-avatar speedup or upload time. Textures retain their existing file/importer route; other targets and direct/manual processor calls retain file-based audio. |
 | Paired full-avatar timing | With the same test avatar/settings and only the audio route switched in memory, the file route takes 198.75 seconds of SDK preprocessing plus 140.76 seconds of LZMA bundling, 340.47 seconds total. The native route takes 166.78 plus 159.23 seconds, 326.96 total: about 13.5 seconds less overall in this pair. Main resource preparation drops from 47.41 to 11.91 seconds, while bundling takes longer. Both builds succeed, source component hashes and the unsaved-scene flag remain unchanged, and output sizes are 92,527,828 versus 92,537,240 bytes. The file run precedes the native run; cache/order effects and per-build randomization are not eliminated. These measurements do not promise a fixed whole-build speedup. |
@@ -93,9 +206,11 @@ python Tools/ci_package.py
 
 Unity Editor checks are opt-in. In a disposable Unity 2022.3 project or a Unity 6.0 project using the matching Avatar SDK, install NDMF and copy `Tests~/Editor` and `Tests~/Runtime` with their assembly definitions under `Assets`. An Editor script can call `AvatarTools.Obfuscation.Validation.GuardValidation.RunAll(outputJsonPath)` to create and run synthetic fixtures. Run `RunNativeTextureCopies(outputJsonPath)` on Unity 6.0 with Windows x64 and Direct3D 11 to exercise the native texture route. Full-avatar comparison uses `FullAvatarValidation` with an avatar you are authorized to test. Review the output and remove the temporary fixture assets after testing.
 
-The same `GuardValidation` class provides `RunEnhanced(outputJsonPath)`, `RunMaterialReferences(outputJsonPath)` and `RunLateResources(outputJsonPath)` for the enhancement, saved-material and late-resource suites. `RunShaderSources(outputJsonPath)` adds nine opt-in source and locking cases requiring ThryEditor and Poiyomi Toon. `RunShaderPerformance(outputJsonPath)` adds seven cache and rendered-copy checks and requires lilToon and a loaded, locked Poiyomi shader. `RunAudioPerformance(outputJsonPath)` adds eight native-audio and late-persistence checks. `RunDependencySnapshots(outputJsonPath)` adds eight audit and import freshness cases. Use a separate JSON output path for each suite. Import the test assembly through Unity to register the AssetPostprocessor used by the tests.
+For diagnostics and subtree coverage, call `RunDiagnostics(outputJsonPath)` and `RunScopes(outputJsonPath)`. Use `RunCompressedMips(outputJsonPath)` with a graphics device. For `RunBundleRoundTrip(outputJsonPath)`, select Windows Standalone x64. It runs NDMF and ABO's SDK completion callback, then builds and reopens a local AssetBundle in each mode. It does not upload an avatar.
 
-Local audit JSON includes a `Timings` array with stage names and elapsed seconds for ABO processing. Measure the SDK's AssetBundle stage and network upload separately. For a performance comparison, keep avatar/settings, build target, compression, hardware and cache state equivalent; first builds and shader/package changes can take longer.
+The same `GuardValidation` class provides `RunEnhanced(outputJsonPath)`, `RunMaterialReferences(outputJsonPath)` and `RunLateResources(outputJsonPath)` for the enhancement, saved-material and late-resource suites. `RunShaderSources(outputJsonPath)` adds nine opt-in source and locking cases requiring ThryEditor and Poiyomi Toon. `RunShaderPerformance(outputJsonPath)` adds seven cache and rendered-copy checks and requires lilToon and a loaded, locked Poiyomi shader. `RunAudioPerformance(outputJsonPath)` adds eight native-audio and late-persistence checks. `RunDependencySnapshots(outputJsonPath)` adds twelve dependency and import checks. Use a separate JSON output path for each suite. Import the test assembly through Unity to register the AssetPostprocessor used by the tests.
+
+Local audit JSON includes a `Timings` array with stage names and elapsed seconds for ABO processing. Measure the SDK's AssetBundle stage and network upload separately. For a performance comparison, keep the avatar, settings, target, compression and cache state equivalent. Warm up both versions, alternate their order and record multiple paired runs. Thermal throttling and background load can affect individual times.
 
 For a fresh Assets installation in a disposable project, `python Tools/sync_to_test_project.py <project>` copies the package with its existing GUIDs. It refuses an existing target directory or `.meta`, an existing UPM installation and linked project directories. Use the package manager to update existing installations.
 

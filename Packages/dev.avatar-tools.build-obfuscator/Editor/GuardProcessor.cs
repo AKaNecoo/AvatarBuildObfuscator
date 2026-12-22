@@ -65,6 +65,7 @@ namespace AvatarTools.Obfuscation.Editor
             PreserveShapes = new HashSet<string>(component.preserveBlendShapes ?? new string[0], StringComparer.Ordinal);
             Exclusions = new HashSet<SkinnedMeshRenderer>(component.excludedRenderers ?? new SkinnedMeshRenderer[0]);
             CaptureSubtreeModes(component);
+            CaptureAccessoryNames(component);
         }
 
     }
@@ -82,10 +83,12 @@ namespace AvatarTools.Obfuscation.Editor
         public int ShapesBefore, ShapesAfter, FrozenShapes, RenamedShapes, RenamedAssets, CopiedObjects;
         public int RenamedGameObjects, PreservedGameObjects, RewrittenPaths;
         public int RenamedParameters, RenamedAnimatorNames, RebuiltAvatars, ReorderedMeshes, ImportedTextureCopies;
-        public int NativeAudioCopies, NativeTextureCopies;
+        public int NativeAudioCopies, NativeTextureCopies, GeneratedCrunchCopies;
         public int ShuffledShapeMeshes, ShuffledSiblingGroups, ReorderedGameObjects;
         public int PrunedEmptyShapes, RemovedEmptyShapeCurves, MergedShapePairs, TransformedUvMeshes;
+        public int MergedShapeGroups, RemovedMergedShapeCurves;
         public int PreservedMmdRenderers, PreservedMmdShapeNames, RenamedMmdShapeNames;
+        public int SelectedAccessoryShapes, RenamedAccessoryShapes;
         public int TransformedUvMaterials, TransformedUvTextures, DecodedUvTextures;
         public int LosslessCompressedUvTextures, RecompressedUvTextures;
         public int SubtreeOverrides, ConservativeScopeRenderers, AggressiveScopeRenderers, ScopeFallbackRenderers;
@@ -94,9 +97,17 @@ namespace AvatarTools.Obfuscation.Editor
         public string AvatarName, SourceAvatarId, CreatedUtc;
         public int ReorderedBonePalettes, RemappedBoneEntries, OutputObjects, OutputMaterials, OutputTextures, OutputMeshes;
         public int NoticeMaterials, FingerprintMaterials, MetadataMismatches;
+        public int NameCoverageVersion, NamedObjects, NamedResources, NamedShapeSlots;
+        public int MappedObjects, MappedResources, MappedShapeSlots, SourceResourceReferences;
         public bool NoticeEnabled, FingerprintEnabled;
         public bool VertexPermutationEnabled, BonePaletteEnabled, UvEnabled, ShapeMergeEnabled;
         public bool Randomized;
+        public int ResourceSnapshotVersion;
+        public List<ResourceSnapshot> ResourceSnapshots = new List<ResourceSnapshot>();
+        public int ShapeTraceVersion;
+        public bool UnknownShapeDrivers;
+        public List<ShapeTrace> ShapeTraces = new List<ShapeTrace>();
+        public List<ShapeClipSite> ShapeClips = new List<ShapeClipSite>();
         public List<AuditEntry> AuditEntries = new List<AuditEntry>();
         public List<string> Notes = new List<string>();
         public List<GuardStageTiming> Timings = new List<GuardStageTiming>();
@@ -107,10 +118,11 @@ namespace AvatarTools.Obfuscation.Editor
             "，参数改名 " + RenamedParameters + "，动画内部改名 " + RenamedAnimatorNames +
             "，Avatar 重建 " + RebuiltAvatars + "，顶点重排 " + ReorderedMeshes +
             "，形变重排网格 " + ShuffledShapeMeshes + "，同级重排组 " + ShuffledSiblingGroups +
+            (SelectedAccessoryShapes > 0 ? "，配件形变改名 " + RenamedAccessoryShapes + "/" + SelectedAccessoryShapes : "") +
             "，MMD 兼容网格 " + PreservedMmdRenderers +
             (PreservedMmdShapeNames + RenamedMmdShapeNames > 0 ? "（形变名保留 " + PreservedMmdShapeNames + " / 改名 " + RenamedMmdShapeNames + "）" : "") +
             "，顺序变化对象 " + ReorderedGameObjects + "，复制对象 " + CopiedObjects +
-            "，空形变移除 " + PrunedEmptyShapes + "，同步形变合并 " + MergedShapePairs + "，UV 变换网格 " + TransformedUvMeshes + "，骨骼索引表重排 " + ReorderedBonePalettes;
+            "，空形变移除 " + PrunedEmptyShapes + "，同步形变合并 " + MergedShapeGroups + " 组，减少 " + MergedShapePairs + " 个形变" + "，UV 变换网格 " + TransformedUvMeshes + "，骨骼索引表重排 " + ReorderedBonePalettes;
         public void Note(string text) { if (!Notes.Contains(text)) Notes.Add(text); }
     }
 
@@ -134,6 +146,7 @@ namespace AvatarTools.Obfuscation.Editor
             new Dictionary<SkinnedMeshRenderer, Dictionary<string, string>>();
         private readonly List<ClipSite> clips = new List<ClipSite>();
         private readonly HashSet<SkinnedMeshRenderer> meshSwaps = new HashSet<SkinnedMeshRenderer>();
+        private bool hasAnimatedMeshReferences;
         private readonly HashSet<StateMachineBehaviour> behaviours = new HashSet<StateMachineBehaviour>();
         private readonly HashSet<RuntimeAnimatorController> controllers = new HashSet<RuntimeAnimatorController>();
         private readonly Dictionary<SkinnedMeshRenderer, HashSet<string>> animated =
@@ -174,10 +187,15 @@ namespace AvatarTools.Obfuscation.Editor
             report.BonePaletteEnabled = settings.ReorderBonePalette;
             report.UvEnabled = settings.TransformUv;
             report.ShapeMergeEnabled = settings.MergeShapes;
+            report.SelectedAccessoryShapes = settings.AccessoryNames.Values.Sum(names => names.Count);
             try { report.SourceAvatarId = GlobalObjectId.GetGlobalObjectIdSlow(nadena.dev.ndmf.ObjectRegistry.GetReference(root).Object).ToString(); }
             catch (Exception) { report.SourceAvatarId = ""; }
             report.PackageVersion = UnityEditor.PackageManager.PackageInfo.FindForAssembly(typeof(AvatarBuildObfuscator).Assembly)?.version ?? "unmanaged";
-            foreach (var t in root.GetComponentsInChildren<Transform>(true)) usedNames.Add(t.name);
+            foreach (var t in root.GetComponentsInChildren<Transform>(true))
+            {
+                usedNames.Add(t.name);
+                if (settings.AuditBuild) auditInputObjects.Add(t);
+            }
             saveAsset = saver;
             if (settings.AuditBuild && captureSourceAudit) TimeStage("source-audit", CaptureAuditSources);
         }
@@ -189,6 +207,7 @@ namespace AvatarTools.Obfuscation.Editor
             {
                 DeferUnlockedShaderNames = true,
                 UseNativeImportedAudio = windowsStandalone,
+                AllowGeneratedCrunchCopies = windowsStandalone && SupportsNativeTextureCopies,
                 UseNativeImportedTextures = windowsStandalone && SupportsNativeTextureCopies && !configuration.TransformUv
             };
             // The source capture and import preparation read the same graph here.
@@ -210,7 +229,8 @@ namespace AvatarTools.Obfuscation.Editor
                 throw new InvalidOperationException("Avatar Guard accepts a build copy, not a prefab asset.");
             renderersByPath.Clear();
             TimeStage("analysis", () => {
-                CollectUsage(); CollectMmdRenderers(); CollectFixedShapeNames(); PlanParameterNames();
+                if (settings.AuditBuild) BeginShapeAudit();
+                CollectUsage(); CollectMmdRenderers(); PlanParameterNames();
                 if (settings.ShuffleHierarchy) PlanSiblingOrder();
             });
             TimeStage("blendshapes", () => {
@@ -218,6 +238,8 @@ namespace AvatarTools.Obfuscation.Editor
                 else foreach (var r in root.GetComponentsInChildren<SkinnedMeshRenderer>(true))
                     if (r.sharedMesh != null) report.ShapesBefore += r.sharedMesh.blendShapeCount;
             });
+            if (settings.AuditBuild) FinishShapeAudit();
+            shapeCurves.Clear();
             if (!settings.FreezeShapes && !settings.RenameShapes && !settings.ShuffleShapes && !settings.PruneEmptyShapes && !settings.MergeShapes) report.ShapesAfter = report.ShapesBefore;
             if (settings.RenameHierarchy) TimeStage("hierarchy-plan", PlanHierarchy);
             else report.PreservedGameObjects = root.GetComponentsInChildren<Transform>(true).Length;
@@ -232,7 +254,6 @@ namespace AvatarTools.Obfuscation.Editor
             if (settings.ReorderBonePalette) TimeStage("bone-palettes", ReorderBonePalettes);
             if (settings.TransformUv) TimeStage("uv-textures", TransformUvTextures);
             TimeStage("metadata", () => EmbedBuildMetadata());
-            BuildComparison.RecordShapeNames(shapeRenames, report.MergedShapePairs > 0);
             if (settings.AuditBuild) AuditOutput("ndmf-pass");
             BuildAuditCompletion.Register(root, this);
             return report;
@@ -242,60 +263,73 @@ namespace AvatarTools.Obfuscation.Editor
         {
             var all = root.GetComponentsInChildren<Transform>(true);
             var blocked = new HashSet<Transform>();
-            Action<Transform> protectPath = t =>
+            void Block(Transform t, string reason)
+            {
+                if (blocked.Add(t) && settings.AuditBuild) hierarchyRetention.Add(t, reason);
+            }
+            void ProtectPath(Transform t, string reason)
             {
                 while (t != null && t != root.transform && t.IsChildOf(root.transform))
-                { blocked.Add(t); t = t.parent; }
-            };
-            Action<Transform> protectTree = t =>
+                { Block(t, reason); t = t.parent; }
+            }
+            void ProtectTree(Transform t, string reason)
             {
                 if (t == null || !(t == root.transform || t.IsChildOf(root.transform))) return;
-                foreach (var child in t.GetComponentsInChildren<Transform>(true)) blocked.Add(child);
-                protectPath(t);
-            };
+                foreach (var child in t.GetComponentsInChildren<Transform>(true)) Block(child, reason);
+                ProtectPath(t, reason);
+            }
             if (unknownDriver && !settings.HasSubtreeOverrides && settings.Mode == ProtectionMode.Conservative)
             {
+                if (settings.AuditBuild) foreach (var t in all) Block(t, RetentionReason.Unknown);
                 report.PreservedGameObjects = all.Length;
                 report.Note("未知运行驱动或 Legacy Animation：保留对象层级名称"); return;
             }
-            foreach (var t in settings.PreserveObjects) protectTree(t);
+            foreach (var t in settings.PreserveObjects) ProtectTree(t, RetentionReason.ManualObject);
             // MMD worlds can bind external clips to the original face path (often Body).
             // Internal clip rewriting cannot update those world-owned paths.
             if (!settings.RenameMmdObjectNames)
-                foreach (var renderer in mmdRenderers) protectPath(renderer.transform);
+                foreach (var renderer in mmdRenderers)
+                    ProtectPath(renderer.transform, RetentionReason.MmdPath);
             else if (mmdRenderers.Count != 0)
                 report.Note("允许混淆 MMD 对象名称与路径，仍保留兼容形变名称及全表数据和索引；外部固定对象路径可能失效");
             if (unknownDriver && settings.HasSubtreeOverrides)
                 foreach (var t in all.Where(t => settings.ModeFor(t) == ProtectionMode.Conservative))
-                { blocked.Add(t); protectPath(t); }
+                { Block(t, RetentionReason.Unknown); ProtectPath(t, RetentionReason.Unknown); }
             if (!settings.RenameBones)
                 foreach (var renderer in root.GetComponentsInChildren<SkinnedMeshRenderer>(true))
                 {
-                    protectPath(renderer.rootBone);
-                    foreach (var bone in renderer.bones) protectPath(bone);
+                    ProtectPath(renderer.rootBone, RetentionReason.SkinDisabled);
+                    foreach (var bone in renderer.bones) ProtectPath(bone, RetentionReason.SkinDisabled);
                 }
-            foreach (var animator in root.GetComponentsInChildren<Animator>(true))
-            {
-                if (animator.avatar == null) continue;
-                if (!animator.avatar.isHuman || !animator.avatar.isValid)
-                { protectTree(animator.transform); report.Note("Generic/无效 Avatar 的内部骨架路径无法可靠重建，保留对应层级"); continue; }
-                if (!settings.RenameBones)
-                {
-                    for (int i = 0; i < (int)HumanBodyBones.LastBone; i++) protectPath(animator.GetBoneTransform((HumanBodyBones)i));
-                    var skeleton = new HashSet<string>(animator.avatar.humanDescription.skeleton.Select(x => x.name), StringComparer.Ordinal);
-                    foreach (var t in animator.GetComponentsInChildren<Transform>(true))
-                        if (skeleton.Contains(t.name)) protectPath(t);
-                }
-                // HumanDescription names do not include paths: duplicate names cannot
-                // be remapped unambiguously, even when their hierarchy paths are unique.
-                foreach (var group in animator.GetComponentsInChildren<Transform>(true).GroupBy(t => t.name))
-                    if (group.Count() > 1) foreach (var t in group) protectPath(t);
-            }
             foreach (var group in all.GroupBy(t => AnimationUtility.CalculateTransformPath(t, root.transform)))
-                if (group.Count() > 1) foreach (var t in group) protectTree(t);
+                if (group.Count() > 1) foreach (var t in group) ProtectTree(t, RetentionReason.ObjectDuplicate);
             foreach (var t in all)
                 if (t.name.Contains("/") || t.name.StartsWith("$", StringComparison.Ordinal) ||
-                    t.name == "_AvatarMirrorReflection" || t.name == "_AvatarShadowClone") protectTree(t);
+                    t.name == "_AvatarMirrorReflection" || t.name == "_AvatarShadowClone") ProtectTree(t, RetentionReason.ReservedPath);
+
+            var rigs = root.GetComponentsInChildren<Animator>(true).Where(a => a.avatar != null).ToArray();
+            var resolvedBones = new Dictionary<string, Transform>(StringComparer.Ordinal);
+            foreach (var animator in rigs)
+            {
+                if (!animator.avatar.isHuman || !animator.avatar.isValid)
+                { ProtectTree(animator.transform, RetentionReason.GenericRig); report.Note("Generic/无效 Avatar 的内部骨架路径无法可靠重建，保留对应层级"); continue; }
+                var descendants = animator.GetComponentsInChildren<Transform>(true);
+                var description = animator.avatar.humanDescription;
+                var skeleton = description.skeleton.ToLookup(b => b.name, StringComparer.Ordinal);
+                var slots = description.human.ToLookup(b => b.boneName, StringComparer.Ordinal);
+                if (!settings.RenameBones)
+                {
+                    for (int i = 0; i < (int)HumanBodyBones.LastBone; i++) ProtectPath(animator.GetBoneTransform((HumanBodyBones)i), RetentionReason.HumanDisabled);
+                    foreach (var t in descendants) if (skeleton.Contains(t.name)) ProtectPath(t, RetentionReason.HumanDisabled);
+                }
+                bool resolve = settings.RenameBones && rigs.Length == 1 && animator.transform == root.transform;
+                foreach (var group in descendants.GroupBy(t => t.name, StringComparer.Ordinal))
+                {
+                    if (group.Count() < 2) continue;
+                    if (resolve && ResolveDuplicateBone(animator, group, skeleton[group.Key], slots[group.Key], resolvedBones)) continue;
+                    foreach (var t in group) ProtectPath(t, RetentionReason.RigAmbiguity);
+                }
+            }
 
             var relativeRoots = clips.Select(x => x.Root).Concat(root.GetComponentsInChildren<Animator>(true).Select(x => x.transform))
                 .Concat(new[] { root.transform }).Distinct().ToArray();
@@ -312,7 +346,8 @@ namespace AvatarTools.Obfuscation.Editor
                     using (var so = new SerializedObject(holder))
                     {
                         var p = so.GetIterator();
-                        while (p.Next(true))
+                        var walker = new SerializedReferenceWalker(holder);
+                        while (walker.Next(p))
                             if (p.propertyType == SerializedPropertyType.String &&
                                 p.propertyPath != "m_Name" && p.name != "SourcePath" && !string.IsNullOrEmpty(p.stringValue))
                                 strings.Add(p.stringValue);
@@ -335,14 +370,14 @@ namespace AvatarTools.Obfuscation.Editor
             foreach (var pair in proxyPaths)
                 if (pair.Value.Count != 0)
                     foreach (var t in pair.Key.GetComponentsInChildren<Transform>(true))
-                        if (pair.Value.Contains(AnimationUtility.CalculateTransformPath(t, pair.Key))) protectPath(t);
+                        if (pair.Value.Contains(AnimationUtility.CalculateTransformPath(t, pair.Key))) ProtectPath(t, RetentionReason.Proxy);
             if (strings.Count != 0)
                 foreach (var relativeRoot in relativeRoots)
                     foreach (var t in relativeRoot.GetComponentsInChildren<Transform>(true))
-                        if (strings.Contains(t.name) || strings.Contains(AnimationUtility.CalculateTransformPath(t, relativeRoot))) protectPath(t);
+                        if (strings.Contains(t.name) || strings.Contains(AnimationUtility.CalculateTransformPath(t, relativeRoot))) ProtectPath(t, RetentionReason.StringPath);
 
             foreach (var t in all) if (!blocked.Contains(t)) objectNames[t] = NewName();
-            PrepareRebuiltAvatars(all, protectTree, t => { blocked.Add(t); protectPath(t); });
+            PrepareRebuiltAvatars(all, resolvedBones, t => ProtectTree(t, RetentionReason.RigFallback), Block);
             foreach (var t in blocked) objectNames.Remove(t);
             report.RenamedGameObjects = objectNames.Count;
             report.PreservedGameObjects = all.Length - objectNames.Count;
@@ -417,7 +452,8 @@ namespace AvatarTools.Obfuscation.Editor
                 using (var serialized = new SerializedObject(component))
                 {
                     var property = serialized.GetIterator();
-                    while (property.Next(true))
+                    var walker = new SerializedReferenceWalker(component);
+                    while (walker.Next(property))
                         if (property.propertyType == SerializedPropertyType.ObjectReference)
                         {
                             if (property.objectReferenceValue is AnimationClip clip)
@@ -432,19 +468,18 @@ namespace AvatarTools.Obfuscation.Editor
             else if (unknownDriver) report.Note(settings.GlobalMode == ProtectionMode.Conservative
                 ? "无法完整确认驱动；保守模式保留形变、层级、参数和状态名，独立资源名称仍处理"
                 : "激进模式继续处理未知驱动；未确认的外部名称依赖可能失效");
-            foreach (var site in clips)
+            for (int siteIndex = 0; siteIndex < clips.Count; siteIndex++)
             {
-                foreach (var binding in AnimationUtility.GetCurveBindings(site.Clip))
-                {
-                    if (!binding.propertyName.StartsWith("blendShape.", StringComparison.Ordinal)) continue;
-                    foreach (var renderer in ResolveRenderers(site.Root, binding.path))
-                        Mark(animated, renderer, binding.propertyName.Substring(11));
-                }
+                var site = clips[siteIndex];
+                CollectShapeCurves(siteIndex);
                 foreach (var binding in AnimationUtility.GetObjectReferenceCurveBindings(site.Clip))
                 {
                     var frames = AnimationUtility.GetObjectReferenceCurve(site.Clip, binding);
                     if (binding.propertyName == "m_Mesh" || frames.Any(f => f.value is Mesh))
+                    {
+                        hasAnimatedMeshReferences = true;
                         foreach (var renderer in ResolveRenderers(site.Root, binding.path)) meshSwaps.Add(renderer);
+                    }
                 }
             }
         }
@@ -479,7 +514,8 @@ namespace AvatarTools.Obfuscation.Editor
                 using (var so = new SerializedObject(current))
                 {
                     var p = so.GetIterator();
-                    while (p.Next(true))
+                    var walker = new SerializedReferenceWalker(current);
+                    while (walker.Next(p))
                         if (p.propertyType == SerializedPropertyType.ObjectReference && p.objectReferenceValue != null)
                             pending.Push(p.objectReferenceValue);
                 }
@@ -507,11 +543,27 @@ namespace AvatarTools.Obfuscation.Editor
             return lookup[path];
         }
 
+        // A second Transform with no renderer is invisible to ResolveRenderers,
+        // but can still make a relative animation path ambiguous.
+        private bool AmbiguousShapePath(Transform node)
+        {
+            for (var t = node; t != root.transform; t = t.parent)
+            {
+                if (string.IsNullOrEmpty(t.name) || t.name.Contains("/")) return true;
+                foreach (Transform sibling in t.parent)
+                    if (sibling != t && sibling.name == t.name) return true;
+            }
+            return false;
+        }
+
+        private static bool ContainsCompatibilityCharacters(string name) =>
+            name.Any(c => c >= '\u3040' && c <= '\u9fff' || c >= '\uff66' && c <= '\uff9f');
+
         private static bool CompatibilityShape(string name)
         {
             if (name.StartsWith("mmd", StringComparison.OrdinalIgnoreCase)) return true;
             // Protect Japanese/Chinese world-driven names, including less common MMD variants.
-            if (name.Any(c => c >= '\u3040' && c <= '\u9fff' || c >= '\uff66' && c <= '\uff9f')) return true;
+            if (ContainsCompatibilityCharacters(name)) return true;
             switch (name.ToLowerInvariant())
             {
                 case "blink": case "blink_l": case "blink_r": case "wink": case "wink_l": case "wink_r":
@@ -545,16 +597,23 @@ namespace AvatarTools.Obfuscation.Editor
                     report.PreservedMmdRenderers++;
                     if (settings.ModeFor(renderer) == ProtectionMode.Conservative)
                     {
+                        preservedShapeTables[renderer] = RetentionReason.MmdTable;
                         report.ShapesAfter += source.blendShapeCount;
                         report.PreservedMmdShapeNames += source.blendShapeCount;
                         report.Note(renderer.name + "：保守模式保留 MMD 网格全部形变名称、数据与索引");
                         continue;
                     }
-                    report.Note(renderer.name + "：保留 MMD 兼容形变名称及全表数据、索引，仅混淆其他形变名称");
+                    report.Note(renderer.name + "：保留 MMD 全表数据与索引，兼容形变默认保留原名");
                 }
-                if (unknownDriver && settings.ModeFor(renderer) == ProtectionMode.Conservative || settings.Exclusions.Contains(renderer) || meshSwaps.Contains(renderer) ||
-                    ResolveRenderers(root.transform, AnimationUtility.CalculateTransformPath(renderer.transform, root.transform)).Count() != 1)
+                string reason = null;
+                if (settings.Exclusions.Contains(renderer)) reason = RetentionReason.ExcludedRenderer;
+                else if (meshSwaps.Contains(renderer)) reason = RetentionReason.MeshSwap;
+                else if (unknownDriver && settings.ModeFor(renderer) == ProtectionMode.Conservative) reason = RetentionReason.Unknown;
+                else if (ResolveRenderers(root.transform, AnimationUtility.CalculateTransformPath(renderer.transform, root.transform)).Count() != 1)
+                    reason = RetentionReason.DuplicatePath;
+                if (reason != null)
                 {
+                    preservedShapeTables[renderer] = reason;
                     report.ShapesAfter += source.blendShapeCount;
                     if (mmdRenderers.Contains(renderer)) report.PreservedMmdShapeNames += source.blendShapeCount;
                     report.Note(renderer.name + "：未知驱动、手动排除、网格替换或重复路径，形变保留");
@@ -577,11 +636,13 @@ namespace AvatarTools.Obfuscation.Editor
                 // Keep every frame and slot for external MMD/index consumers. In
                 // Aggressive, unrelated names can still change with internal curves.
                 bool keepMmdTable = mmdRenderers.Contains(renderer);
+                // Conservative MMD tables have already returned in ProcessShapes.
+                var selected = keepMmdTable ? SelectedAccessoryNames(renderer) : null;
                 bool[] empty;
-                Dictionary<int, int> merges;
-                if (keepMmdTable) { empty = new bool[count]; merges = new Dictionary<int, int>(); }
+                Dictionary<int, List<int>> merges;
+                if (keepMmdTable) { empty = new bool[count]; merges = new Dictionary<int, List<int>>(); }
                 else PlanShapeReductions(renderer, source, names, weights, out empty, out merges);
-                var mergedAway = new HashSet<int>(merges.Values);
+                var mergedAway = new HashSet<int>(merges.Values.SelectMany(group => group));
                 var freeze = new bool[count];
                 var outputNames = (string[])names.Clone();
                 var renameMap = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -590,7 +651,7 @@ namespace AvatarTools.Obfuscation.Editor
                     var name = names[i];
                     bool preserve = settings.PreserveShapes.Contains(name) ||
                         fixedShapeNames.TryGetValue(renderer, out var fixedNames) && fixedNames.Contains(name) ||
-                        keepMmdTable && CompatibilityShape(name) ||
+                        keepMmdTable && CompatibilityShape(name) && (selected == null || !selected.Contains(name)) ||
                         settings.ModeFor(renderer) == ProtectionMode.Conservative && CompatibilityShape(name);
                     bool driven = animated.TryGetValue(renderer, out var used) && used.Contains(name) ||
                         nativeShapes.TryGetValue(renderer, out var native) && native.Contains(name);
@@ -615,54 +676,69 @@ namespace AvatarTools.Obfuscation.Editor
                 { report.ShapesAfter += count; if (keepMmdTable) report.PreservedMmdShapeNames += count; return; }
                 copy = Object.Instantiate(source);
                 copy.name = settings.RenameAssets ? NewName() : source.name;
-                var vertices = source.vertices;
-                var normals = source.normals;
-                var tangents = source.tangents;
-                var dv = new Vector3[source.vertexCount];
-                var dn = new Vector3[source.vertexCount];
-                var dt = new Vector3[source.vertexCount];
-                copy.ClearBlendShapes();
-                for (int i = 0; i < count; i++)
+                // Zero-weight removals do not change the base mesh. In particular, avoid
+                // round-tripping packed position/normal/tangent streams through float arrays.
+                int[] baking = Enumerable.Range(0, count).Where(i => freeze[i] && weights[i] != 0f).ToArray();
+                Vector3[] dv = null, dn = null, dt = null;
+                if (baking.Length > 0 || retained.Length > 0)
                 {
-                    if (!freeze[i]) continue;
-                    for (int frame = 0; frame < source.GetBlendShapeFrameCount(i); frame++)
+                    dv = new Vector3[source.vertexCount];
+                    dn = new Vector3[source.vertexCount];
+                    dt = new Vector3[source.vertexCount];
+                }
+                copy.ClearBlendShapes();
+                if (baking.Length > 0)
+                {
+                    var vertices = source.vertices;
+                    var normals = source.normals;
+                    var tangents = source.tangents;
+                    // Only ordinary single-frame shapes at frame weight 100 qualify.
+                    foreach (int i in baking)
                     {
-                        source.GetBlendShapeFrameVertices(i, frame, dv, dn, dt);
-                        if (freeze[i])
+                        source.GetBlendShapeFrameVertices(i, 0, dv, dn, dt);
+                        float factor = weights[i] / 100f;
+                        for (int v = 0; v < vertices.Length; v++)
                         {
-                            float factor = weights[i] / 100f;
-                            for (int v = 0; v < vertices.Length; v++)
+                            vertices[v] += dv[v] * factor;
+                            if (normals.Length == vertices.Length) normals[v] += dn[v] * factor;
+                            if (tangents.Length == vertices.Length)
                             {
-                                vertices[v] += dv[v] * factor;
-                                if (normals.Length == vertices.Length) normals[v] += dn[v] * factor;
-                                if (tangents.Length == vertices.Length)
-                                {
-                                    var tangent = tangents[v];
-                                    tangent.x += dt[v].x * factor; tangent.y += dt[v].y * factor; tangent.z += dt[v].z * factor;
-                                    tangents[v] = tangent;
-                                }
+                                var tangent = tangents[v];
+                                tangent.x += dt[v].x * factor; tangent.y += dt[v].y * factor; tangent.z += dt[v].z * factor;
+                                tangents[v] = tangent;
                             }
                         }
                     }
+                    if (vertices.Any(v => !Finite(v)) || normals.Any(v => !Finite(v)) ||
+                        tangents.Any(t => !Finite(new Vector3(t.x, t.y, t.z))))
+                        throw new InvalidOperationException("Non-finite baked mesh data");
+                    copy.vertices = vertices;
+                    if (normals.Length == vertices.Length) copy.normals = normals;
+                    if (tangents.Length == vertices.Length) copy.tangents = tangents;
+                }
+                Vector3[] ov = null, on = null, ot = null;
+                if (merges.Count != 0)
+                {
+                    ov = new Vector3[source.vertexCount];
+                    on = new Vector3[source.vertexCount];
+                    ot = new Vector3[source.vertexCount];
                 }
                 foreach (int i in retained)
                     for (int frame = 0; frame < source.GetBlendShapeFrameCount(i); frame++)
                     {
                         source.GetBlendShapeFrameVertices(i, frame, dv, dn, dt);
-                        if (merges.TryGetValue(i, out var other))
+                        if (merges.TryGetValue(i, out var members))
                         {
-                            var ov = new Vector3[source.vertexCount]; var on = new Vector3[source.vertexCount]; var ot = new Vector3[source.vertexCount];
-                            source.GetBlendShapeFrameVertices(other, 0, ov, on, ot);
-                            for (int v = 0; v < dv.Length; v++) { dv[v] += ov[v]; dn[v] += on[v]; dt[v] += ot[v]; }
+                            foreach (int other in members)
+                            {
+                                source.GetBlendShapeFrameVertices(other, 0, ov, on, ot);
+                                for (int v = 0; v < dv.Length; v++) { dv[v] += ov[v]; dn[v] += on[v]; dt[v] += ot[v]; }
+                            }
                             if (dv.Any(v => !Finite(v)) || dn.Any(v => !Finite(v)) || dt.Any(v => !Finite(v)))
                                 throw new InvalidOperationException("Non-finite synchronized shape sum");
                         }
                         copy.AddBlendShapeFrame(outputNames[i], source.GetBlendShapeFrameWeight(i, frame), dv, dn, dt);
                     }
-                if (vertices.Any(v => !Finite(v))) throw new InvalidOperationException("非有限顶点数据");
-                copy.vertices = vertices;
-                if (normals.Length == vertices.Length) copy.normals = normals;
-                if (tangents.Length == vertices.Length) copy.tangents = tangents;
                 // Keep author-provided bounds; tightening them can cause animation culling.
                 copy.bounds = source.bounds;
                 Own(copy);
@@ -675,26 +751,38 @@ namespace AvatarTools.Obfuscation.Editor
                     renderer.SetBlendShapeWeight(i, weights[retained[i]]);
                 }
                 shapeRenames[renderer] = renameMap;
-                removedShapeCurves[renderer] = new HashSet<string>(Enumerable.Range(0, count)
-                    .Where(i => empty[i] || mergedAway.Contains(i)).Select(i => names[i]), StringComparer.Ordinal);
+                BuildComparison.RecordShapeChanges(renderer, renameMap, names, merges);
+                if (mergedAway.Count != 0 || empty.Any(x => x))
+                {
+                    var removals = new Dictionary<string, ShapeRemoval>(StringComparer.Ordinal);
+                    for (int i = 0; i < count; i++)
+                        if (empty[i]) removals.Add(names[i], ShapeRemoval.Empty);
+                    foreach (int i in mergedAway) removals.Add(names[i], ShapeRemoval.Merged);
+                    removedShapeCurves[renderer] = removals;
+                }
                 UpdateDescriptor(renderer, renameMap, newIndices);
                 report.FrozenShapes += freeze.Count(x => x);
                 report.PrunedEmptyShapes += empty.Count(x => x);
-                report.MergedShapePairs += merges.Count;
+                report.MergedShapeGroups += merges.Count;
+                // Preserve the existing serialized count of redundant inputs folded into leaders.
+                report.MergedShapePairs += mergedAway.Count;
                 report.RenamedShapes += renameMap.Count;
                 if (keepMmdTable)
                 {
                     report.PreservedMmdShapeNames += count - renameMap.Count;
                     report.RenamedMmdShapeNames += renameMap.Count;
+                    if (selected != null) report.RenamedAccessoryShapes += renameMap.Keys.Count(selected.Contains);
                 }
                 report.ShapesAfter += retained.Length;
                 if (shuffled) report.ShuffledShapeMeshes++;
+                if (settings.AuditBuild) TraceShapeChanges(renderer, weights, freeze, empty, mergedAway, renameMap);
             }
             catch (Exception exception)
             {
                 // No renderer assignment has happened for data-read failures.
                 if (copy != null && !owned.Contains(copy)) Object.DestroyImmediate(copy);
                 if (renderer.sharedMesh != source) throw;
+                preservedShapeTables[renderer] = RetentionReason.Layout;
                 report.ShapesAfter += source.blendShapeCount;
                 if (mmdRenderers.Contains(renderer)) report.PreservedMmdShapeNames += source.blendShapeCount;
                 report.Note(renderer.name + "：" + exception.GetType().Name + "，保留原形变（" + exception.Message + "）");
@@ -741,7 +829,8 @@ namespace AvatarTools.Obfuscation.Editor
                 using (var so = new SerializedObject(component))
                 {
                     var p = so.GetIterator(); bool changed = false;
-                    while (p.Next(true))
+                    var walker = new SerializedReferenceWalker(component);
+                    while (walker.Next(p))
                     {
                         if (p.propertyType == SerializedPropertyType.String)
                         {
@@ -779,14 +868,21 @@ namespace AvatarTools.Obfuscation.Editor
                 original is Avatar || original is AudioClip || original is Shader || original is VRCExpressionsMenu || original is VRCExpressionParameters;
             if (sharedAssets.TryGetValue(original, out var imported)) return imported;
             if (!animationObject && !namedAsset) return original;
-            // With resource renaming disabled, copy only graphs which may contain renamed shape curves.
-            if (!settings.RenameAssets && !animationObject &&
+            // Expression parameters and menu bindings must follow controller parameters
+            // even when the user wants to keep the names of the assets themselves.
+            bool rewriteExpressions = parameterNames.Count != 0 &&
+                (original is VRCExpressionsMenu || original is VRCExpressionParameters);
+            if (!settings.RenameAssets && !animationObject && !rewriteExpressions &&
                 !((settings.ReorderVertices || settings.TransformUv || settings.ReorderBonePalette && original is Mesh skinned && skinned.isReadable && skinned.bindposes.Length > 1) && original is Mesh) &&
                 !((settings.EmbedNotice || settings.EmbedFingerprint || settings.TransformUv) && original is Material) &&
                 !(settings.TransformUv && original is Texture2D)) return original;
-            if (original is Texture2D texture && (!texture.isReadable ||
-                texture.format == TextureFormat.DXT1Crunched || texture.format == TextureFormat.DXT5Crunched))
-            { report.Note("不可读或 Crunch 纹理保留原资源和名称，避免复制错误或改变导入设置"); return original; }
+            if (original is Texture2D texture && (!texture.isReadable || IsCrunch(texture)))
+            {
+                report.Note(!sdkResourceCompletion && AllowGeneratedCrunchCopies && texture.isReadable && settings.RenameAssets
+                    ? "已推迟处理生成的 Crunch 贴图，SDK 收尾时复查已保存的 NDMF 容器"
+                    : "无法安全独立复制的贴图保留原引用，可能不可读或使用 Crunch 压缩");
+                return original;
+            }
             var map = sharedAssets;
             if (animationObject)
             {
@@ -806,9 +902,11 @@ namespace AvatarTools.Obfuscation.Editor
             if (copy == original) return original;
             if (!(copy is Shader)) copy.name = settings.RenameAssets && namedAsset ? NewName() : original.name;
             map[original] = copy; // Register before walking cyclic state machines or menus.
+            if (settings.AuditBuild && original is Texture input && copy is Texture output)
+                TrackTextureCopy(input, output, false);
             if (animationObject) copiedAnimationRoots[copy] = relativeRoot;
             nadena.dev.ndmf.ObjectRegistry.TryRegisterReplacedObject(nadena.dev.ndmf.ObjectRegistry.GetReference(original), copy);
-            Own(copy);
+            Own(copy, namedAsset);
             if (settings.RenameAssets && namedAsset) report.RenamedAssets++;
             if (original is AnimatorOverrideController overrides)
             {
@@ -873,7 +971,8 @@ namespace AvatarTools.Obfuscation.Editor
             using (var write = new SerializedObject(copy))
             {
                 var p = read.GetIterator();
-                while (p.Next(true))
+                var walker = new SerializedReferenceWalker(source);
+                while (walker.Next(p))
                 {
                     // Names have already been assigned on the new asset. Copying all
                     // source strings again would silently restore m_Name on materials,
@@ -905,8 +1004,7 @@ namespace AvatarTools.Obfuscation.Editor
             var curves = new List<AnimationCurve>();
             foreach (var binding in AnimationUtility.GetCurveBindings(source))
             {
-                if (RemoveShapeBinding(binding, relativeRoot))
-                { oldBindings.Add(binding); report.RemovedEmptyShapeCurves++; continue; }
+                if (RemoveShapeBinding(binding, relativeRoot)) { oldBindings.Add(binding); continue; }
                 var mapped = MapBinding(binding, relativeRoot);
                 if (mapped.propertyName == binding.propertyName && mapped.path == binding.path) continue;
                 oldBindings.Add(binding); newBindings.Add(mapped);
@@ -944,10 +1042,10 @@ namespace AvatarTools.Obfuscation.Editor
 
         private EditorCurveBinding MapBinding(EditorCurveBinding binding, Transform relativeRoot)
         {
-            if (binding.propertyName.StartsWith("blendShape.", StringComparison.Ordinal))
+            if (IsShapeBinding(binding))
             {
-                var targets = ResolveRenderers(relativeRoot, sdkResourceCompletion ? MapPath(binding.path, relativeRoot) : binding.path).ToArray();
-                if (targets.Length == 1 && shapeRenames.TryGetValue(targets[0], out var names) &&
+                var targets = ResolveRenderers(relativeRoot, sdkResourceCompletion ? MapPath(binding.path, relativeRoot) : binding.path);
+                if (targets.Count() == 1 && shapeRenames.TryGetValue(targets.First(), out var names) &&
                     names.TryGetValue(binding.propertyName.Substring(11), out var name)) binding.propertyName = "blendShape." + name;
             }
             var path = MapPath(binding.path, relativeRoot);
@@ -988,8 +1086,9 @@ namespace AvatarTools.Obfuscation.Editor
             return copy;
         }
 
-        private void Own(Object value)
+        private void Own(Object value, bool namedAsset = true)
         {
+            if (settings.AuditBuild && namedAsset && settings.RenameAssets) assignedAssetNames[value] = value.name;
             owned.Add(value); report.CopiedObjects++;
             if (sdkResourceCompletion) SaveSdkResource(value);
             else saveAsset?.Invoke(value);

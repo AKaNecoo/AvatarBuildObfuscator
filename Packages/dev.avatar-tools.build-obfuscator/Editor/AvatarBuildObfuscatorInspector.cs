@@ -39,7 +39,7 @@ namespace AvatarTools.Obfuscation.Editor
 
         public override void OnInspectorGUI() => DrawGUI(() =>
         {
-            DrawHeader();
+            DrawComponentHeader();
             updates.Draw(language);
             GUI.SetNextControlName("AvatarBuildObfuscator.Username");
             Field("userName");
@@ -63,7 +63,7 @@ namespace AvatarTools.Obfuscation.Editor
         private static float LabelWidth(float width)
         { return Mathf.Min(Mathf.Clamp(width * .52f, 190f, 320f), Mathf.Max(0f, width - 110f)); }
 
-        private void DrawHeader()
+        private void DrawComponentHeader()
         {
             if (wordmark == null)
                 wordmark = AssetDatabase.LoadAssetAtPath<Texture2D>(
@@ -146,6 +146,7 @@ namespace AvatarTools.Obfuscation.Editor
             {
                 Field("experimentalUvTransform");
                 Field("mergeSynchronizedBlendShapes");
+                DrawAccessoryShapes();
                 Help("experimentsHelp", MessageType.Warning);
             }
             Field("preserveGameObjects", true);
@@ -160,6 +161,78 @@ namespace AvatarTools.Obfuscation.Editor
             Help("limits");
             Help("imports");
             Help("verification");
+        }
+
+        private void DrawAccessoryShapes()
+        {
+            var entries = Property("accessoryShapeSelections");
+            entries.isExpanded = EditorGUILayout.Foldout(entries.isExpanded,
+                InspectorLocalization.Text("accessoryShapes", language) + " (" + entries.arraySize + ")", true);
+            if (!entries.isExpanded) return;
+            Help("accessoryShapes.tip", MessageType.Warning);
+            if (Property("allowMmdObfuscation").boolValue || !Property("renameDynamicBlendShapes").boolValue)
+                Help("accessoryInactive", MessageType.Info);
+            var avatar = ((AvatarBuildObfuscator)target).transform;
+            for (int i = 0; i < entries.arraySize; i++)
+            {
+                using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
+                {
+                    var entry = entries.GetArrayElementAtIndex(i);
+                    var reference = entry.FindPropertyRelative("renderer");
+                    var names = entry.FindPropertyRelative("names");
+                    EditorGUI.BeginChangeCheck();
+                    EditorGUILayout.PropertyField(reference, new GUIContent("Skinned Mesh Renderer"));
+                    if (EditorGUI.EndChangeCheck()) names.ClearArray();
+                    var renderer = reference.objectReferenceValue as SkinnedMeshRenderer;
+                    if (GuardSettings.AccessoryTarget(avatar, renderer))
+                        DrawShapeNames(renderer.sharedMesh, names);
+                    else if (renderer) Help("accessoryProtected", MessageType.Info);
+                    if (GUILayout.Button(InspectorLocalization.Text("removeAccessory", language)))
+                    { entries.DeleteArrayElementAtIndex(i); break; }
+                }
+            }
+            if (GUILayout.Button(InspectorLocalization.Text("addAccessory", language)))
+            {
+                int index = entries.arraySize;
+                entries.InsertArrayElementAtIndex(index);
+                var added = entries.GetArrayElementAtIndex(index);
+                added.FindPropertyRelative("renderer").objectReferenceValue = null;
+                added.FindPropertyRelative("names").ClearArray();
+            }
+        }
+
+        private void DrawShapeNames(Mesh mesh, SerializedProperty names)
+        {
+            var selected = new HashSet<string>(System.StringComparer.Ordinal);
+            for (int i = 0; i < names.arraySize; i++) selected.Add(names.GetArrayElementAtIndex(i).stringValue);
+            var options = new List<string>();
+            for (int i = 0; i < mesh.blendShapeCount; i++)
+            {
+                var name = mesh.GetBlendShapeName(i);
+                if (GuardProcessor.MatchesCharacterRangeOnly(name)) options.Add(name);
+            }
+            if (options.Count == 0) Help("accessoryNoMatches");
+            // A mesh may have changed. Keep missing selections visible and removable
+            // without applying them to whatever now occupies the old index.
+            foreach (var name in selected)
+                if (mesh.GetBlendShapeIndex(name) < 0) options.Add(name);
+            foreach (var name in options)
+            {
+                bool enabled = selected.Contains(name);
+                var label = mesh.GetBlendShapeIndex(name) < 0 ? name + " " + InspectorLocalization.Text("accessoryMissing", language) : name;
+                if (EditorGUILayout.ToggleLeft(label, enabled) == enabled) continue;
+                if (enabled)
+                {
+                    for (int i = names.arraySize - 1; i >= 0; i--)
+                        if (names.GetArrayElementAtIndex(i).stringValue == name) names.DeleteArrayElementAtIndex(i);
+                }
+                else
+                {
+                    int index = names.arraySize;
+                    names.arraySize = index + 1;
+                    names.GetArrayElementAtIndex(index).stringValue = name;
+                }
+            }
         }
 
         private void DrawSubtreeModes()

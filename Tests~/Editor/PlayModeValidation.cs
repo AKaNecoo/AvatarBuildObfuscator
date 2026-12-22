@@ -77,7 +77,8 @@ namespace AvatarTools.Obfuscation.Validation
             if (state == PlayModeStateChange.EnteredPlayMode)
             {
                 result.enteredPlay = true; result.stage = "entered-play";
-                foreach (var descriptor in UnityEngine.Object.FindObjectsOfType<VRCAvatarDescriptor>(true))
+                foreach (var descriptor in UnityEngine.Object.FindObjectsByType<VRCAvatarDescriptor>(
+                    FindObjectsInactive.Include, FindObjectsSortMode.InstanceID))
                 {
                     var root = descriptor.gameObject;
                     int generated = root.GetComponentsInChildren<Transform>(true)

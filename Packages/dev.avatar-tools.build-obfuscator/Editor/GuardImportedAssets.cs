@@ -9,6 +9,7 @@ using System.Text.RegularExpressions;
 using UnityEditor;
 using UnityEditor.Animations;
 using UnityEngine;
+using VRC.SDK3.Avatars.ScriptableObjects;
 using Object = UnityEngine.Object;
 
 namespace AvatarTools.Obfuscation.Editor
@@ -22,6 +23,7 @@ namespace AvatarTools.Obfuscation.Editor
         internal bool DeferUnlockedShaderNames;
         internal bool UseNativeImportedAudio;
         internal bool UseNativeImportedTextures;
+        internal bool AllowGeneratedCrunchCopies;
         private readonly HashSet<Shader> deferredShaders = new HashSet<Shader>();
 
         /// <summary>
@@ -65,6 +67,7 @@ namespace AvatarTools.Obfuscation.Editor
             bool useNativeTextures = UseNativeImportedTextures && report.NativeAudioCopies == 0 &&
                 (!useNativeAudio || !sources.Any(asset => asset is AudioClip));
             var pending = new List<Tuple<Object, string, string>>();
+            var generated = new List<(Texture2D source, string destination, string name)>();
             int nativeAudioBefore = report.NativeAudioCopies;
             int nativeTexturesBefore = report.NativeTextureCopies;
             var watch = System.Diagnostics.Stopwatch.StartNew();
@@ -79,16 +82,38 @@ namespace AvatarTools.Obfuscation.Editor
                 {
                     var asset = sources[i];
                     if (owned.Contains(asset) || sharedAssets.ContainsKey(asset)) continue;
-                    if (asset is RenderTexture || !AssetDatabase.IsMainAsset(asset)) continue;
+                    if (asset is RenderTexture) continue;
+                    bool main = AssetDatabase.IsMainAsset(asset);
+                    var crunch = !main && sdkResourceCompletion && AllowGeneratedCrunchCopies ? asset as Texture2D : null;
+                    if (!main && (crunch == null || !IsCrunch(crunch))) continue;
                     string path = AssetDatabase.GetAssetPath(asset);
-                    var importer = AssetImporter.GetAtPath(path);
-                    if (!(importer is TextureImporter || importer is AudioImporter)) continue;
+                    var importer = main ? AssetImporter.GetAtPath(path) : null;
+                    if (main && !(importer is TextureImporter || importer is AudioImporter)) continue;
                     if (watch.ElapsedMilliseconds >= nextProgressUpdate)
                     {
                         if (EditorUtility.DisplayCancelableProgressBar("Avatar Build Obfuscator",
                             "复制构建资源 " + (i + 1) + "/" + sources.Length + "（完成后统一导入）", (float)i / sources.Length))
                             throw new OperationCanceledException("用户取消了构建资源复制");
                         nextProgressUpdate = watch.ElapsedMilliseconds + 100;
+                    }
+                    if (crunch != null)
+                    {
+                        try
+                        {
+                            if (!IsGeneratedCrunch(crunch, generatedFolder)) continue;
+                            string label = NewName();
+                            string output = ImportedAssetPath(generatedFolder, label, ".asset");
+                            if (output == null)
+                                report.Note("构建目录过长，无法独立复制生成的 Crunch 贴图，请缩短工程路径或 Avatar 根对象名称");
+                            else if (!File.Exists(output) && AssetDatabase.CopyAsset(path, output))
+                                generated.Add((crunch, output, label));
+                            else report.Note("生成的 Crunch 贴图无法在构建目录独立复制，保留原引用");
+                        }
+                        catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is UnityException)
+                        {
+                            report.Note("无法复制生成的 Crunch 贴图，保留原引用：" + e.GetType().Name);
+                        }
+                        continue;
                     }
                     if (useNativeAudio && asset is AudioClip audio)
                     {
@@ -133,7 +158,9 @@ namespace AvatarTools.Obfuscation.Editor
             }
             // In an Editor callback StopAssetEditing can defer discovery until the
             // next refresh. Complete that single batch before loading replacements.
-            if (pending.Count > 0) AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
+            if (pending.Count > 0 || generated.Count > 0) AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
+            int crunchBefore = report.GeneratedCrunchCopies;
+            foreach (var item in generated) RegisterCrunchCopy(item.source, item.destination, item.name);
             foreach (var item in pending)
             {
                 var asset = item.Item1; var destination = item.Item2;
@@ -152,6 +179,7 @@ namespace AvatarTools.Obfuscation.Editor
             watch.Stop();
             report.Note("批量复制/导入 " + pending.Count + " 个贴图/音频，原生音频副本 " + (report.NativeAudioCopies - nativeAudioBefore) +
                 " 个，原生贴图副本 " + (report.NativeTextureCopies - nativeTexturesBefore) +
+                " 个，NDMF Crunch 副本 " + (report.GeneratedCrunchCopies - crunchBefore) +
                 " 个，用时 " + watch.Elapsed.TotalSeconds.ToString("F2") + " 秒");
             // Source-reading optimizers cannot consume a Shader subasset in a binary
             // NDMF container. Import these independent source files before the caller
@@ -184,9 +212,78 @@ namespace AvatarTools.Obfuscation.Editor
         {
             copy.name = name;
             sharedAssets[source] = copy;
+            if (settings.AuditBuild && source is Texture input && copy is Texture output)
+                TrackTextureCopy(input, output, false);
             nadena.dev.ndmf.ObjectRegistry.TryRegisterReplacedObject(nadena.dev.ndmf.ObjectRegistry.GetReference(source), copy);
             Own(copy);
             report.RenamedAssets++;
+        }
+
+        private static bool IsCrunch(Texture2D texture) =>
+            texture.format == TextureFormat.DXT1Crunched || texture.format == TextureFormat.DXT5Crunched;
+
+        // NDMF persists a generated texture as a subasset of its own container.
+        // Only revisit clean files after NDMF has finished saving. Never change
+        // the original texture or attach another native copy to the audio saver.
+        private static bool IsGeneratedCrunch(Texture2D texture, string folder)
+        {
+            if (!folder.EndsWith("/_assets", StringComparison.Ordinal) || !texture.isReadable ||
+                !AssetDatabase.IsSubAsset(texture) || EditorUtility.IsDirty(texture) ||
+                !texture.imageContentsHash.isValid || texture.mipmapCount > 1 && !texture.streamingMipmaps)
+                return false;
+            string path = AssetDatabase.GetAssetPath(texture);
+            if (!path.EndsWith(".asset", StringComparison.OrdinalIgnoreCase) ||
+                path.Substring(0, path.LastIndexOf('/') + 1) != folder + "/") return false;
+            var container = AssetDatabase.LoadMainAssetAtPath(path);
+            if (!(container is nadena.dev.ndmf.runtime.SubAssetContainer) || EditorUtility.IsDirty(container)) return false;
+            var parts = AssetDatabase.LoadAllAssetsAtPath(path);
+            return parts.Length == 2 && parts.Contains(container) && parts.Contains(texture);
+        }
+
+        private static bool SameCrunchTexture(Texture2D source, Texture2D copy)
+        {
+            if (copy == null || copy == source || !copy.isReadable ||
+                copy.hideFlags != source.hideFlags || copy.imageContentsHash != source.imageContentsHash ||
+                copy.format != source.format || copy.graphicsFormat != source.graphicsFormat ||
+                copy.width != source.width || copy.height != source.height || copy.mipmapCount != source.mipmapCount ||
+                copy.streamingMipmaps != source.streamingMipmaps || copy.streamingMipmapsPriority != source.streamingMipmapsPriority ||
+                copy.ignoreMipmapLimit != source.ignoreMipmapLimit || copy.mipmapLimitGroup != source.mipmapLimitGroup ||
+                copy.filterMode != source.filterMode || copy.anisoLevel != source.anisoLevel || copy.mipMapBias != source.mipMapBias ||
+                copy.wrapModeU != source.wrapModeU || copy.wrapModeV != source.wrapModeV || copy.wrapModeW != source.wrapModeW ||
+                copy.alphaIsTransparency != source.alphaIsTransparency) return false;
+#if UNITY_6000_0
+            // Compare the native buffers in place. A managed array per texture would
+            // temporarily duplicate both compressed mip chains on the GC heap.
+            var original = source.GetRawTextureData<byte>().AsReadOnlySpan();
+            var candidate = copy.GetRawTextureData<byte>().AsReadOnlySpan();
+            return !original.IsEmpty && original.SequenceEqual(candidate);
+#else
+            return false;
+#endif
+        }
+
+        private void RegisterCrunchCopy(Texture2D source, string destination, string name)
+        {
+            Texture2D copy;
+            try
+            {
+                copy = AssetDatabase.LoadAllAssetsAtPath(destination).OfType<Texture2D>().SingleOrDefault();
+                if (source == null || EditorUtility.IsDirty(source) || !source.isReadable ||
+                    !SameCrunchTexture(source, copy) || AssetDatabase.GetAssetPath(copy) != destination)
+                {
+                    report.Note("生成的 Crunch 贴图副本未通过数据或采样设置检查，保留原引用");
+                    return;
+                }
+            }
+            catch (Exception e) when (e is IOException || e is UnityException || e is InvalidOperationException ||
+                e is ArgumentException || e is UnauthorizedAccessException)
+            {
+                report.Note("无法核对生成的 Crunch 贴图，保留原引用：" + e.GetType().Name);
+                return;
+            }
+            RegisterPreparedCopy(source, copy, name);
+            EditorUtility.SetDirty(copy);
+            report.GeneratedCrunchCopies++;
         }
 
         private static bool SupportsNativeTextureCopies
@@ -293,34 +390,18 @@ namespace AvatarTools.Obfuscation.Editor
         // do not run geometry, shape, UV or hierarchy transformations a second time.
         internal void FinishSdkBuild()
         {
-            if (settings.RenameAssets || settings.RenameAnimatorInternals)
+            if (settings.RenameAssets || settings.RenameAnimatorInternals || parameterNames.Count != 0)
             {
                 sdkResourceCompletion = true;
                 try
                 {
-                    // Audit capture only records identities. Share this local snapshot
-                    // with import preparation, then discard it before rewriting references.
+                    // Share the current SDK dependency graph with import preparation.
                     // Every SDK completion and public preparation starts with a fresh graph.
                     PrepareImportedAssets(importedAssetFolder, CaptureAuditSnapshot("sdk-source-audit"));
                     TimeStage("sdk-asset-references", RewriteComponentAssets);
-                    // An owned menu/material may have received a new source reference.
-                    // Never write into unowned source objects reached through the graph.
-                    foreach (var asset in WalkReferencedAssets().Where(owned.Contains).ToArray())
-                    {
-                        if (asset is Material material) RewriteMaterialReferences(material, material, root.transform);
-                        else if (!(asset is Texture || asset is Mesh || asset is Avatar || asset is AudioClip || asset is Shader))
-                            RewriteOwnedAssetReferences(asset);
-                    }
-                    EmbedBuildMetadata(false);
-                    // Thousands of subassets can share one generated file. Save each
-                    // dirty file once, rather than serializing that file for every child.
-                    var persisted = owned.Concat(new Object[] { sdkResourceContainer })
-                        .Where(a => a != null && EditorUtility.IsPersistent(a));
-                    foreach (var group in persisted.GroupBy(AssetDatabase.GetAssetPath))
-                    {
-                        var dirty = group.FirstOrDefault(EditorUtility.IsDirty);
-                        if (dirty != null) AssetDatabase.SaveAssetIfDirty(dirty);
-                    }
+                    TimeStage("sdk-owned-references", RefreshOwnedReferences);
+                    TimeStage("sdk-metadata", () => EmbedBuildMetadata(false));
+                    TimeStage("sdk-save", SaveDirtyAssets);
                 }
                 finally
                 {
@@ -331,13 +412,47 @@ namespace AvatarTools.Obfuscation.Editor
             if (settings.AuditBuild) AuditOutput("sdk-preprocess");
         }
 
+        private void RefreshOwnedReferences()
+        {
+            // An owned menu/material may have received a new source reference.
+            // Never write into unowned source objects reached through the graph.
+            foreach (var asset in WalkReferencedAssets().Where(owned.Contains).ToArray())
+            {
+                if (asset is Material material) RewriteMaterialReferences(material, material, root.transform);
+                else if (!(asset is Texture || asset is Mesh || asset is Avatar || asset is AudioClip || asset is Shader))
+                    RewriteOwnedAssetReferences(asset);
+            }
+        }
+
+        private void SaveDirtyAssets()
+        {
+            // Thousands of subassets can share one generated file. Save each
+            // dirty file once, rather than serializing that file for every child.
+            var persisted = owned.Concat(new Object[] { sdkResourceContainer })
+                .Where(a => a != null && EditorUtility.IsPersistent(a));
+            foreach (var group in persisted.GroupBy(AssetDatabase.GetAssetPath))
+            {
+                var dirty = group.FirstOrDefault(EditorUtility.IsDirty);
+                if (dirty != null) AssetDatabase.SaveAssetIfDirty(dirty);
+            }
+        }
+
         private void RewriteOwnedAssetReferences(Object asset)
         {
+            bool expressionGraph = asset is VRCExpressionsMenu || asset is VRCExpressionParameters;
             using (var serialized = new SerializedObject(asset))
             {
                 var p = serialized.GetIterator(); bool changed = false;
-                while (p.Next(true))
+                var walker = new SerializedReferenceWalker(asset);
+                while (walker.Next(p))
                 {
+                    // A late control can have been appended to an already-owned menu.
+                    if (expressionGraph && p.propertyType == SerializedPropertyType.String)
+                    {
+                        string mapped = MapSerializedString(asset, p, root.transform);
+                        if (mapped != p.stringValue) { p.stringValue = mapped; changed = true; }
+                        continue;
+                    }
                     if (p.propertyType != SerializedPropertyType.ObjectReference || p.propertyPath == "m_Script") continue;
                     var source = p.objectReferenceValue;
                     if (source == null || source is GameObject || source is Component || source is MonoScript) continue;

@@ -22,6 +22,12 @@ internal static class NamingChecks
         check(!UsernameNameGenerator.IsGeneratedName("User_" + new string('Ì', 63) + "X"), "Reject malformed suffix");
         check(new UsernameNameGenerator(" café ").Next() == new UsernameNameGenerator("cafe\u0301").Next(), "NFC normalization");
         check(new UsernameNameGenerator(new string('禾', 200)).Next().Length == 97, "Bounded Unicode prefix");
+        var publicLabel = new UsernameNameGenerator("  example/user" + new string('x', 40));
+        check(publicLabel.PublicLabel == "example_user" + new string('x', 20) &&
+            publicLabel.Next().StartsWith(publicLabel.PublicLabel + "_", StringComparison.Ordinal), "One sanitized public label");
+        check(new UsernameNameGenerator("///").PublicLabel == "User", "Safe empty label fallback");
+        check(new UsernameNameGenerator(publicLabel.PublicLabel + "a").Next() !=
+            new UsernameNameGenerator(publicLabel.PublicLabel + "b").Next(), "Hidden suffix still affects names");
         check(!new UsernameNameGenerator("x/y\\z:*?\"<>|").Next().Any(c => "/\\:*?\"<>|".Contains(c)), "Safe filename prefix");
         check(new UsernameNameGenerator("A").Next() != new UsernameNameGenerator("B").Next(), "Username affects name");
         check(new UsernameNameGenerator("A").NextSeed() != new UsernameNameGenerator("B").NextSeed(), "Username affects shuffle seed");

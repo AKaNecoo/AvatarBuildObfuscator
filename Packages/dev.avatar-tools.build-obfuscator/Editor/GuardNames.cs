@@ -171,7 +171,11 @@ namespace AvatarTools.Obfuscation.Editor
                 tree.children = children;
             }
             if (graphNames && (copy is AnimatorState || copy is AnimatorStateMachine || copy is AnimatorTransitionBase))
-            { copy.name = NewName(); report.RenamedAnimatorNames++; }
+            {
+                copy.name = NewName();
+                if (settings.AuditBuild) assignedAssetNames[copy] = copy.name;
+                report.RenamedAnimatorNames++;
+            }
         }
     }
 }

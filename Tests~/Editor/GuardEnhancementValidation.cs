@@ -8,6 +8,7 @@ using AvatarTools.Obfuscation.Editor;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.Rendering;
 using VRC.SDK3.Avatars.Components;
 using Object = UnityEngine.Object;
 
@@ -34,6 +35,12 @@ namespace AvatarTools.Obfuscation.Validation
             Run("Tiny nonzero deltas are never approximated to zero", TinyShape);
             Run("Native viseme zero shapes retain their contracts", NativeEmptyShape);
             Run("Manual zero shapes and SDK proxy-bound shapes retain names", PreservedEmptyShapes);
+            Run("An Animator parameter with a shape-like name survives zero pruning", ShapeLikeAnimatorParameter);
+            Run("Removing zero-weight shapes preserves split vertex streams", PreserveSplitStreams);
+            Run("Synchronized groups retain independent curves in Conservative", () => SynchronizedGroups(ProtectionMode.Conservative));
+            Run("Synchronized groups retain independent curves in Aggressive", () => SynchronizedGroups(ProtectionMode.Aggressive));
+            Run("Shared clips obey each Animator root and excluded renderer", ScopedSynchronizedShapes);
+            Run("Experimental merging retains protected MMD tables", ProtectedSynchronizedShapes);
             Run("Equal dynamic curves merge without changing sampled geometry", () => SynchronizedShapes("equal"));
             Run("Different initial weights prevent dynamic merging", () => SynchronizedShapes("weights"));
             Run("Different animation curves prevent dynamic merging", () => SynchronizedShapes("curves"));
@@ -90,12 +97,15 @@ namespace AvatarTools.Obfuscation.Validation
             var marker = root.GetComponent<AvatarBuildObfuscator>(); marker.renameAssets = false;
             marker.embedOwnershipNotice = marker.embedBuildFingerprint = true;
             marker.rightsHolder = "Example holder"; marker.rightsContact = "https://example.org";
+            marker.userName = "avtr_12345678-1234-1234-1234-123456789abc";
             marker.usageRestrictions = "No redistribution";
             var report = Process(root); var copy = r.sharedMaterial;
             Check(copy != source && source.GetTag(GuardProcessor.NoticeTag, false, "") == "", "Source material tagged");
             string notice = copy.GetTag(GuardProcessor.NoticeTag, false, "");
             Check(notice.Contains(OwnershipNotice.Chinese) && notice.Contains(OwnershipNotice.English) && notice.Contains(OwnershipNotice.Japanese), "Three-language declaration missing");
             Check(notice.Contains("Example holder") && notice.Contains("No redistribution") && notice.Contains("has not verified"), "Owner declaration misrepresented");
+            Check(notice.Contains("Resource label: " + marker.userName.Substring(0, 32) + "\n") &&
+                !notice.Contains(marker.userName), "Notice discloses more than the public name prefix");
             Check(copy.GetTag(GuardProcessor.FingerprintTag, false, "") == report.BuildFingerprint, "Material fingerprint missing");
             Check(root.GetComponentsInChildren<Transform>(true).Any(t => t.name.Contains(report.BuildFingerprint)), "Hierarchy fingerprint missing");
             Check(!notice.Contains("Assets/") && !notice.Contains("Library/"), "Private source map leaked");
@@ -193,7 +203,8 @@ namespace AvatarTools.Obfuscation.Validation
             var r = Renderer(root, "Body", mesh); var clip = Clip("Body", "Empty"); Controller(root, clip);
             var before = Baked(r).vertices; var report = Process(root);
             Check(r.sharedMesh.blendShapeCount == (normalOnly ? 1 : 0), "Wrong zero-delta decision");
-            Check(report.PrunedEmptyShapes == (normalOnly ? 0 : 1), "Wrong prune count");
+            Check(report.PrunedEmptyShapes == (normalOnly ? 0 : 1) && report.RemovedEmptyShapeCurves == (normalOnly ? 0 : 1)
+                && report.RemovedMergedShapeCurves == 0, "Wrong prune count");
             Check(AnimationUtility.GetCurveBindings(root.GetComponent<Animator>().runtimeAnimatorController.animationClips.Single()).Length == (normalOnly ? 1 : 0), "Curve removal differs from shape removal");
             Check(mesh.blendShapeCount == 1 && AnimationUtility.GetCurveBindings(clip).Length == 1, "Source shape/curve changed");
             Check(Difference(before, Baked(r).vertices) < 1e-7f, "Pruning changed positions");
@@ -229,6 +240,184 @@ namespace AvatarTools.Obfuscation.Validation
                 else marker.preserveBlendShapes = new[] { "Empty" };
                 Check(Process(root).PrunedEmptyShapes == 0 && r.sharedMesh.GetBlendShapeIndex("Empty") == 0, "Preserved contract changed");
             }
+        }
+
+        private static void ShapeLikeAnimatorParameter()
+        {
+            const string name = "blendShape.Decoy";
+            var root = Root();
+            var marker = root.GetComponent<AvatarBuildObfuscator>();
+            marker.pruneEmptyBlendShapes = true;
+            marker.renameParameters = true;
+            var mesh = Mesh();
+            mesh.AddBlendShapeFrame("Decoy", 100, new Vector3[3], null, null);
+            var renderer = root.AddComponent<SkinnedMeshRenderer>();
+            renderer.sharedMesh = mesh;
+            var clip = Track(new AnimationClip { name = "DriveParameter" });
+            AnimationUtility.SetEditorCurve(clip, EditorCurveBinding.FloatCurve("", typeof(Animator), name),
+                AnimationCurve.Linear(0, 0, 1, 1));
+            var controller = Controller(root, clip);
+            controller.AddParameter(name, AnimatorControllerParameterType.Float);
+            var report = Process(root);
+            var output = (UnityEditor.Animations.AnimatorController)root.GetComponent<Animator>().runtimeAnimatorController;
+            var copied = output.animationClips.Single();
+            var bindings = AnimationUtility.GetCurveBindings(copied);
+            Check(report.PrunedEmptyShapes == 1 && renderer.sharedMesh.blendShapeCount == 0, "Empty mesh shape remained");
+            Check(bindings.Length == 1 && bindings[0].type == typeof(Animator) &&
+                bindings[0].propertyName == output.parameters.Single().name &&
+                Mathf.Approximately(AnimationUtility.GetEditorCurve(copied, bindings[0]).Evaluate(.5f), .5f),
+                "A parameter curve was mistaken for a mesh shape");
+            Check(mesh.blendShapeCount == 1 && controller.parameters.Single().name == name &&
+                AnimationUtility.GetCurveBindings(clip).Single().propertyName == name, "Original parameter graph changed");
+        }
+
+        private static void PreserveSplitStreams()
+        {
+            var root = Root();
+            var source = Track(new Mesh());
+            source.SetVertexBufferParams(3,
+                new VertexAttributeDescriptor(VertexAttribute.Position, VertexAttributeFormat.Float32, 3),
+                new VertexAttributeDescriptor(VertexAttribute.Normal, VertexAttributeFormat.Float32, 3, 1),
+                new VertexAttributeDescriptor(VertexAttribute.Color, VertexAttributeFormat.UNorm8, 4, 2));
+            source.SetVertexBufferData(new[] { Vector3.zero, Vector3.up, Vector3.right }, 0, 0, 3, 0);
+            source.SetVertexBufferData(Enumerable.Repeat(Vector3.forward, 3).ToArray(), 0, 0, 3, 1);
+            source.SetVertexBufferData(new uint[] { 1234, 5678, 9000 }, 0, 0, 3, 2);
+            source.triangles = new[] { 0, 1, 2 };
+            source.AddBlendShapeFrame("Unused", 100, new[] { Vector3.up, Vector3.right, Vector3.zero }, null, null);
+            var renderer = Renderer(root, "Clothes", source);
+            var report = Process(root);
+            var output = renderer.sharedMesh;
+            Check(report.FrozenShapes == 1 && output.blendShapeCount == 0 && source.blendShapeCount == 1, "Shape not removed on copy");
+            Check(output.GetVertexAttributes().SequenceEqual(source.GetVertexAttributes()), "Vertex layout changed");
+            using (var original = UnityEngine.Mesh.AcquireReadOnlyMeshData(source))
+            using (var copied = UnityEngine.Mesh.AcquireReadOnlyMeshData(output))
+                for (int i = 0; i < source.vertexBufferCount; i++)
+                    Check(original[0].GetVertexData<byte>(i).ToArray().SequenceEqual(copied[0].GetVertexData<byte>(i).ToArray()),
+                        "Vertex stream bytes changed");
+        }
+
+        private static void SynchronizedGroups(ProtectionMode mode)
+        {
+            var root = Root();
+            var marker = root.GetComponent<AvatarBuildObfuscator>();
+            marker.mergeSynchronizedBlendShapes = true;
+            marker.shuffleBlendShapeOrder = true;
+            marker.pruneEmptyBlendShapes = true;
+            marker.preserveBlendShapes = new[] { "Manual" };
+            string[] shapes = { "Upper", "Side", "Middle", "Corner", "Lower", "Manual", "Offset", "Partial" };
+            var mesh = Mesh();
+            for (int i = 0; i < shapes.Length; i++)
+            {
+                var dv = new Vector3[3]; var dn = new Vector3[3]; var dt = new Vector3[3];
+                dv[i % 3] = new Vector3(i * .01f, .05f, -.03f);
+                dn[(i + 1) % 3] = Vector3.right * .01f;
+                dt[(i + 2) % 3] = Vector3.up * .02f;
+                mesh.AddBlendShapeFrame(shapes[i], 100, dv, dn, dt);
+            }
+            var skin = Renderer(root, "Face", mesh);
+            for (int i = 0; i < shapes.Length; i++) skin.SetBlendShapeWeight(i, i == 6 ? 20 : 10);
+            var first = Clip("Face", shapes[0]);
+            var second = Clip("Face", shapes[0], "Second");
+            for (int i = 0; i < shapes.Length; i++)
+            {
+                var binding = EditorCurveBinding.FloatCurve("Face", typeof(SkinnedMeshRenderer), "blendShape." + shapes[i]);
+                float end = i == 1 || i == 3 ? 76 : 50;
+                AnimationUtility.SetEditorCurve(first, binding, AnimationCurve.Linear(0, 0, 1, end));
+                if (i != 7) AnimationUtility.SetEditorCurve(second, binding, AnimationCurve.Linear(0, end, 1, 0));
+            }
+            Controller(root, first).layers[0].stateMachine.AddState("Second").motion = second;
+            var before = Baked(skin);
+            var report = Process(root, mode);
+            var output = skin.sharedMesh;
+            Check(report.MergedShapeGroups == 2 && report.MergedShapePairs == 3 && output.blendShapeCount == 5 && report.ShapesAfter == 5 &&
+                output.GetBlendShapeIndex("Manual") >= 0, "Expected 3+2 to become two groups, leaving three independent inputs");
+            Check(report.RemovedEmptyShapeCurves == 0 && report.RemovedMergedShapeCurves == 6,
+                "Redundant synchronized curves were reported as empty shapes");
+            var after = Baked(skin);
+            Check(Difference(before.vertices, after.vertices) < 1e-5f && Difference(before.normals, after.normals) < 1e-5f &&
+                before.tangents.Zip(after.tangents, (x, y) => (x - y).magnitude).Max() < 1e-5f, "Initial pose changed");
+            var copies = root.GetComponent<Animator>().runtimeAnimatorController.animationClips;
+            foreach (var source in new[] { first, second })
+            {
+                var original = AnimationUtility.GetCurveBindings(source);
+                Check(original.Length == (source == first ? 8 : 7), "Source clip changed");
+                var copy = copies.Single(c => AnimationUtility.GetCurveBindings(c).Length == original.Length - 3);
+                var bindings = AnimationUtility.GetCurveBindings(copy);
+                foreach (var binding in bindings)
+                    Check(binding.path == skin.name && output.GetBlendShapeIndex(binding.propertyName.Substring(11)) >= 0,
+                        "Invalid binding after group merge");
+                foreach (var t in new[] { 0f, .37f, 1f })
+                {
+                    skin.sharedMesh = mesh;
+                    for (int i = 0; i < shapes.Length; i++) skin.SetBlendShapeWeight(i, 0);
+                    foreach (var binding in original)
+                        skin.SetBlendShapeWeight(mesh.GetBlendShapeIndex(binding.propertyName.Substring(11)),
+                            AnimationUtility.GetEditorCurve(source, binding).Evaluate(t));
+                    var expected = Baked(skin);
+                    skin.sharedMesh = output;
+                    for (int i = 0; i < output.blendShapeCount; i++) skin.SetBlendShapeWeight(i, 0);
+                    foreach (var binding in bindings)
+                        skin.SetBlendShapeWeight(output.GetBlendShapeIndex(binding.propertyName.Substring(11)),
+                            AnimationUtility.GetEditorCurve(copy, binding).Evaluate(t));
+                    var actual = Baked(skin);
+                    Check(Difference(expected.vertices, actual.vertices) < 1e-5f &&
+                        Difference(expected.normals, actual.normals) < 1e-5f &&
+                        expected.tangents.Zip(actual.tangents, (x, y) => (x - y).magnitude).Max() < 1e-5f,
+                        "A grouped curve changed the sampled pose");
+                }
+            }
+            Check(mesh.blendShapeCount == 8, "Source mesh changed");
+        }
+
+        private static void ScopedSynchronizedShapes()
+        {
+            var root = Root();
+            var marker = root.GetComponent<AvatarBuildObfuscator>();
+            marker.mergeSynchronizedBlendShapes = true;
+            var clip = Clip("Face", "Upper");
+            foreach (string shape in new[] { "Middle", "Lower" })
+                AnimationUtility.SetEditorCurve(clip, EditorCurveBinding.FloatCurve("Face", typeof(SkinnedMeshRenderer),
+                    "blendShape." + shape), AnimationCurve.Linear(0, 0, 1, 50));
+            var mesh = Mesh("Upper", "Middle", "Lower");
+            var skins = new SkinnedMeshRenderer[3];
+            for (int i = 0; i < skins.Length; i++)
+            {
+                var owner = new GameObject("Owner" + i);
+                owner.transform.SetParent(root.transform, false);
+                skins[i] = Renderer(owner, "Face", mesh);
+                var controller = Controller(owner, clip);
+                if (i == 1)
+                    controller.layers[0].stateMachine.AddState("Independent").motion = Clip("Face", "Lower", "Independent");
+            }
+            marker.excludedRenderers = new[] { skins[2] };
+            var report = Process(root);
+            Check(report.MergedShapeGroups == 2 && report.MergedShapePairs == 3, "Merges leaked across Animator roots");
+            for (int i = 0; i < skins.Length; i++)
+            {
+                var skin = skins[i];
+                var runtime = skin.GetComponentInParent<Animator>().runtimeAnimatorController;
+                var curves = runtime.animationClips.Select(AnimationUtility.GetCurveBindings).OrderByDescending(x => x.Length).First();
+                Check(skin.sharedMesh.blendShapeCount == i + 1 && curves.Length == i + 1 &&
+                    curves.All(b => b.path == skin.name && skin.sharedMesh.GetBlendShapeIndex(b.propertyName.Substring(11)) >= 0),
+                    "Broken per-root mapping at index " + i);
+            }
+            Check(mesh.blendShapeCount == 3 && AnimationUtility.GetCurveBindings(clip).Length == 3, "Shared sources changed");
+        }
+
+        private static void ProtectedSynchronizedShapes()
+        {
+            var root = Root();
+            var marker = root.GetComponent<AvatarBuildObfuscator>();
+            marker.mergeSynchronizedBlendShapes = true;
+            var skin = Renderer(root, "Body", Mesh("blink", "DriveOne", "DriveTwo", "DriveThree"));
+            var clip = Clip("Body", "DriveOne");
+            foreach (string name in new[] { "DriveTwo", "DriveThree" })
+                AnimationUtility.SetEditorCurve(clip, EditorCurveBinding.FloatCurve("Body", typeof(SkinnedMeshRenderer),
+                    "blendShape." + name), AnimationCurve.Linear(0, 0, 1, 50));
+            Controller(root, clip);
+            var report = Process(root, ProtectionMode.Aggressive);
+            Check(report.MergedShapeGroups == 0 && skin.sharedMesh.blendShapeCount == 4 &&
+                skin.sharedMesh.GetBlendShapeIndex("blink") == 0 && skin.name == "Body", "MMD contract changed");
         }
 
         private static void SynchronizedShapes(string variant)

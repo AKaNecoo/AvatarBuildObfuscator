@@ -11,10 +11,14 @@ VRChat Avatar 构建时混淆工具，自动处理 NDMF 构建副本，不覆盖
 可从[软件包仓库页](https://akanecoo.github.io/AvatarBuildObfuscator/)安装并由 ALCOM／VCC／VCL 更新；Git 或 `.unitypackage` 请只选一种安装方式，迁移步骤见仓库说明。
 
 1. 在 **Hierarchy** 选中 Avatar 根对象，在右侧 **Inspector** 底部点击 **Add Component（添加组件）**，搜索并选择 **Avatar Build Obfuscator**。
-2. 填写用户名并选择保守或激进模式。新组件默认读取已有 Avatar ID，可自行修改。该值的前缀（最多 32 字符）会公开出现在构建产物名称中，不希望公开时请更换。
+2. 填写用户名并选择保守或激进模式。新组件默认读取已有 Avatar ID，可自行修改。该值的前缀（最多 32 字符）会出现在混淆名称和材质中的授权声明里，不希望公开时请更换。
 3. 使用 VRChat SDK 正常构建；源工程名称保持原样。
 
-组件可打开可搜索的构建报告、核对声明与指纹，或生成临时副本做构建对照。关闭对照窗口会清理临时产物；采样检查不代替 VRChat 内测试。支持蒙皮骨骼索引表重排、按 Renderer 保留处理项，以及不含身份信息的设置预设。
+报告中的 **形变依赖** 可按 ABO 处理前的名称、路径或动画片段查找形变，查看 SDK 引用、MMD 名称推断和处理结果。外部引用可能无法检测。报告仅存于工程 Library，分享前请检查内容。
+
+打开 **包大小与贴图显存**，可按阶段查看贴图副本、共享引用和 UV 旋转带来的变化。显存按 Texture2D 格式和全部 Mip 估算。手动选择两个同模型、同平台、同压缩设置的 `.vrca` 文件可比较本地包大小。
+
+组件可打开可搜索的构建报告、核对声明与指纹，或生成临时副本做构建对照。对照检查可切换姿势、筛选差异并定位部件，橙圈标出最大位置差或法线差。关闭窗口后清理副本，实际功能仍需在 VRChat 内测试。支持蒙皮骨骼索引表重排、按 Renderer 保留处理项，以及不含身份信息的设置预设。
 
 支持“用户名＋`Ì/Í/Î/Ï`”名称混淆、固定／未使用 BlendShape 烘焙移除，以及形变、同级对象和顶点顺序重排。保守保护未知依赖，激进允许未知兼容风险。
 
@@ -26,7 +30,9 @@ VRChat Avatar 构建时混淆工具，自动处理 NDMF 构建副本，不覆盖
 
 混淆可能增加 Avatar 的下载大小，增幅因模型和选项而异；实验性贴图旋转可能进一步增大体积。上传前请查看 SDK 构建统计。
 
-需要 MMD 表情时，请保持“允许混淆 MMD 表情”和“允许混淆 MMD 对象名”均关闭。对象改名会改变 Body 等路径，已在实际 MMD 世界中确认可导致表情失效。保守保留兼容网格整表；激进保留匹配名称、全部形变数据和索引，同时混淆其余名称。规则含日文／汉字、Blink、a 等；非标准世界的额外名称仍需实测。
+**配件形变改名**（实验）仅在激进模式下生效。保持两个 MMD 开关关闭，在此项中添加配件的 Skinned Mesh Renderer，勾选因日文或汉字等字符被保留的名称。只选择不依赖外部控制的形变，手动保留优先。
+
+需要 MMD 表情时，请保持“允许混淆 MMD 表情”和“允许混淆 MMD 对象名”均关闭。对象改名会改变 Body 等路径，已在实际 MMD 世界中确认可导致表情失效。保守保留兼容网格整表；激进默认保留匹配名称、全部形变数据和索引，同时混淆其余名称。规则含日文／汉字、Blink、a 等；非标准世界的额外名称仍需实测。
 
 Git／安装包可在组件内检查和安装更新；VPM 安装请在 ALCOM／VCC／VCL 中更新。自动安装默认关闭。混淆不保证防提取，贴图、最终几何和必要动态形变仍可提取。
 
@@ -39,10 +45,14 @@ Build-time obfuscation for VRChat avatars. NDMF processes a build copy without o
 Install from the [package repository page](https://akanecoo.github.io/AvatarBuildObfuscator/) and update through ALCOM/VCC/VCL. Use only one installation route; see the repository guide when migrating from Git or a unitypackage.
 
 1. Select the avatar root in **Hierarchy**. Click **Add Component** at the bottom of **Inspector**, then search for and select **Avatar Build Obfuscator**.
-2. Enter your username and choose Conservative or Aggressive. New components default to an existing avatar ID. Up to 32 characters become a visible prefix in build output names; change the value if you do not want to publish it.
+2. Enter your username and choose Conservative or Aggressive. New components default to an existing avatar ID. Up to 32 characters appear in generated names and embedded material notices. Change the value before building if you want to keep it private.
 3. Build normally with the VRChat SDK; original project names stay unchanged.
 
-Open searchable build reports, inspect notices/fingerprints, or compare temporary builds from the component. Closing the comparison window cleans temporary output; sampled checks do not replace VRChat testing. Supports skin bone-palette permutation, per-renderer preservation and identity-free operation presets.
+Open **BlendShape dependencies** in the report to search by input name, path or clip. Check SDK references, MMD name hints and processing results. External bindings can go undetected. Review the local report in the project Library before sharing it.
+
+Open **Bundle size and texture memory** to check texture copies, shared references and UV rotations by stage. The estimate uses the Texture2D format and all mip levels. Select two local `.vrca` files built for the same avatar, platform and compression settings to compare file sizes.
+
+Open searchable build reports, inspect notices/fingerprints, or compare temporary builds from the component. Switch poses and filter issues to inspect matched parts. An orange ring marks the largest position or normal difference. Closing the window removes the copies. Test in VRChat as well. Supports skin bone-palette permutation, per-renderer preservation and identity-free operation presets.
 
 Supports username + `Ì/Í/Î/Ï` names, baking/removing supported fixed or unused BlendShapes, and morph/sibling/vertex order shuffling. Conservative protects unknown dependencies; Aggressive accepts unknown compatibility risks.
 
@@ -54,7 +64,9 @@ Experimental rotation covers selected lilToon 2.4.1, Poiyomi 10.0.27 and UnlitWF
 
 Obfuscation may increase the avatar's download size; the amount depends on the model and enabled options. Experimental texture rotation may increase it further. Check the SDK build statistics before uploading.
 
-For MMD expressions, keep both **Obfuscate MMD expressions** and **Rename MMD objects** off. Renaming objects changes paths such as Body; client testing confirmed missing expressions in an MMD world. Conservative retains the whole matching shape table; Aggressive keeps matching names, all frame data and indices while renaming other shapes. Rules include Japanese/Chinese characters, Blink and a; nonstandard worlds may require extra names.
+**Rename accessory shapes** is experimental and requires Aggressive mode. Leave both MMD options off, add the accessory’s Skinned Mesh Renderer and select names kept because of their characters, such as Japanese kana or kanji. Avoid names used by external controls. Manual preservation takes priority.
+
+For MMD expressions, keep both **Obfuscate MMD expressions** and **Rename MMD objects** off. Renaming objects changes paths such as Body; client testing confirmed missing expressions in an MMD world. Conservative retains the whole matching shape table. By default, Aggressive keeps matching names, all frame data and indices while renaming other shapes. Rules include Japanese/Chinese characters, Blink and a; nonstandard worlds may require extra names.
 
 Choose the display language in the component. Git/unitypackage installs can check and install updates there; update VPM installs in ALCOM/VCC/VCL. Automatic installation defaults off. Textures, final geometry and required dynamic shapes remain extractable.
 
@@ -67,10 +79,14 @@ VRChat アバターのビルド時難読化ツールです。NDMF がコピー�
 [パッケージリポジトリのページ](https://akanecoo.github.io/AvatarBuildObfuscator/)から導入し、ALCOM／VCC／VCL で更新できます。導入方式は一つだけ使用してください。Git や unitypackage からの移行はリポジトリの説明をご確認ください。
 
 1. **Hierarchy** でルートを選択し、右側の **Inspector** 下部で **Add Component（コンポーネントを追加）** をクリックします。**Avatar Build Obfuscator** を検索して選びます。
-2. ユーザー名と保守／積極モードを設定します。新規追加時は既存の Avatar ID が初期値になります。先頭部分（最大32文字）はビルド結果の名前に表示されるため、公開したくない場合は変更してください。
+2. ユーザー名と保守／積極モードを設定します。新規追加時は既存の Avatar ID が初期値になります。先頭部分（最大32文字）は生成名とマテリアルに埋め込む許諾声明に使われるため、公開したくない場合は変更してください。
 3. VRChat SDK で通常どおりビルドします。元の名前は変わりません。
 
-コンポーネントからレポート検索・声明と識別子の照合・一時ビルド比較ができます。比較ウィンドウを閉じると一時出力を削除します。検査は VRChat 内のテストの代わりにはなりません。ボーン表並べ替え・Renderer ごとの保持・名義情報を含まないプリセットに対応します。
+レポートの **ブレンドシェイプの参照** では、ABO 処理前の名前・パス・クリップ名で検索し、SDK 参照、名前による MMD 推定、処理結果を確認できます。外部参照は検出できない場合があります。レポートはプロジェクトの Library にのみ保存されます。共有前に内容をご確認ください。
+
+**バンドルサイズとテクスチャメモリ** で、各段階のテクスチャのコピー、共有参照、UV 回転による変化を確認できます。メモリは Texture2D の形式と全 Mip から推定します。同じアバター・プラットフォーム・圧縮設定でビルドしたローカルの `.vrca` ファイルを 2 つ選ぶと、サイズを比較できます。
+
+コンポーネントからレポート検索・声明と識別子の照合・一時ビルド比較ができます。ポーズを切り替え、差分を絞り込んで対象を確認できます。位置または法線の差が最大の点をオレンジの円で示します。ウィンドウを閉じると一時コピーを削除します。検査は VRChat 内のテストの代わりにはなりません。ボーン表並べ替え・Renderer ごとの保持・名義情報を含まないプリセットに対応します。
 
 「ユーザー名＋`Ì/Í/Î/Ï`」の名前、対応可能な固定・未使用 BlendShape のベイクと除去、形状・兄弟・頂点順の並べ替えに対応します。保守は未知の依存を保護し、積極は未知の互換性リスクを許容します。
 
@@ -82,7 +98,9 @@ VRChat アバターのビルド時難読化ツールです。NDMF がコピー�
 
 難読化によりアバターのダウンロードサイズが増える場合があります。増加量はモデルや設定によって異なり、実験的なテクスチャ回転でさらに増える場合があります。アップロード前に SDK のビルド統計をご確認ください。
 
-MMD 表情が必要な場合は「MMD 表情を難読化」と「MMD オブジェクト名を変更」を両方オフにしてください。改名すると Body などのパスが変わり、実際の MMD ワールドで表情が動作しなくなることが確認されています。保守は対象メッシュの全形状を保持し、積極は一致する名前と全データ・インデックスを保持しながら他の形状を改名します。日本語・漢字や Blink・a などが対象で、独自ワールドの追加名は実測が必要です。
+実験機能の **アクセサリーの形状名を変更** は積極モードでのみ有効です。MMD の両項目をオフにしたまま、アクセサリーの Skinned Mesh Renderer を追加し、かな・漢字などの文字種によって保持された名前を選びます。外部から制御する形状は選ばないでください。手動の保持設定が優先されます。
+
+MMD 表情が必要な場合は「MMD 表情を難読化」と「MMD オブジェクト名を変更」を両方オフにしてください。改名すると Body などのパスが変わり、実際の MMD ワールドで表情が動作しなくなることが確認されています。保守は対象メッシュの全形状を保持し、積極は既定で一致する名前と全データ・インデックスを保持しながら他の形状を改名します。日本語・漢字や Blink・a などが対象で、独自ワールドの追加名は実測が必要です。
 
 コンポーネントで言語を選べます。Git／unitypackage の更新はコンポーネントから、VPM の更新は ALCOM／VCC／VCL から行います。自動インストールは初期状態でオフです。テクスチャ、最終形状、必要な動的形状は抽出可能です。
 
@@ -92,7 +110,7 @@ Git の `#main`／`#beta` は個別に更新されます。安定版へ切り替
 
 **Unity 2022.3 · Avatar SDK 3.7.0+ · NDMF 1.14.8+** (minimum / 最低要求 / 最低動作環境)
 
-**Unity 6.0 (6000.0.67f1) · Avatar SDK 3.11.0-beta.1** (Windows builds verified / 已验证 Windows 构建 / Windows ビルド検証済み)
+**Unity 6.0** (Windows avatar builds verified / 已验证 Windows Avatar 构建 / Windows 向けアバターのビルドを確認済み)
 
 [Installation and full documentation / 安装与完整说明 / 導入・詳細](https://github.com/AKaNecoo/AvatarBuildObfuscator)
 

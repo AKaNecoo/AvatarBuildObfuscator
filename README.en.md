@@ -21,7 +21,7 @@
 
 The minimum requirements are **Unity 2022.3, Avatar SDK 3.7.0+ and NDMF 1.14.8+**. Install the SDK and [NDMF](https://github.com/bdunderscore/ndmf) in your package manager first.
 
-Windows avatar builds were also verified on **Unity 6.0 (6000.0.67f1)** with [VRChat Avatar SDK 3.11.0-beta.1](https://ask.vrchat.com/t/developer-update-19-november-2026/49409).
+Windows avatar builds have also been verified on **Unity 6.0**.
 
 **[ALCOM](https://vrc-get.anatawa12.com/zh-hans/alcom/) / [VCC](https://vrchat.com/home/download) / [VCL](https://start.gamemode1.com/pages/vrclearnlauncher/) (recommended)**
 
@@ -68,18 +68,21 @@ Use `#beta` for test releases.
 
 - The component supports Simplified Chinese, English and Japanese. Switch operations independently or use preservation lists to skip selected Renderer operations.
 - **Subtree mode overrides** let body, clothing and accessories use separate modes. Presets store only operation switches and mode. See the [implementation guide](ARCHITECTURE.md) for shared-resource and other detailed rules.
-- **Show latest build report** searches processing records and preservation reasons, and checks notices/fingerprints. Console messages prefixed with `[Avatar Build Obfuscator]` also report processing counts and preservation reasons.
-- **Test build and comparison** creates temporary copies for sampled checks and cleans them when the window closes; sampling does not replace VRChat functionality tests.
-- Experimental **UV/texture rotation** and **synchronized-shape merging** default off. See the [compatibility matrix](ARCHITECTURE.md#exact-pruning-and-experimental-transforms) for supported configurations.
+- **Show latest build report** shows name coverage and stage timings. Filter objects, BlendShapes and resources without a matching rename, or check notices and fingerprints.
+- Open **BlendShape dependencies** in the report to search by input name, path or clip. Check SDK references, MMD name hints and processing results. External bindings can go undetected. Review the local report in the project Library before sharing it.
+- Open **Bundle size and texture memory** to check texture copies, shared references and UV rotations by stage. The estimate uses the Texture2D format and all mip levels. Select two local `.vrca` files built for the same avatar, platform and compression settings to compare file sizes.
+- **Test build and comparison** checks bindings, skinning and BlendShapes on temporary copies. Switch between the initial, torso, arm and leg views. Filter issues by category and select one to inspect matching parts. An orange ring marks the largest position or normal difference. Close the window to clear the copies. Test in VRChat as well.
+- **Rename accessory shapes** is experimental and requires Aggressive mode. Leave both MMD options off, add the accessory’s Skinned Mesh Renderer and select names kept because of their characters, such as Japanese kana or kanji. Avoid names used by external controls. Manual preservation takes priority.
+- Experimental **UV/texture rotation** and **synchronized-shape merging** default off. Merging can combine multiple single-frame shapes with identical initial weights and matching curves in every known clip. See the [compatibility matrix](ARCHITECTURE.md#exact-pruning-and-experimental-transforms) for supported configurations.
 
 </details>
 
 ## Notes
 
-- **Public prefix:** Up to 32 characters of your username appear in build output names. New components default to an existing avatar ID; edit it freely, or enter a username if no ID exists. Change it before building if you do not want to publish that value.
-- **Download size:** Obfuscation may increase the avatar's download size, and experimental texture rotation may increase it further. Check the SDK build statistics before uploading.
-- **Protection limits:** Obfuscation does not guarantee protection against extraction. Texture pixels, final geometry and required dynamic BlendShapes remain extractable.
-- **Authorization notice:** Declared rights holders and contacts are published with the notice. It does not authenticate ownership or guarantee that AI will refuse to assist in reverse-engineering the model.
+- **Public prefix** — Up to 32 characters of your username appear in generated names and embedded material notices. New components default to the existing avatar ID. Enter a username if there is no ID or you prefer to keep it private.
+- **Download size** — Obfuscation may increase the avatar's download size, and experimental texture rotation may increase it further. Check the SDK build statistics before uploading.
+- **Protection limits** — Obfuscation does not guarantee protection against extraction. Texture pixels, final geometry and required dynamic BlendShapes remain extractable.
+- **Authorization notice** — The holder, contact information and additional terms you enter are public. The notice cannot verify identity or guarantee that AI will refuse to assist with reverse engineering the model.
 
 ## Update
 

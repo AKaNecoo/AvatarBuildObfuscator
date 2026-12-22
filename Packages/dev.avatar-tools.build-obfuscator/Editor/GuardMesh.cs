@@ -18,34 +18,52 @@ namespace AvatarTools.Obfuscation.Editor
             var renderers = root.GetComponentsInChildren<Renderer>(true);
             // A custom shader may depend on SV_VertexID without a serialized reference.
             // Only the audited engine shaders qualify for Conservative permutation.
-            bool auditedShaders = renderers.SelectMany(r => r.sharedMaterials).Where(m => m != null).All(m =>
-                (AssetDatabase.GetAssetPath(m.shader) == "Resources/unity_builtin_extra" ||
-                 AssetDatabase.GetAssetPath(m.shader) == "Library/unity default resources") &&
-                (m.shader.name == "Standard" || m.shader.name == "Unlit/Texture" || m.shader.name == "Unlit/Color"));
-            if (!settings.HasSubtreeOverrides && settings.Mode == ProtectionMode.Conservative && !auditedShaders)
+            if (!settings.HasSubtreeOverrides && settings.Mode == ProtectionMode.Conservative && !AuditedVertexShaders(renderers))
             { report.Note("顶点重排：保守模式保留未确认顶点 ID 依赖的自定义 Shader 网格"); return; }
+            var usersByMesh = renderers.ToLookup(RenderMesh);
+            var extraStreams = new HashSet<Mesh>();
+            foreach (var renderer in renderers.OfType<MeshRenderer>())
+            {
+                var stream = renderer.additionalVertexStreams;
+                if (stream == null) continue;
+                extraStreams.Add(stream);
+                extraStreams.Add(RenderMesh(renderer));
+            }
+            if (extraStreams.Count != 0 && (unknownDriver || hasAnimatedMeshReferences))
+            {
+                report.Note("顶点重排：额外顶点流与动态网格引用可能共享索引，保留全部网格顺序");
+                return;
+            }
             var clothMeshes = new HashSet<Mesh>(root.GetComponentsInChildren<Cloth>(true)
                 .Select(c => c.GetComponent<SkinnedMeshRenderer>()).Where(r => r != null).Select(r => r.sharedMesh));
             foreach (var mesh in owned.OfType<Mesh>().ToArray())
             {
-                if (settings.HasSubtreeOverrides)
-                {
-                    var users = renderers.Where(r => RenderMesh(r) == mesh).ToArray();
-                    if (users.Any(r => settings.ModeFor(r) == ProtectionMode.Conservative) &&
-                        !users.SelectMany(r => r.sharedMaterials).Where(m => m != null).All(m => m.shader != null &&
-                            (AssetDatabase.GetAssetPath(m.shader) == "Resources/unity_builtin_extra" ||
-                             AssetDatabase.GetAssetPath(m.shader) == "Library/unity default resources") &&
-                            (m.shader.name == "Standard" || m.shader.name == "Unlit/Texture" || m.shader.name == "Unlit/Color")))
-                    { report.Note("顶点重排：共享网格的保守子树保留未验证Shader索引依赖"); continue; }
-                }
-                if (renderers.Any(r => RenderMesh(r) == mesh && settings.PreserveVertexOrder.Contains(r)))
+                var users = usersByMesh[mesh];
+                if (settings.HasSubtreeOverrides && users.Any(r => settings.ModeFor(r) == ProtectionMode.Conservative) &&
+                    !AuditedVertexShaders(users))
+                { report.Note("顶点重排：共享网格的保守子树保留未验证Shader索引依赖"); continue; }
+                if (users.Any(settings.PreserveVertexOrder.Contains))
                 { report.Note("顶点重排：共享网格中存在手动保留的 Renderer"); continue; }
                 if (mesh.vertexCount < 2) continue;
-                if (!mesh.isReadable || clothMeshes.Contains(mesh) || renderers.OfType<MeshRenderer>().Any(r => r.additionalVertexStreams != null))
+                if (!mesh.isReadable || clothMeshes.Contains(mesh) || extraStreams.Contains(mesh) ||
+                    extraStreams.Count != 0 && !users.Any())
                 { report.Note("顶点重排：不可读网格、Cloth 或额外顶点流保持顺序"); continue; }
                 ReorderMesh(mesh);
                 report.ReorderedMeshes++;
             }
+        }
+
+        private static bool AuditedVertexShaders(IEnumerable<Renderer> renderers)
+        {
+            foreach (var material in renderers.SelectMany(r => r.sharedMaterials).Where(m => m != null).Distinct())
+            {
+                var shader = material.shader;
+                if (shader == null) return false;
+                var path = AssetDatabase.GetAssetPath(shader);
+                if (path != "Resources/unity_builtin_extra" && path != "Library/unity default resources") return false;
+                if (shader.name != "Standard" && shader.name != "Unlit/Texture" && shader.name != "Unlit/Color") return false;
+            }
+            return true;
         }
 
         private void ReorderMesh(Mesh mesh)
@@ -115,17 +133,44 @@ namespace AvatarTools.Obfuscation.Editor
                 }
                 finally { outputCounts.Dispose(); outputWeights.Dispose(); }
             }
-            var frames = new List<Tuple<string, float, Vector3[], Vector3[], Vector3[]>>();
-            for (int shape = 0; shape < mesh.blendShapeCount; shape++)
-                for (int frame = 0; frame < mesh.GetBlendShapeFrameCount(shape); frame++)
+            if (mesh.blendShapeCount > 0) ReorderShapeFrames(mesh, order);
+        }
+
+        // Read from an independent mesh so we can append each frame immediately.
+        // Keeping dense managed arrays for every frame costs 36 bytes per vertex per frame.
+        private static void ReorderShapeFrames(Mesh mesh, int[] order)
+        {
+            var source = UnityEngine.Object.Instantiate(mesh);
+            try
+            {
+                int count = order.Length;
+                var positions = new Vector3[count];
+                var normals = new Vector3[count];
+                var tangents = new Vector3[count];
+                var outPositions = new Vector3[count];
+                var outNormals = new Vector3[count];
+                var outTangents = new Vector3[count];
+                mesh.ClearBlendShapes();
+                for (int shape = 0; shape < source.blendShapeCount; shape++)
                 {
-                    var v = new Vector3[count]; var n = new Vector3[count]; var t = new Vector3[count];
-                    mesh.GetBlendShapeFrameVertices(shape, frame, v, n, t);
-                    frames.Add(Tuple.Create(mesh.GetBlendShapeName(shape), mesh.GetBlendShapeFrameWeight(shape, frame),
-                        order.Select(i => v[i]).ToArray(), order.Select(i => n[i]).ToArray(), order.Select(i => t[i]).ToArray()));
+                    string name = source.GetBlendShapeName(shape);
+                    int frames = source.GetBlendShapeFrameCount(shape);
+                    for (int frame = 0; frame < frames; frame++)
+                    {
+                        source.GetBlendShapeFrameVertices(shape, frame, positions, normals, tangents);
+                        for (int i = 0; i < count; i++)
+                        {
+                            int original = order[i];
+                            outPositions[i] = positions[original];
+                            outNormals[i] = normals[original];
+                            outTangents[i] = tangents[original];
+                        }
+                        mesh.AddBlendShapeFrame(name, source.GetBlendShapeFrameWeight(shape, frame),
+                            outPositions, outNormals, outTangents);
+                    }
                 }
-            mesh.ClearBlendShapes();
-            foreach (var frame in frames) mesh.AddBlendShapeFrame(frame.Item1, frame.Item2, frame.Item3, frame.Item4, frame.Item5);
+            }
+            finally { UnityEngine.Object.DestroyImmediate(source); }
         }
     }
 }

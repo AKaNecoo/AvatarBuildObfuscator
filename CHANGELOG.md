@@ -1,5 +1,71 @@
 # Changelog
 
+## 0.8.9 — 2026-12-22
+
+- Fix menu and Animator parameter links when asset renaming is off, protect parameters named with the `blendShape.` prefix, and handle accessories that share a Humanoid bone name.
+- Allow selected accessory BlendShapes to be renamed in Aggressive mode. Extend optional merging to groups of identically driven shapes. MMD obfuscation remains off by default.
+- Compare Humanoid bindings and poses, replay sampled shapes and locate differences on temporary build copies.
+- Show name coverage, retention reasons, BlendShape dependencies and per-stage texture memory estimates in local reports. Compare two local `.vrca` file sizes.
+- Reduce repeated scans and stream BlendShape frames during vertex reordering. Support verified copies of readable DXT1 and DXT5 Crunch textures on Unity 6.0 Windows x64 with Direct3D 11.
+
+## 0.8.9-beta.10 — 2026-12-21
+
+- Compare estimated texture memory across build stages. Inspect shared references, copies, UV rotations and textures added late in the build.
+- Compare the sizes of two local .vrca files selected in the report window.
+
+## 0.8.9-beta.9 — 2026-12-20
+
+- Add a searchable BlendShape dependency view to local build reports. Inspect input names, paths, clip roots, SDK references and the action taken for each shape.
+- Separate observed references from MMD name hints, manual rules and ambiguous bindings. Existing obfuscation defaults are unchanged.
+- Resolve a Unity Inspector method name collision and update deprecated calls in the Editor test helpers.
+
+## 0.8.9-beta.8 — 2026-12-20
+
+- Allow exact accessory BlendShape names kept by the character-range rule to be selected for renaming in Aggressive mode. The list starts empty.
+- Distinguish character-based MMD precautions in the build report and show how many selected accessory shapes were renamed.
+
+## 0.8.9-beta.7 — 2026-12-20
+
+- Filter comparison results by category and locate matching renderers or Humanoid bones on the temporary copies.
+- Switch poses and replay sampled BlendShapes without rebuilding. Show the largest position or normal difference in both previews.
+- Record structured issues in the local diagnostics JSON alongside the existing text messages.
+
+## 0.8.9-beta.6 — 2026-12-19
+
+- Compare Humanoid bindings, scale and skinning references in the test window. Optionally sample torso, arm and leg poses, with separate results for each group.
+- Distinguish insufficient samples from differences and count inactive SDK muscle mask placeholders separately.
+- Reuse two mesh buffers during comparisons and clear stale previews when the selected avatar changes.
+
+## 0.8.9-beta.5 — 2026-12-19
+
+- Fix Humanoid rebuilds blocked by accessories sharing a bone name. Resolve single-root rigs against the original Animator and check all bone bindings after rebinding.
+- Show the rule that retained a hierarchy path, including skinning, Humanoid fallback, ambiguous names, reserved paths and serialized references.
+
+## 0.8.9-beta.4 — 2026-12-19
+
+- Rename verified independent copies of readable DXT1 and DXT5 Crunch textures saved by NDMF during Windows x64 builds on Unity 6.0 with Direct3D 11. Retain the original reference if verification fails.
+- Report verified Crunch copies and let users hide unmatched resources named exactly `(Clone)` without changing coverage totals.
+
+## 0.8.9-beta.3 — 2026-12-19
+
+- Reduce serialized property traversal while preserving animation and material references. Handle cycles in managed references.
+- Measure output name coverage for objects, BlendShape slots and resources. Filter unmatched names and source references.
+- Report SDK-stage time spent rechecking copied resources, refreshing metadata and saving generated assets.
+
+## 0.8.9-beta.2 — 2026-12-18
+
+- Fix accidental removal or remapping of Animator parameters whose names begin with `blendShape.`.
+- Merge groups of identically driven single-frame shapes with the existing opt-in setting. Sample the entire group during comparison and report reductions separately from empty shapes.
+- Index animation bindings once per build, skip zero-weight baking and retain unchanged base vertex streams.
+
+## 0.8.9-beta.1 — 2026-12-18
+
+- Keep local menu controls and Animator parameters linked when asset renaming is off.
+- Limit the username in material notices to the public name prefix. Preserve unsaved source assets during build comparisons.
+- Stream BlendShape frames during vertex reordering and isolate meshes with additional vertex streams.
+- Check nested Animator bindings, sample synchronized shape pairs and verify rotated compressed textures at every mip.
+- Filter retained names by reason and keep separate reports for builds with the same fingerprint.
+
 ## 0.8.8 — 2026-11-30
 
 - Promote the tested 0.8.8-beta.1 fix for missing Animator audio references in Unity 6.0 Windows builds.
@@ -9,7 +75,7 @@
 
 - Preserve Animator audio references in Unity 6.0 Windows builds that mix imported audio and textures by using one native copy route per build.
 
-## 0.8.7 (withdrawn) — 2026-11-23
+## 0.8.7 — 2026-11-23 (Release withdrawn)
 
 - Preserve network-synced parameter names and their PhysBone families in both modes. Keep readable source and names for Thry/Poiyomi shaders that are still unlocked at SDK completion.
 - Reduce repeated hierarchy lookups, resource scans and eligible Unity 6.0 Windows texture imports. Show stage timings and texture copy counts in build reports.

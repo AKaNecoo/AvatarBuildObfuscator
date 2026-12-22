@@ -48,7 +48,6 @@ namespace AvatarTools.Obfuscation.Editor
                 {
                     readable = new Texture2D(source.width, source.height, source.format, source.mipmapCount, linear);
                     Graphics.CopyTexture(source, readable);
-                    readable.Apply(false, false);
                     input = readable;
                 }
                 copy = new Texture2D(source.width, source.height, source.format, source.mipmapCount, linear);
@@ -59,6 +58,9 @@ namespace AvatarTools.Obfuscation.Editor
                     copy.SetPixelData(TextureBlockRotation.RotateMip(data, Math.Max(1, source.width >> mip), Math.Max(1, source.height >> mip), format), mip);
                 }
                 copy.Apply(false, !source.isReadable);
+                // A GPU copy from an unreadable texture need not populate CPU bytes.
+                // Commit the block permutation only if the GPU sees the exact rotated image.
+                if (!source.isReadable) VerifyRotatedMips(source, copy);
                 ConfigureRotatedTexture(source, copy);
                 return copy;
             }
@@ -72,6 +74,29 @@ namespace AvatarTools.Obfuscation.Editor
                     else source.requestedMipmapLevel = previousRequest;
                 }
             }
+        }
+
+        private static void VerifyRotatedMips(Texture2D source, Texture2D copy)
+        {
+            var reader = CreateMipReader();
+            try
+            {
+                for (int mip = 0; mip < source.mipmapCount; mip++)
+                {
+                    if (source.streamingMipmaps && source.loadedMipmapLevel != 0)
+                        throw new InvalidOperationException("Streaming mip residency changed");
+                    var input = ReadRgbaMip(source, mip, reader);
+                    var output = ReadRgbaMip(copy, mip, reader);
+                    for (int i = 0; i < input.Length; i += 4)
+                    {
+                        int opposite = input.Length - i - 4;
+                        for (int channel = 0; channel < 4; channel++)
+                            if (input[i + channel] != output[opposite + channel])
+                                throw new InvalidOperationException("Compressed texture GPU samples differ after rotation");
+                    }
+                }
+            }
+            finally { Object.DestroyImmediate(reader); }
         }
 
         private static void RecompressBc7(Texture2D source, Texture2D copy, List<byte[]> expected, Material reader)
