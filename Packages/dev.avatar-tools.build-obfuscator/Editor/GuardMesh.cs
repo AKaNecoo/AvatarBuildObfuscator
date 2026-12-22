@@ -13,14 +13,35 @@ namespace AvatarTools.Obfuscation.Editor
 {
     public sealed partial class GuardProcessor
     {
-        private void ReorderMeshes()
+        // Snapshot membership after asset rewriting and sibling reordering. The remaining
+        // mesh passes change mesh data, not renderer slots or mesh identities.
+        private sealed class RendererIndex
         {
-            var renderers = root.GetComponentsInChildren<Renderer>(true);
+            private readonly GameObject avatar;
+            private Renderer[] all;
+            private ILookup<Mesh, Renderer> meshes;
+            private readonly Dictionary<Renderer, Material[]> slots = new Dictionary<Renderer, Material[]>();
+
+            internal RendererIndex(GameObject avatar) => this.avatar = avatar;
+            internal Renderer[] All => all ?? (all = avatar.GetComponentsInChildren<Renderer>(true));
+            internal ILookup<Mesh, Renderer> ByMesh => meshes ?? (meshes = All.ToLookup(RenderMesh));
+
+            internal Material[] Materials(Renderer renderer)
+            {
+                if (!slots.TryGetValue(renderer, out var materials))
+                    slots.Add(renderer, materials = renderer.sharedMaterials);
+                return materials;
+            }
+        }
+
+        private void ReorderMeshes(RendererIndex index)
+        {
+            var renderers = index.All;
             // A custom shader may depend on SV_VertexID without a serialized reference.
             // Only the audited engine shaders qualify for Conservative permutation.
-            if (!settings.HasSubtreeOverrides && settings.Mode == ProtectionMode.Conservative && !AuditedVertexShaders(renderers))
+            if (!settings.HasSubtreeOverrides && settings.Mode == ProtectionMode.Conservative && !AuditedVertexShaders(renderers, index))
             { report.Note("顶点重排：保守模式保留未确认顶点 ID 依赖的自定义 Shader 网格"); return; }
-            var usersByMesh = renderers.ToLookup(RenderMesh);
+            var usersByMesh = index.ByMesh;
             var extraStreams = new HashSet<Mesh>();
             foreach (var renderer in renderers.OfType<MeshRenderer>())
             {
@@ -40,7 +61,7 @@ namespace AvatarTools.Obfuscation.Editor
             {
                 var users = usersByMesh[mesh];
                 if (settings.HasSubtreeOverrides && users.Any(r => settings.ModeFor(r) == ProtectionMode.Conservative) &&
-                    !AuditedVertexShaders(users))
+                    !AuditedVertexShaders(users, index))
                 { report.Note("顶点重排：共享网格的保守子树保留未验证Shader索引依赖"); continue; }
                 if (users.Any(settings.PreserveVertexOrder.Contains))
                 { report.Note("顶点重排：共享网格中存在手动保留的 Renderer"); continue; }
@@ -53,9 +74,9 @@ namespace AvatarTools.Obfuscation.Editor
             }
         }
 
-        private static bool AuditedVertexShaders(IEnumerable<Renderer> renderers)
+        private static bool AuditedVertexShaders(IEnumerable<Renderer> renderers, RendererIndex index)
         {
-            foreach (var material in renderers.SelectMany(r => r.sharedMaterials).Where(m => m != null).Distinct())
+            foreach (var material in renderers.SelectMany(index.Materials).Where(m => m != null).Distinct())
             {
                 var shader = material.shader;
                 if (shader == null) return false;

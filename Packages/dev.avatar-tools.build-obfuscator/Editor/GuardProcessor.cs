@@ -282,9 +282,13 @@ namespace AvatarTools.Obfuscation.Editor
             foreach (var pair in objectNames) pair.Key.name = pair.Value;
             ApplyRebuiltAvatars();
             if (settings.ShuffleHierarchy) ApplySiblingOrder();
-            if (settings.ReorderVertices) TimeStage("vertex-order", ReorderMeshes);
-            if (settings.ReorderBonePalette) TimeStage("bone-palettes", ReorderBonePalettes);
-            if (settings.TransformUv) TimeStage("uv-textures", TransformUvTextures);
+            if (settings.ReorderVertices || settings.ReorderBonePalette || settings.TransformUv)
+            {
+                var index = new RendererIndex(root);
+                if (settings.ReorderVertices) TimeStage("vertex-order", () => ReorderMeshes(index));
+                if (settings.ReorderBonePalette) TimeStage("bone-palettes", () => ReorderBonePalettes(index));
+                if (settings.TransformUv) TimeStage("uv-textures", () => TransformUvTextures(index));
+            }
             TimeStage("metadata", () => EmbedBuildMetadata());
             if (settings.AuditBuild) AuditOutput("ndmf-pass");
             BuildAuditCompletion.Register(root, this);

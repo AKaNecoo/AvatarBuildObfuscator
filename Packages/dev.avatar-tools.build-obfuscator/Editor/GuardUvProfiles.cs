@@ -24,17 +24,17 @@ namespace AvatarTools.Obfuscation.Editor
 
         // Each adapter is a sampling contract for a reviewed upstream package version.
         // Mesh UVs/tangents and unrelated projection maps are left untouched by this route.
-        private void TransformProfileTextures(Renderer[] renderers)
+        private void TransformProfileTextures(RendererIndex renderers, UvInputs inputs)
         {
             if (GraphicsSettings.currentRenderPipeline != null || unknownDriver && !settings.HasSubtreeOverrides && settings.Mode == ProtectionMode.Conservative)
             { report.Note("实验 UV：Shader适配仅支持内置渲染管线；保守模式保留未知驱动"); return; }
             long bytes = 0;
             var rotated = new Dictionary<Texture2D, Texture2D>();
             var meshes = new HashSet<Mesh>();
-            foreach (var material in renderers.SelectMany(r => r.sharedMaterials).Where(m => m != null).Distinct())
+            foreach (var material in inputs.Materials)
             {
                 if (!owned.Contains(material)) continue;
-                var users = renderers.Where(r => r.sharedMaterials.Contains(material)).ToArray();
+                var users = inputs.Users[material];
                 if (unknownDriver && users.Any(r => settings.ModeFor(r) == ProtectionMode.Conservative))
                 { report.Note("实验 UV：共享材质包含保守子树且存在未知驱动，保留"); continue; }
                 string family, reason;
@@ -50,8 +50,8 @@ namespace AvatarTools.Obfuscation.Editor
                 if (reason != null && family != "NonToon") report.Note("实验 UV：" + family + "主采样组保留：" + reason);
                 if (groups.Count == 0) continue;
                 if (users.Any(r => settings.ExcludeUv.Contains(r) || r is SkinnedMeshRenderer skin && settings.Exclusions.Contains(skin) ||
-                    r is ParticleSystemRenderer || r.GetComponent<Cloth>() != null || ProfilePropertyBlock(r, material, family) ||
-                    MaterialAnimated(r, material, family)))
+                    r is ParticleSystemRenderer || r.GetComponent<Cloth>() != null || ProfilePropertyBlock(r, material, family, renderers) ||
+                    MaterialAnimated(inputs, r, material, family)))
                 { report.Note("实验 UV：" + family + "材质存在排除、属性块、Cloth、粒子或材质动画，保留所有共享使用者"); continue; }
                 bool changed = false;
                 foreach (var group in groups)
@@ -243,13 +243,13 @@ namespace AvatarTools.Obfuscation.Editor
         private static bool VectorXActive(Material material, params string[] properties)
             => properties.Any(p => material.HasProperty(p) && material.GetVector(p).x != 0);
 
-        private bool ProfilePropertyBlock(Renderer renderer, Material material, string family)
+        private bool ProfilePropertyBlock(Renderer renderer, Material material, string family, RendererIndex renderers)
         {
             if (!renderer.HasPropertyBlock()) return false;
             var block = new MaterialPropertyBlock();
             renderer.GetPropertyBlock(block);
             if (ProfileBlockChangesSampling(block, material, family)) return true;
-            var materials = renderer.sharedMaterials;
+            var materials = renderers.Materials(renderer);
             for (int slot = 0; slot < materials.Length; slot++)
             {
                 if (materials[slot] != material) continue;
@@ -290,41 +290,80 @@ namespace AvatarTools.Obfuscation.Editor
             return true;
         }
 
-        private bool MaterialAnimated(Renderer renderer, Material material, string family)
+        private sealed class UvInputs
+        {
+            internal readonly List<Material> Materials = new List<Material>();
+            internal readonly Dictionary<Material, List<Renderer>> Users = new Dictionary<Material, List<Renderer>>();
+            internal readonly Dictionary<Transform, List<string>> Animated = new Dictionary<Transform, List<string>>();
+            internal bool HasMaterialCurves;
+
+            internal UvInputs(RendererIndex renderers)
+            {
+                // Keep first-use order for the budget and random sequence. Preserve duplicate
+                // slots in RendererIndex for indexed blocks, but visit each user only once.
+                foreach (var renderer in renderers.All)
+                foreach (var material in renderers.Materials(renderer))
+                {
+                    if (material == null) continue;
+                    if (!Users.TryGetValue(material, out var users))
+                    {
+                        Users.Add(material, users = new List<Renderer>());
+                        Materials.Add(material);
+                    }
+                    if (users.Count == 0 || users[users.Count - 1] != renderer) users.Add(renderer);
+                }
+            }
+        }
+
+        private void IndexMaterialCurves(UvInputs inputs)
         {
             foreach (var site in clips)
             {
-                var objectBindings = AnimationUtility.GetObjectReferenceCurveBindings(site.Clip);
-                var bindings = AnimationUtility.GetCurveBindings(site.Clip).Concat(objectBindings);
-                foreach (var binding in bindings)
+                var bindings = ReadBindings(site.Clip);
+                foreach (var binding in bindings.Floats) Add(binding, false);
+                foreach (var binding in bindings.Objects) Add(binding, true);
+
+                void Add(EditorCurveBinding binding, bool objectCurve)
                 {
-                    if (!binding.propertyName.StartsWith("material.", StringComparison.Ordinal) &&
-                        !binding.propertyName.StartsWith("m_Materials", StringComparison.Ordinal)) continue;
-                    // Swapping an entire material is safe for this material-only route: each
-                    // material keeps a complete sampling contract, and raw mesh UV is unchanged.
-                    if (objectBindings.Contains(binding) && binding.propertyName.StartsWith("m_Materials.Array.data[", StringComparison.Ordinal) &&
-                        binding.propertyName.EndsWith("]", StringComparison.Ordinal) &&
-                        AnimationUtility.GetObjectReferenceCurve(site.Clip, binding).All(k => k.value == null || k.value is Material)) continue;
-                    if (binding.propertyName.StartsWith("material.", StringComparison.Ordinal))
-                    {
-                        string property = binding.propertyName.Substring(9).Split('.')[0];
-                        int index = material.shader.FindPropertyIndex(property);
-                        if (index >= 0 && material.shader.GetPropertyType(index) == ShaderPropertyType.Color) continue;
-                        if (family == "lilToon")
-                        {
-                            if (index >= 0 && LilScalarSafe(material, property, material.shader.GetPropertyType(index))) continue;
-                            // Reviewed stock lilToon 2.4.1 sources contain none of these external
-                            // deformation uniforms. Do not generalize this to arbitrary uniforms:
-                            // real sampling inputs such as MainTex_ST are not ShaderLab properties.
-                            if (index < 0 && new[] { "_CustomGravitySize", "_DPSOrificeChannel", "_Envelope", "_LeftHand", "_RightHand",
-                                "_LeftFoot", "_RightFoot", "_HeadEnabled", "_LimbVisibility", "_Strength", "_HeadContact" }.Contains(property)) continue;
-                        }
-                    }
+                    string property = binding.propertyName;
+                    if (!property.StartsWith("material.", StringComparison.Ordinal) &&
+                        !property.StartsWith("m_Materials", StringComparison.Ordinal)) return;
+                    // Even a complete material swap blocks the mesh-UV route. It can still
+                    // use the material-only route because that leaves raw mesh UVs intact.
+                    inputs.HasMaterialCurves = true;
+                    if (objectCurve && property.StartsWith("m_Materials.Array.data[", StringComparison.Ordinal) &&
+                        property.EndsWith("]", StringComparison.Ordinal) &&
+                        AnimationUtility.GetObjectReferenceCurve(site.Clip, binding).All(k => k.value == null || k.value is Material)) return;
                     string path = MapPath(binding.path, site.Root);
                     var target = path.Length == 0 ? site.Root : site.Root.Find(path);
-                    if (target == renderer.transform)
-                    { report.Note("实验 UV：保留材质动画属性 " + binding.propertyName); return true; }
+                    if (target == null) return;
+                    if (!inputs.Animated.TryGetValue(target, out var properties))
+                        inputs.Animated.Add(target, properties = new List<string>());
+                    if (!properties.Contains(property)) properties.Add(property);
                 }
+            }
+        }
+
+        private bool MaterialAnimated(UvInputs inputs, Renderer renderer, Material material, string family)
+        {
+            if (!inputs.Animated.TryGetValue(renderer.transform, out var properties)) return false;
+            foreach (string binding in properties)
+            {
+                if (binding.StartsWith("material.", StringComparison.Ordinal))
+                {
+                    string property = binding.Substring(9).Split('.')[0];
+                    int index = material.shader.FindPropertyIndex(property);
+                    if (index >= 0 && material.shader.GetPropertyType(index) == ShaderPropertyType.Color) continue;
+                    if (family == "lilToon")
+                    {
+                        if (index >= 0 && LilScalarSafe(material, property, material.shader.GetPropertyType(index))) continue;
+                        // Unknown uniforms can still drive sampling, e.g. _MainTex_ST.
+                        if (index < 0 && new[] { "_CustomGravitySize", "_DPSOrificeChannel", "_Envelope", "_LeftHand", "_RightHand",
+                            "_LeftFoot", "_RightFoot", "_HeadEnabled", "_LimbVisibility", "_Strength", "_HeadContact" }.Contains(property)) continue;
+                    }
+                }
+                report.Note("实验 UV：保留材质动画属性 " + binding);
+                return true;
             }
             return false;
         }

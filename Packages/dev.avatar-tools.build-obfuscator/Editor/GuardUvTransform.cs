@@ -19,25 +19,27 @@ namespace AvatarTools.Obfuscation.Editor
     {
         private readonly Dictionary<Shader, bool> reviewedNonToonSources = new Dictionary<Shader, bool>();
 
-        private void TransformUvTextures()
+        private void TransformUvTextures(RendererIndex renderers)
         {
-            var renderers = root.GetComponentsInChildren<Renderer>(true);
-            TransformProfileTextures(renderers);
+            var inputs = new UvInputs(renderers);
+            if (inputs.Materials.Count == 0) return;
+            IndexMaterialCurves(inputs);
+            TransformProfileTextures(renderers, inputs);
             // This deliberately small support matrix needs no shader decoder and no lossy re-encoding.
-            if (unknownDriver || root.GetComponentsInChildren<ParticleSystemRenderer>(true).Length != 0 || MaterialUvAnimated())
+            if (unknownDriver || inputs.HasMaterialCurves || renderers.All.Any(r => r is ParticleSystemRenderer))
             { report.Note("实验 UV：内置 Unlit 网格路线因未知驱动、粒子或材质动画保留；Shader适配结果另列"); return; }
             var rotated = new Dictionary<Texture2D, Texture2D>();
-            foreach (var group in renderers.Where(r => RenderMesh(r) != null).GroupBy(RenderMesh))
+            foreach (var group in renderers.ByMesh.Where(g => g.Key != null))
             {
                 var mesh = group.Key;
-                var materials = group.SelectMany(r => r.sharedMaterials).Distinct().ToArray();
-                bool simpleNonToon = materials.Length == 1 && group.All(r => r.sharedMaterials.Length == 1) &&
+                var materials = group.SelectMany(renderers.Materials).Distinct().ToArray();
+                bool simpleNonToon = materials.Length == 1 && group.All(r => renderers.Materials(r).Length == 1) &&
                     mesh.subMeshCount == 1 && SimpleNonToonMaterial(materials[0]);
                 if (!owned.Contains(mesh) || !mesh.isReadable || !mesh.HasVertexAttribute(VertexAttribute.TexCoord0) || mesh.GetVertexAttributeDimension(VertexAttribute.TexCoord0) != 2 ||
                     mesh.GetVertexAttributeFormat(VertexAttribute.TexCoord0) != VertexAttributeFormat.Float32 ||
                     group.Any(r => settings.ExcludeUv.Contains(r) || r.HasPropertyBlock() || r.GetComponent<Cloth>() != null || r is MeshRenderer mr && mr.additionalVertexStreams != null) ||
                     materials.Length == 0 || !simpleNonToon && materials.Any(m => !UvMaterial(m)) ||
-                    renderers.Any(r => RenderMesh(r) != mesh && r.sharedMaterials.Any(materials.Contains)))
+                    materials.Any(m => inputs.Users[m].Any(r => RenderMesh(r) != mesh)))
                 { report.Note("实验 UV：仅支持独立可读 UV0 网格、独立材质、内置 Unlit 或默认单贴图 NonToon；手动排除或其他契约保留"); continue; }
                 var uv = mesh.uv;
                 if (uv.Length != mesh.vertexCount || uv.Any(v => !Finite(new Vector3(v.x, v.y, 0)))) continue;
@@ -149,7 +151,7 @@ namespace AvatarTools.Obfuscation.Editor
         }
 
         private static Mesh RenderMesh(Renderer renderer) => renderer is SkinnedMeshRenderer skin ? skin.sharedMesh :
-            renderer is MeshRenderer && renderer.GetComponent<MeshFilter>() != null ? renderer.GetComponent<MeshFilter>().sharedMesh : null;
+            renderer is MeshRenderer && renderer.TryGetComponent<MeshFilter>(out var filter) ? filter.sharedMesh : null;
 
         private bool UvMaterial(Material material)
         {
@@ -163,18 +165,6 @@ namespace AvatarTools.Obfuscation.Editor
             var scale = material.mainTextureScale; var offset = material.mainTextureOffset;
             return Finite(new Vector3(scale.x, scale.y, 0)) && Finite(new Vector3(offset.x, offset.y, 0)) &&
                 Finite(new Vector3(1 - scale.x - offset.x, 1 - scale.y - offset.y, 0));
-        }
-
-        private bool MaterialUvAnimated()
-        {
-            foreach (var site in clips)
-            {
-                if (AnimationUtility.GetCurveBindings(site.Clip).Any(b => b.propertyName.StartsWith("material.", StringComparison.Ordinal) ||
-                    b.propertyName.StartsWith("m_Materials", StringComparison.Ordinal))) return true;
-                if (AnimationUtility.GetObjectReferenceCurveBindings(site.Clip).Any(b => b.propertyName.StartsWith("m_Materials", StringComparison.Ordinal) ||
-                    b.propertyName.StartsWith("material.", StringComparison.Ordinal))) return true;
-            }
-            return false;
         }
 
         private static int BytesPerPixel(TextureFormat format)

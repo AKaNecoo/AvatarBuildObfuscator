@@ -41,6 +41,118 @@ namespace AvatarTools.Obfuscation.Validation
         }
 
         // Opt-in integration tests: requires the exact upstream shader packages in TESTING.md.
+        public static string RunBuildReuse(string output)
+        {
+            results = new Results();
+            Run("One clip and two animator roots end at different targets", RelativeAnimationIndex);
+            Run("Source clip edits are observed in the next build", FreshAnimationIndex);
+            Run("Repeated slots keep indexed property block checks", RepeatedMaterialSlot);
+            Run("A shared animated user protects the entire material", SharedAnimatedUser);
+            Run("The mesh route still rejects a shared material on separate meshes", SeparateMeshes);
+            Run("Material swap blocks mesh UV but allows shader compensation", ProfileMaterialSwap);
+            Run("Unrelated object and particles do not block a profile", ProfileUnrelated);
+            Run("Color-only property animation still allows compensation", ProfileColorAnimation);
+            Run("Copied shader identity still resolves its profile", ProfileCopiedShader);
+            Run("Global blocks preserve color-only controls", () => ProfileBlocks("color"));
+            Run("Indexed ST override remains unmodified", () => ProfileBlocks("indexed-uv"));
+            Run("A local exclusion protects all shared users", () => ProfilePreserve("sharing-excluded"));
+            Run("Unknown drivers in conservative mode retain sampled materials", () =>
+            {
+                var f = ProfileFixture("lilToon", "_MainTex");
+                f.Item1.AddComponent<Animation>();
+                Check(Process(f.Item1).TransformedUvMaterials == 0, "Legacy driver should block UV sampling");
+            });
+            Run("Material animations on unlit meshes prevent UV rewrites", () =>
+            {
+                var f = UvFixture();
+                var clip = Track(new AnimationClip());
+                var swap = EditorCurveBinding.PPtrCurve("Body", typeof(SkinnedMeshRenderer), "m_Materials.Array.data[0]");
+                AnimationUtility.SetObjectReferenceCurve(clip, swap, new[] { new ObjectReferenceKeyframe { value = f.Item3 } });
+                Controller(f.Item1, clip);
+                Check(Process(f.Item1).TransformedUvMeshes == 0, "Unlit UVs changed despite a material swap");
+            });
+            Directory.CreateDirectory(Path.GetDirectoryName(output));
+            File.WriteAllText(output, JsonUtility.ToJson(results, true));
+            return JsonUtility.ToJson(results, true);
+        }
+
+        private static void RelativeAnimationIndex()
+        {
+            var f = ProfileFixture("lilToon", "_MainTex");
+            var clip = Track(new AnimationClip());
+            var binding = EditorCurveBinding.FloatCurve("Body", typeof(SkinnedMeshRenderer), "material._MainTex_ST.x");
+            AnimationUtility.SetEditorCurve(clip, binding, AnimationCurve.Linear(0, .5f, 1, 1));
+            var controller = Controller(f.Item1, clip);
+            var nested = new GameObject("Nested");
+            nested.transform.SetParent(f.Item1.transform, false);
+            nested.AddComponent<Animator>().runtimeAnimatorController = controller;
+            var other = Renderer(nested, "Body", Mesh());
+            other.sharedMaterial = Track(new Material(f.Item3));
+            var independent = Renderer(f.Item1, "Independent", Mesh());
+            independent.sharedMaterial = Track(new Material(f.Item3));
+            var report = Process(f.Item1);
+            Check(report.TransformedUvMaterials == 1, "Binding was lost at one root or applied at an unrelated root");
+            VerifyGroupSlot(f.Item3, f.Item2.sharedMaterial, "_MainTex", false);
+            VerifyGroupSlot(f.Item3, other.sharedMaterial, "_MainTex", false);
+            VerifyGroupSlot(f.Item3, independent.sharedMaterial, "_MainTex", true);
+            foreach (var animator in f.Item1.GetComponentsInChildren<Animator>(true))
+            {
+                var output = animator.runtimeAnimatorController.animationClips.Single();
+                var path = AnimationUtility.GetCurveBindings(output).Single().path;
+                var target = animator.transform.Find(path);
+                Check(target == (animator.gameObject == nested ? other.transform : f.Item2.transform), "Remapped relative path changed");
+            }
+            Check(AnimationUtility.GetCurveBindings(clip).Single().path == "Body", "Source clip changed");
+        }
+
+        private static void FreshAnimationIndex()
+        {
+            var clip = Track(new AnimationClip());
+            var st = EditorCurveBinding.FloatCurve("Body", typeof(SkinnedMeshRenderer), "material._MainTex_ST.x");
+            foreach (bool animated in new[] { false, true, false })
+            {
+                AnimationUtility.SetEditorCurve(clip, st, animated ? AnimationCurve.Linear(0, 0, 1, 1) : null);
+                var f = ProfileFixture("lilToon", "_MainTex");
+                Controller(f.Item1, clip);
+                Check(Process(f.Item1).TransformedUvMaterials == (animated ? 0 : 1), "Stale animation binding after clip edit");
+            }
+        }
+
+        private static void RepeatedMaterialSlot()
+        {
+            var f = ProfileFixture("lilToon", "_MainTex");
+            f.Item2.sharedMaterials = new[] { f.Item3, null, f.Item3 };
+            var block = new MaterialPropertyBlock();
+            block.SetVector("_MainTex_ST", Vector4.one);
+            f.Item2.SetPropertyBlock(block, 2);
+            Check(Process(f.Item1).TransformedUvMaterials == 0, "Later indexed override ignored");
+            var slots = f.Item2.sharedMaterials;
+            Check(slots.Length == 3 && slots[1] == null && slots[0] == slots[2], "Repeated or empty slot lost");
+        }
+
+        private static void SharedAnimatedUser()
+        {
+            var f = ProfileFixture("lilToon", "_MainTex");
+            var other = Renderer(f.Item1, "Other", Mesh());
+            other.sharedMaterial = f.Item3;
+            other.gameObject.SetActive(false);
+            var clip = Track(new AnimationClip());
+            AnimationUtility.SetEditorCurve(clip, EditorCurveBinding.FloatCurve("Other", typeof(SkinnedMeshRenderer),
+                "material._MainTex_ST.x"), AnimationCurve.Constant(0, 1, 1));
+            Controller(f.Item1, clip);
+            Check(Process(f.Item1).TransformedUvMaterials == 0, "Animated inactive user ignored");
+            VerifyGroupSlot(f.Item3, other.sharedMaterial, "_MainTex", false);
+        }
+
+        private static void SeparateMeshes()
+        {
+            var f = UvFixture();
+            var other = Renderer(f.Item1, "Other", Track(Object.Instantiate(f.Item2.sharedMesh)));
+            other.sharedMaterial = f.Item3;
+            Check(Process(f.Item1).TransformedUvMeshes == 0, "Cross-mesh material changed");
+            VerifyGroupSlot(f.Item3, other.sharedMaterial, "_MainTex", false);
+        }
+
         public static string RunSamplingGroups(string output)
         {
             results = new Results();
