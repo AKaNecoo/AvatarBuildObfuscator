@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.8.9 — 2026-12-22
+
+- Fix menu and Animator parameter links when asset renaming is off, protect parameters named with the `blendShape.` prefix, and handle accessories that share a Humanoid bone name.
+- Allow selected accessory BlendShapes to be renamed in Aggressive mode. Extend optional merging to groups of identically driven shapes. MMD obfuscation remains off by default.
+- Compare Humanoid bindings and poses, replay sampled shapes and locate differences on temporary build copies.
+- Show name coverage, retention reasons, BlendShape dependencies and per-stage texture memory estimates in local reports. Compare two local `.vrca` file sizes.
+- Reduce repeated scans and stream BlendShape frames during vertex reordering. Support verified copies of readable DXT1 and DXT5 Crunch textures on Unity 6.0 Windows x64 with Direct3D 11.
+
 ## 0.8.9-beta.10 — 2026-12-21
 
 - Compare estimated texture memory across build stages. Inspect shared references, copies, UV rotations and textures added late in the build.

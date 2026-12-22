@@ -1,5 +1,11 @@
 # Testing and validation
 
+## 0.8.9
+
+A VRChat client smoke test of 0.8.9-beta.10 found no issues with the avatar functions tested while MMD obfuscation was disabled. This check did not cover configurations with MMD obfuscation enabled.
+
+The stable package uses the same code, defaults and Unity asset GUIDs as 0.8.9-beta.10. Only the package version and release URLs changed. The Editor and bundle results below apply to that code. Unity tests were not repeated for the version change.
+
 ## 0.8.9-beta.10
 
 The unpacked VPM ZIP passed all 286 synthetic Editor cases in each of Gamma and Linear on Windows x64 with Unity 6000.0.67f1, Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4.
