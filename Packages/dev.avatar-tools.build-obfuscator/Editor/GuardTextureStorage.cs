@@ -99,6 +99,11 @@ namespace AvatarTools.Obfuscation.Editor
             finally { Object.DestroyImmediate(reader); }
         }
 
+        private sealed class Bc7QualityException : InvalidOperationException
+        {
+            internal Bc7QualityException() : base("BC7 recompression exceeds the per-channel 1/255 quality limit") { }
+        }
+
         private static void RecompressBc7(Texture2D source, Texture2D copy, List<byte[]> expected, Material reader)
         {
             EditorUtility.CompressTexture(copy, source.format, TextureCompressionQuality.Best);
@@ -111,7 +116,7 @@ namespace AvatarTools.Obfuscation.Editor
                 if (actual.Length != expected[mip].Length) throw new InvalidOperationException("Compressed mip size changed");
                 for (int i = 0; i < actual.Length; i++)
                     if (Math.Abs(actual[i] - expected[mip][i]) > 1)
-                        throw new InvalidOperationException("BC7 recompression exceeds the per-channel 1/255 quality limit");
+                        throw new Bc7QualityException();
             }
         }
 

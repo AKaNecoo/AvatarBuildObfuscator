@@ -30,6 +30,9 @@ namespace AvatarTools.Obfuscation.Editor
             { report.Note("实验 UV：Shader适配仅支持内置渲染管线；保守模式保留未知驱动"); return; }
             long bytes = 0;
             var rotated = new Dictionary<Texture2D, Texture2D>();
+            // Share only measured quality rejections in this synchronous pass. Temporary
+            // readback, format or residency failures must be retried by the next user.
+            var rejected = new Dictionary<Texture2D, uint>();
             var meshes = new HashSet<Mesh>();
             foreach (var material in inputs.Materials)
             {
@@ -55,7 +58,7 @@ namespace AvatarTools.Obfuscation.Editor
                 { report.Note("实验 UV：" + family + "材质存在排除、属性块、Cloth、粒子或材质动画，保留所有共享使用者"); continue; }
                 bool changed = false;
                 foreach (var group in groups)
-                    changed |= TryRotateGroup(material, family + " " + group[0].Property, group, rotated, ref bytes);
+                    changed |= TryRotateGroup(material, family + " " + group[0].Property, group, rotated, rejected, ref bytes);
                 if (!changed) continue;
                 report.TransformedUvMaterials++;
                 foreach (var renderer in users) { var mesh = RenderMesh(renderer); if (mesh != null) meshes.Add(mesh); }
@@ -68,7 +71,7 @@ namespace AvatarTools.Obfuscation.Editor
         // All slots driven by the same transformed coordinates must commit together.
         // Prepare and verify every mip before assigning any texture or ST on the build copy.
         private bool TryRotateGroup(Material material, string family, List<UvSlot> plan,
-            Dictionary<Texture2D, Texture2D> rotated, ref long bytes)
+            Dictionary<Texture2D, Texture2D> rotated, Dictionary<Texture2D, uint> rejected, ref long bytes)
         {
             const long budget = 256L * 1024 * 1024;
             var textures = plan.Where(s => s.Texture != null).Select(s => s.Texture).Distinct().ToArray();
@@ -79,17 +82,30 @@ namespace AvatarTools.Obfuscation.Editor
             long additional = textures.Where(t => !rotated.ContainsKey(t)).Sum(TexturePayloadBytes);
             if (additional > budget - bytes)
             { report.Note("实验 UV：构建新增纹理数据达到256 MiB上限，保留该采样组"); return false; }
+            const string qualityReason = "BC7逐Mip画质阈值1/255未通过";
+            foreach (var texture in textures)
+                if (!rotated.ContainsKey(texture) && rejected.TryGetValue(texture, out var version) && version == texture.updateCount)
+                { report.Note("实验 UV：" + family + "共享贴图已检查，保留该采样组：" + qualityReason); return false; }
+
             var pending = new Dictionary<Texture2D, Texture2D>();
             try
             {
                 foreach (var texture in textures)
-                    if (!rotated.ContainsKey(texture)) pending[texture] = RotateProfileTexture(texture);
+                {
+                    if (rotated.ContainsKey(texture)) continue;
+                    uint before = texture.updateCount;
+                    try { pending[texture] = RotateProfileTexture(texture); }
+                    catch (Bc7QualityException)
+                    {
+                        if (texture.updateCount == before && ProfileTextureSupported(texture)) rejected[texture] = before;
+                        throw;
+                    }
+                }
             }
             catch (Exception error)
             {
                 foreach (var copy in pending.Values) Object.DestroyImmediate(copy);
-                string failureReason = error.Message.StartsWith("BC7 recompression exceeds", StringComparison.Ordinal)
-                    ? "BC7逐Mip画质阈值1/255未通过" : error.GetType().Name;
+                string failureReason = error is Bc7QualityException ? qualityReason : error.GetType().Name;
                 report.Note("实验 UV：" + family + "逐Mip旋转、格式或画质检查失败，保留该采样组：" + failureReason); return false;
             }
             foreach (var pair in pending)

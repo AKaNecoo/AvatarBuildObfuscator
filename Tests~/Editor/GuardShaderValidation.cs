@@ -47,6 +47,7 @@ namespace AvatarTools.Obfuscation.Validation
             Run("One clip and two animator roots end at different targets", RelativeAnimationIndex);
             Run("Source clip edits are observed in the next build", FreshAnimationIndex);
             Run("Repeated slots keep indexed property block checks", RepeatedMaterialSlot);
+            Run("Shared BC7 quality checks do not leak across builds or sampling groups", SharedBc7Quality);
             Run("A shared animated user protects the entire material", SharedAnimatedUser);
             Run("The mesh route still rejects a shared material on separate meshes", SeparateMeshes);
             Run("Material swap blocks mesh UV but allows shader compensation", ProfileMaterialSwap);
@@ -404,7 +405,40 @@ namespace AvatarTools.Obfuscation.Validation
         private static int PixelDifference(Color32[] before, Color32[] after)
             => before.Zip(after, (a, b) => new[] { Math.Abs(a.r - b.r), Math.Abs(a.g - b.g), Math.Abs(a.b - b.b), Math.Abs(a.a - b.a) }.Max()).Max();
 
-        private static void ProfileMips(TextureFormat format, bool linear)
+        private static void SharedBc7Quality()
+        {
+            var texture = ProfileMipInput(TextureFormat.BC7, true);
+            string source = EditorJsonUtility.ToJson(texture);
+            for (int pass = 0; pass < 2; pass++)
+            {
+                var f = ProfileFixture("lilToon", "_MainTex");
+                var m = f.Item3;
+                m.SetTexture("_EmissionBlendMask", f.Item4);
+                m.SetFloat("_UseMain2ndTex", 1);
+                m.SetTexture("_Main2ndTex", texture);
+                m.SetFloat("_UseMain3rdTex", 1);
+                m.SetTexture("_Main3rdTex", Track(Object.Instantiate(f.Item4)));
+                var other = Renderer(f.Item1, "SharedBC7", Mesh());
+                other.sharedMaterial = Track(new Material(m));
+                var report = Process(f.Item1);
+                var a = f.Item2.sharedMaterial;
+                var b = other.sharedMaterial;
+                Check(a != b && a.GetTexture("_Main2ndTex") == b.GetTexture("_Main2ndTex"), "Diverging shared BC7 results");
+                // Encoders may also produce a valid rotation. Never require a quality loss.
+                bool retained = report.Notes.Any(n => n.Contains("BC7逐Mip"));
+                if (retained)
+                    Check(report.Notes.Count(n => n.Contains("共享贴图已检查")) == 1 &&
+                        report.Notes.Count(n => n.Contains("BC7逐Mip")) == 2, "Expected one new quality check per pass");
+                Check(report.TransformedUvTextures == (retained ? 1 : 2), "Unexpected duplicate or skipped texture");
+                Check(a.GetTextureScale("_Main2ndTex") == (retained ? Vector2.one : -Vector2.one) &&
+                    b.GetTextureScale("_Main2ndTex") == a.GetTextureScale("_Main2ndTex"), "Incorrect shared BC7 compensation");
+                VerifyGroupSlot(m, a, "_Main3rdTex", true);
+                VerifyGroupSlot(m, b, "_Main3rdTex", true);
+                Check(EditorJsonUtility.ToJson(texture) == source, "Source BC7 was modified");
+            }
+        }
+
+        private static Texture2D ProfileMipInput(TextureFormat format, bool linear)
         {
             bool compressed = UnityEngine.Experimental.Rendering.GraphicsFormatUtility.IsCompressedFormat(format);
             var source = Track(new Texture2D(32, 16, compressed ? TextureFormat.RGBA32 : format, true, linear));
@@ -418,6 +452,12 @@ namespace AvatarTools.Obfuscation.Validation
             source.Apply(false, false);
             if (compressed) EditorUtility.CompressTexture(source, format, TextureCompressionQuality.Normal);
             source.Apply(false, true);
+            return source;
+        }
+
+        private static void ProfileMips(TextureFormat format, bool linear)
+        {
+            var source = ProfileMipInput(format, linear);
             string sourceJson = EditorJsonUtility.ToJson(source);
             var expected = Enumerable.Range(0, source.mipmapCount).Select(mip => ReadProfileMip(source, mip)).ToArray();
             var root = Root(); var processor = new GuardProcessor(root, new GuardSettings(root.GetComponent<AvatarBuildObfuscator>()), x => Track(x));
