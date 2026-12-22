@@ -1,5 +1,13 @@
 # Testing and validation
 
+## 0.9.0-beta.2
+
+The unpacked VPM ZIP passed 313 Editor cases in each of Gamma and Linear on Windows x64 with Unity 6000.0.67f1, Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4.
+
+The 22 new sampling cases used lilToon 2.4.1 and the standard Poiyomi Toon 10.0.27 shader in the Built-in Render Pipeline. A textured emission mask kept lilToon's main sampling unchanged while the second or third layer rotated. Poiyomi detail and alpha slots could reuse one rotated texture despite stochastic sampling on the main texture. Checks covered every mip, texture scale and offset, source materials, shared references and rendered frames. Separate controls covered decals, animated coordinates, scrolling, non-default projections, property overrides and the optimizer lock flag.
+
+To reproduce the sampling checks, install both shaders and call `GuardValidation.RunSamplingGroups(outputJsonPath)` as described below. The lock flag test does not run the Thry upload callback. These results do not cover Unity 2022.3, mobile builds, a full avatar upload or the VRChat client.
+
 ## 0.9.0-beta.1
 
 The unpacked VPM ZIP passed 291 synthetic Editor cases in each of Gamma and Linear on Unity 6000.0.67f1, Windows x64, Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4.
