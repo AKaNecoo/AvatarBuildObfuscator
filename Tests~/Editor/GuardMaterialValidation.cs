@@ -19,6 +19,9 @@ namespace AvatarTools.Obfuscation.Validation
             AssetDatabase.Refresh();
             results = new Results();
             MaterialReferenceTests();
+            Run("Missing reflection and MatCap masks retain slot and path diagnostics", () => MaterialInspection("masks"));
+            Run("New texture and missing material slots remain distinct", () => MaterialInspection("added"));
+            Run("Shader and render queue changes are independent", () => MaterialInspection("shader"));
             string json = JsonUtility.ToJson(results, true);
             File.WriteAllText(output, json);
             return json;

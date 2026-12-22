@@ -23,6 +23,8 @@ namespace AvatarTools.Obfuscation.Editor
         public float weight, positionError, normalError;
         // Points are in the respective avatar root spaces, never scene coordinates.
         public string markerMetric;
+        public int materialSlot = -1;
+        public string materialChange, materialProperty, before, after;
         public Vector3 baselinePoint, obfuscatedPoint;
         public int baselineVertex = -1, obfuscatedVertex = -1, submesh = -1, boneSlot = -1;
     }
@@ -32,6 +34,7 @@ namespace AvatarTools.Obfuscation.Editor
     {
         public string createdUtc, status, error, mode;
         public int sourceFilesChecked, rendererPairs, geometrySamples, missingBindings, knownDurationPlaceholders, materialPairs;
+        public int textureSlotsChecked, materialDifferences;
         public int shapeSamples, mergedShapeSamples, humanBonesChecked, posedMeshSamples, sdkMaskPlaceholders;
         public bool poseSamplingEnabled;
         public string rigStatus = "not-sampled", torsoStatus = "not-sampled", armStatus = "not-sampled", legStatus = "not-sampled";
@@ -39,7 +42,7 @@ namespace AvatarTools.Obfuscation.Editor
         public bool sourceMemoryUnchanged, sourceFilesUnchanged, inMemoryOnly;
         public List<ComparisonIssue> issues = new List<ComparisonIssue>();
         public List<string> problems = new List<string>();
-        public string limits = "Samples initial geometry, matching BlendShapes and optional root Humanoid poses. Does not test Animator transitions, physics, network, external devices or VRChat client behavior.";
+        public string limits = "Samples material references, initial geometry, matching BlendShapes and optional root Humanoid poses. Does not test Animator transitions, physics, network, external devices or VRChat client behavior.";
     }
 
     public sealed partial class BuildComparison : IDisposable
@@ -361,20 +364,7 @@ namespace AvatarTools.Obfuscation.Editor
             foreach (var key in sites[0].Keys)
             {
                 var a = sites[0][key]; var b = sites[1][key];
-                var materialsA = a.renderer.sharedMaterials; var materialsB = b.renderer.sharedMaterials;
-                if (materialsA.Length != materialsB.Length) Problem("material", "Material slot count changed: " + key, key);
-                else for (int i = 0; i < materialsA.Length; i++)
-                {
-                    var left = materialsA[i]; var right = materialsB[i];
-                    if ((left == null) != (right == null)) { Problem("material", "Material reference missing: " + key + " / " + i, key); continue; }
-                    if (left == null) continue;
-                    Result.materialPairs++;
-                    if (left.shader != null && right.shader == null) Problem("material", "Shader reference missing: " + key + " / " + i, key);
-                    var names = new HashSet<string>(right.GetTexturePropertyNames());
-                    foreach (var property in left.GetTexturePropertyNames())
-                        if (left.GetTexture(property) != null && (!names.Contains(property) || right.GetTexture(property) == null))
-                            Problem("material", "Texture reference missing: " + key + " / " + property, key);
-                }
+                CompareMaterials(key, a.renderer.sharedMaterials, b.renderer.sharedMaterials);
                 if (!(a.renderer is SkinnedMeshRenderer sa) || !(b.renderer is SkinnedMeshRenderer sb)) continue;
                 if (a.rootBone != BoneId(sa.rootBone) || b.rootBone != BoneId(sb.rootBone) ||
                     !a.palette.SequenceEqual(Palette(sa)) || !b.palette.SequenceEqual(Palette(sb)))
@@ -536,6 +526,7 @@ namespace AvatarTools.Obfuscation.Editor
                 if (item != null && !EditorUtility.IsPersistent(item)) Object.DestroyImmediate(item);
             transient.Clear();
             Array.Clear(previews, 0, previews.Length);
+            shaderOrigins.Clear();
             poseInputs.Clear();
             copies.Clear(); sites.Clear(); rigs.Clear(); capture = null;
             if (!string.IsNullOrEmpty(generatedPath) && generatedPath.StartsWith("Packages/nadena.dev.ndmf/__Generated/AvatarBuildObfuscatorDiagnostics_", StringComparison.Ordinal))

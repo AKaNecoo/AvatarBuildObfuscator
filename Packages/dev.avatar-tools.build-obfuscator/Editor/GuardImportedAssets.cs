@@ -528,6 +528,13 @@ namespace AvatarTools.Obfuscation.Editor
 
         private Shader CopyShader(Shader source, bool fileBacked = false)
         {
+            var copy = CreateShaderCopy(source, fileBacked);
+            BuildComparison.RecordShaderCopy(source, copy);
+            return copy;
+        }
+
+        private Shader CreateShaderCopy(Shader source, bool fileBacked)
+        {
             string path = AssetDatabase.GetAssetPath(source);
             if (!path.EndsWith(".shader", StringComparison.OrdinalIgnoreCase) || !File.Exists(path) ||
                 source.name.StartsWith("VRChat/Mobile/", StringComparison.Ordinal) || source.name.StartsWith("Hidden/Internal", StringComparison.Ordinal) ||
