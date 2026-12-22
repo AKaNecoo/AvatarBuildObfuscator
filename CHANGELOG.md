@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.0-beta.1 — 2026-12-22
+
+- Locate missing material slots and texture references, including masks, in build comparisons. Compare the remaining slots even when a slot is removed.
+- Select an individual renderer, including hidden clothing, and compare previews with an adjustable RGB heatmap. Preview markers are excluded from the measurement.
+
 ## 0.8.9 — 2026-12-22
 
 - Fix menu and Animator parameter links when asset renaming is off, protect parameters named with the `blendShape.` prefix, and handle accessories that share a Humanoid bone name.

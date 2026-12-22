@@ -1,5 +1,17 @@
 # Testing and validation
 
+## 0.9.0-beta.1
+
+The unpacked VPM ZIP passed 291 synthetic Editor cases in each of Gamma and Linear on Unity 6000.0.67f1, Windows x64, Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4.
+
+Material checks caught missing `_ReflectionColorTex` and `_MatCapBlendMask` references even when a different material slot was removed. They distinguished an added slot, an empty slot, an added texture and shader or render queue changes. A shader copied and renamed by ABO retained its original identity for comparison.
+
+A separate test compared 87 materials from an earlier Windows bundle with their in-memory copies. The 343 populated texture slots produced no differences before injection. Removing one assigned texture from each of 77 copied materials produced 77 findings at the expected slots and properties. The original references were unchanged. This exercised the material checker independently of a full avatar build.
+
+A hidden renderer changed color while retaining its material references. The heatmap detected that difference, a per-slot property override and a missing material. Threshold tests covered equality, alpha-only changes, blank frames and exclusion of marker overlays. Window checks in all three languages exercised renderer selection, pose changes, the heatmap toggle, thresholds, issue selection and cleanup.
+
+Pixel comparisons are specific to a view and render time. These tests did not establish visual equivalence across shaders, viewpoints or platforms. Unity 2022.3, mobile builds, the complete source project and VRChat client behavior were not retested.
+
 ## 0.8.9
 
 A VRChat client smoke test of 0.8.9-beta.10 found no issues with the avatar functions tested while MMD obfuscation was disabled. This check did not cover configurations with MMD obfuscation enabled.
