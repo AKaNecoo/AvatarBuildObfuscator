@@ -13,6 +13,8 @@ namespace AvatarTools.Obfuscation.Editor
         private readonly Dictionary<string, SerializedProperty> properties = new Dictionary<string, SerializedProperty>();
         private InspectorLanguage language;
         private bool showExperiments;
+        private bool showDelivery;
+        private double nextPreviewUpdate;
         private bool showSubtreeModes;
         private ObfuscationPreset preset;
         private Texture2D wordmark;
@@ -25,8 +27,21 @@ namespace AvatarTools.Obfuscation.Editor
             wordmark = null;
             titleStyle = null;
             PackageUpdates.Changed += Repaint;
+            EditorApplication.update += RefreshDeliveryPreview;
         }
-        private void OnDisable() { PackageUpdates.Changed -= Repaint; }
+        private void OnDisable()
+        {
+            PackageUpdates.Changed -= Repaint;
+            EditorApplication.update -= RefreshDeliveryPreview;
+        }
+
+        private void RefreshDeliveryPreview()
+        {
+            if (!showDelivery || EditorApplication.timeSinceStartup < nextPreviewUpdate ||
+                !(target is AvatarBuildObfuscator marker) || !marker.embedDeliveryWatermark) return;
+            nextPreviewUpdate = EditorApplication.timeSinceStartup + 1;
+            Repaint();
+        }
         private SerializedProperty Property(string name)
         {
             if (!properties.TryGetValue(name, out var value)) properties[name] = value = serializedObject.FindProperty(name);
@@ -92,6 +107,29 @@ namespace AvatarTools.Obfuscation.Editor
                 new[] { InspectorLocalization.Text("conservative", language), InspectorLocalization.Text("aggressive", language) });
         }
 
+        private void DrawDelivery()
+        {
+            string Text(string key) => InspectorLocalization.Text(key, language);
+            showDelivery = EditorGUILayout.Foldout(showDelivery, Text("deliveryTitle"), true);
+            if (!showDelivery) return;
+            Field("embedDeliveryWatermark");
+            if (Property("embedDeliveryWatermark").boolValue)
+            {
+                Field("useRightsHolderForDelivery");
+                bool reuse = Property("useRightsHolderForDelivery").boolValue;
+                if (!reuse) Field("deliveryCreator");
+                else if (!Property("embedOwnershipNotice").boolValue) Field("rightsHolder");
+                var creator = DeliveryInspection.Clean(Property(reuse ? "rightsHolder" : "deliveryCreator").stringValue);
+                var account = DeliveryBuildRequest.DisplayName();
+                EditorGUILayout.LabelField(Text("deliveryPreview"), EditorStyles.boldLabel);
+                EditorGUILayout.LabelField(Text("deliveryCreator"), creator.Length > 0 ? creator : "—");
+                EditorGUILayout.LabelField(Text("deliveryAccount"), account.Length > 0 ? account : Text("deliveryUnavailable"));
+                if (creator.Length == 0 || account.Length == 0) Help("deliveryMissing", MessageType.Warning);
+                Help("deliveryHelp", MessageType.Info);
+            }
+            if (GUILayout.Button(Text("deliveryInspect"))) BuildReportWindow.OpenInspection(language);
+        }
+
         private void DrawOptions()
         {
             var mode = Property("mode");
@@ -141,6 +179,7 @@ namespace AvatarTools.Obfuscation.Editor
                 Field("usageRestrictions");
                 Help("ownershipHelp");
             }
+            DrawDelivery();
             showExperiments = EditorGUILayout.Foldout(showExperiments, InspectorLocalization.Text("experiments", language), true);
             if (showExperiments)
             {
