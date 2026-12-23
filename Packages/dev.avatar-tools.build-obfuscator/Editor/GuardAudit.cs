@@ -56,6 +56,13 @@ namespace AvatarTools.Obfuscation.Editor
         private readonly Dictionary<Object, string> assignedAssetNames = new Dictionary<Object, string>();
         private readonly HashSet<GameObject> metadataObjects = new HashSet<GameObject>();
         private string historyFileName;
+        private Transform metadataContainer;
+        private Transform MetadataContainer()
+        {
+            if (metadataContainer == null || metadataContainer.parent != root.transform)
+                metadataContainer = AddMetadataObject(NewName(), root.transform).transform;
+            return metadataContainer;
+        }
         // Record the first protection rule at planning time. Names, object paths
         // and even parent links may already have changed by SDK completion.
         private readonly Dictionary<Transform, string> hierarchyRetention = new Dictionary<Transform, string>();
@@ -114,7 +121,7 @@ namespace AvatarTools.Obfuscation.Editor
             if (!includeHierarchy) return;
             // Keep the readable notices out of the avatar's immediate child list.
             // This ordinary, independently named subtree contains no functional bindings.
-            var container = AddMetadataObject(NewName(), root.transform).transform;
+            var container = MetadataContainer();
             if (settings.EmbedNotice)
             {
                 AddMetadataObject("AUTHORIZATION_NOTICE: " + OwnershipNotice.English, container);
@@ -124,6 +131,39 @@ namespace AvatarTools.Obfuscation.Editor
                     AddMetadataObject("DECLARED_RIGHTS_HOLDER: " + SafeMetadataName(settings.RightsHolder), container);
             }
             if (settings.EmbedFingerprint) AddMetadataObject("BUILD_FINGERPRINT_" + fingerprint, container);
+        }
+
+        // Runs only at SDK completion. Keep the account in this call, never in
+        // GuardSettings, the pending processor registry or the JSON report.
+        private bool EmbedDelivery(bool publish, Func<string> readDisplayName)
+        {
+            if (!settings.EmbedDelivery || !publish) return false;
+            string creator = DeliveryInspection.Clean(settings.DeliveryCreator);
+            if (creator.Length == 0)
+            {
+                Debug.LogWarning("[Avatar Build Obfuscator] Delivery watermark skipped. Enter a creator name.");
+                return false;
+            }
+            string account;
+            try { account = DeliveryInspection.Clean(readDisplayName()); }
+            catch (Exception) { account = ""; }
+            if (account.Length == 0)
+            {
+                Debug.LogWarning("[Avatar Build Obfuscator] Delivery watermark skipped. SDK display name unavailable.");
+                return false;
+            }
+
+            var container = MetadataContainer();
+            AddMetadataObject(DeliveryInspection.CreatorPrefix + DeliveryInspection.Encode(creator), container);
+            AddMetadataObject(DeliveryInspection.AccountPrefix + DeliveryInspection.Encode(account), container);
+            foreach (var material in owned.OfType<Material>())
+            {
+                if (material == null || material.shader == null) continue;
+                material.SetOverrideTag(DeliveryInspection.CreatorTag, creator);
+                material.SetOverrideTag(DeliveryInspection.AccountTag, account);
+                if (EditorUtility.IsPersistent(material)) EditorUtility.SetDirty(material);
+            }
+            return true;
         }
 
         private static string SafeMetadataName(string value) => OwnershipNotice.Clean(value, 128).Replace('/', '_').Replace('\\', '_');
@@ -168,7 +208,7 @@ namespace AvatarTools.Obfuscation.Editor
             report.OutputMaterials = outputAssets.Count(a => a is Material);
             report.OutputTextures = outputAssets.Count(a => a is Texture);
             report.OutputMeshes = outputAssets.Count(a => a is Mesh);
-            var metadata = BuildMetadataInspection.Inspect(root, outputAssets.OfType<Material>(), false);
+            var metadata = BuildMetadataInspection.InspectForAudit(root, outputAssets.OfType<Material>());
             report.NoticeMaterials = metadata.noticeMaterials;
             report.FingerprintMaterials = metadata.fingerprintMaterials;
             report.MetadataMismatches = metadata.invalidFingerprints + metadata.fingerprints.Count(f => f != report.BuildFingerprint);

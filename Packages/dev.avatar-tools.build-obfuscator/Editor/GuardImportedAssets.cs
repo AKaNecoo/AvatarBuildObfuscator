@@ -390,7 +390,16 @@ namespace AvatarTools.Obfuscation.Editor
         // do not run geometry, shape, UV or hierarchy transformations a second time.
         internal void FinishSdkBuild()
         {
-            if (settings.RenameAssets || settings.RenameAnimatorInternals || parameterNames.Count != 0)
+            bool publish = DeliveryBuildRequest.Take();
+            if (settings.EmbedDelivery && !publish && DeliveryBuildRequest.Publishing())
+                Debug.LogWarning("[Avatar Build Obfuscator] Delivery watermark skipped. SDK upload request could not be confirmed.");
+            FinishSdkPass(publish, DeliveryBuildRequest.DisplayName);
+        }
+
+        private void FinishSdkPass(bool publish, Func<string> displayName)
+        {
+            bool refresh = settings.RenameAssets || settings.RenameAnimatorInternals || parameterNames.Count != 0;
+            if (refresh)
             {
                 sdkResourceCompletion = true;
                 try
@@ -401,7 +410,6 @@ namespace AvatarTools.Obfuscation.Editor
                     TimeStage("sdk-asset-references", RewriteComponentAssets);
                     TimeStage("sdk-owned-references", RefreshOwnedReferences);
                     TimeStage("sdk-metadata", () => EmbedBuildMetadata(false));
-                    TimeStage("sdk-save", SaveDirtyAssets);
                 }
                 finally
                 {
@@ -409,6 +417,8 @@ namespace AvatarTools.Obfuscation.Editor
                     sdkResourceCompletion = false;
                 }
             }
+            bool delivered = EmbedDelivery(publish, displayName);
+            if (refresh || delivered) TimeStage("sdk-save", SaveDirtyAssets);
             if (settings.AuditBuild) AuditOutput("sdk-preprocess");
         }
 

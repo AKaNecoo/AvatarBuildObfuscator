@@ -45,6 +45,9 @@ namespace AvatarTools.Obfuscation
         public string rightsContact = "";
         [TextArea(2, 5)] public string usageRestrictions = "";
         public bool embedBuildFingerprint = true;
+        public bool embedDeliveryWatermark;
+        public bool useRightsHolderForDelivery;
+        public string deliveryCreator = "";
         public bool experimentalUvTransform;
         public bool mergeSynchronizedBlendShapes;
         public AccessoryShapeSelection[] accessoryShapeSelections = new AccessoryShapeSelection[0];

@@ -22,6 +22,8 @@ namespace AvatarTools.Obfuscation.Editor
         public bool PreserveMmdCompatibility, RenameMmdObjectNames;
         public bool RandomizeEachBuild, AuditBuild, PruneEmptyShapes, EmbedNotice, EmbedFingerprint, TransformUv, MergeShapes;
         public string RightsHolder, RightsContact, UsageRestrictions;
+        internal bool EmbedDelivery;
+        internal string DeliveryCreator;
         public string[] PreserveParameters;
         public HashSet<Transform> PreserveObjects;
         public HashSet<string> PreserveShapes;
@@ -49,6 +51,8 @@ namespace AvatarTools.Obfuscation.Editor
             TransformUv = component.experimentalUvTransform;
             MergeShapes = component.mergeSynchronizedBlendShapes;
             RightsHolder = component.rightsHolder;
+            EmbedDelivery = component.embedDeliveryWatermark;
+            DeliveryCreator = component.useRightsHolderForDelivery ? RightsHolder : component.deliveryCreator;
             RightsContact = component.rightsContact;
             UsageRestrictions = component.usageRestrictions;
             RenameHierarchy = component.renameGameObjects;
