@@ -1,5 +1,15 @@
 # Testing and validation
 
+## 0.9.0-beta.4
+
+The unpacked VPM ZIP passed 349 Editor cases in each of Gamma and Linear on Windows x64 with Unity 6000.0.67f1, Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4.
+
+- `GuardValidation.RunDelivery(outputJsonPath)` covers 20 cases including opt-in, no account access on skipped paths, creator selection, independent notice and fingerprint settings, an account switch, copied and retained materials, report and preset isolation, partial records, conflicts and all three UI languages.
+- `GuardValidation.RunBundleRoundTrip(outputJsonPath)` reloads three local Windows AssetBundles. Two ordinary local builds with delivery enabled contained no new account labels. A simulated publish pass using a synthetic display name preserved both hierarchy labels and material tags after reload.
+- A separate isolated check supplied method metadata from the installed SDK to the upload classifier. It checked single- and multi-platform upload frames, local calls with a stale Publish flag, execution context propagation across an await, one-time use and a change to Test. The preview was exercised in all three languages.
+
+These checks used synthetic identities and simulated upload context. No real avatar was uploaded. Live account switching, the full SDK publish path, actual multi-platform delivery, VRChat client behavior and Unity 2022.3 remain unverified. If a future SDK changes the upload call path, ABO may skip the mark.
+
 ## 0.9.0-beta.3
 
 The unpacked VPM ZIP passed 328 Editor cases in each of Gamma and Linear on Windows x64 with Unity 6000.0.67f1, Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. The shader fixtures used lilToon 2.4.1 and the standard Poiyomi Toon 10.0.27 shader.

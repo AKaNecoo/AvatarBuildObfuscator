@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.0-beta.4 — 2026-12-23
+
+- Add an optional public creator and SDK display name watermark for confirmed avatar upload builds. It defaults off and skips Play and local tests.
+- Read delivery labels from a built hierarchy and copied materials. Flag incomplete and conflicting records.
+
 ## 0.9.0-beta.3 — 2026-12-22
 
 - Reuse animation bindings and renderer lookups during a build. Materials that share a copied shader can start with that shader directly.

@@ -16,6 +16,7 @@
 - Bake and remove supported fixed/unused BlendShapes and zero-delta shapes, while retaining required dynamic shapes.
 - Independently shuffle BlendShape, sibling GameObject, mesh vertex and skin bone-palette order, updating related references.
 - Randomize each build and write local processing reports; optionally embed multilingual authorization notices and build fingerprints.
+- Optionally embed creator and uploader names and check for conflicting marks in the hierarchy and materials.
 
 ## Install
 
@@ -81,6 +82,7 @@ Use `#beta` for test releases.
 
 ## Notes
 
+- **Delivery watermark** is off by default. Enter the creator or reuse the rights holder, then check the SDK display name. A confirmed upload build makes both names public. Uploading for someone else records your account. Play and local tests skip the watermark. Use **Inspect a built avatar** on a build copy or imported model. Marks can be changed or removed and cannot prove identity or responsibility for a leak.
 - **Public prefix** — Up to 32 characters of your username appear in generated names and embedded material notices. New components default to the existing avatar ID. Enter a username if there is no ID or you prefer to keep it private.
 - **Download size** — Obfuscation may increase the avatar's download size, and experimental texture rotation may increase it further. Check the SDK build statistics before uploading.
 - **Protection limits** — Obfuscation does not guarantee protection against extraction. Texture pixels, final geometry and required dynamic BlendShapes remain extractable.

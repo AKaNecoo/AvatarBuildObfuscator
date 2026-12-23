@@ -1,14 +1,14 @@
 ## 中文
 
-- 减少材质复制和动画检查中的重复工作，加快构建。
-- 实验贴图旋转中，未通过画质检查的共享 BC7 贴图不再反复压缩。
+- 新增原创溯源，默认关闭。上传构建可公开制作者和 SDK 登录昵称。
+- 支持读取交付水印，提示信息冲突或缺失。
 
 ## English
 
-- Reduced repeated work when copying materials and checking animation bindings.
-- Experimental rotation now skips recompressing a shared BC7 texture after it fails the quality check.
+- Added an optional public creator and uploader watermark. It defaults off.
+- Inspect delivery marks and flag conflicting or incomplete records.
 
 ## 日本語
 
-- マテリアルの複製とアニメーションの確認にかかる時間を短縮しました。
-- 実験的なテクスチャ回転で、画質基準を満たさなかった共有 BC7 テクスチャの再圧縮を繰り返さないようにしました。
+- 制作者名と SDK の表示名を公開する納品透かしを追加しました。既定では無効です。
+- モデルの納品情報を読み取り、不一致や欠落を表示できます。
