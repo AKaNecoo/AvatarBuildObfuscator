@@ -71,6 +71,9 @@ namespace AvatarTools.Obfuscation.Editor
             if (unknownDriver || (!settings.PruneEmptyShapes && !settings.MergeShapes)) return;
             if (settings.PruneEmptyShapes)
             {
+                string key = null;
+                int[] hints = null;
+                bool checkedCache = false, changed = false;
                 var dv = new Vector3[mesh.vertexCount]; var dn = new Vector3[mesh.vertexCount]; var dt = new Vector3[mesh.vertexCount];
                 for (int i = 0; i < shapeNames.Length; i++)
                 {
@@ -80,10 +83,36 @@ namespace AvatarTools.Obfuscation.Editor
                     for (int f = 0; zero && f < frames; f++)
                     {
                         mesh.GetBlendShapeFrameVertices(i, f, dv, dn, dt);
-                        for (int v = 0; zero && v < dv.Length; v++) zero = ExactZero(dv[v]) && ExactZero(dn[v]) && ExactZero(dt[v]);
+                        // A hint can only prove that the current frame is non-empty.
+                        // Never remove a shape without verifying every vertex of every frame.
+                        int hinted = hints == null || hints[i] <= 0 ? -1 : hints[i] - 1;
+                        if ((uint)hinted < (uint)dv.Length &&
+                            !(ExactZero(dv[hinted]) && ExactZero(dn[hinted]) && ExactZero(dt[hinted])))
+                        {
+                            report.ShapeHintHits++;
+                            zero = false;
+                            break;
+                        }
+                        for (int v = 0; v < dv.Length; v++)
+                        {
+                            if (ExactZero(dv[v]) && ExactZero(dn[v]) && ExactZero(dt[v])) continue;
+                            zero = false;
+                            // Dense shapes often prove non-empty at vertex zero. Avoid
+                            // all disk I/O until at least one scan has been expensive.
+                            if (!checkedCache && v >= 512 && shapeNames.Length > i + 1)
+                            {
+                                checkedCache = true;
+                                key = Cache.ShapeKey(mesh, shapeNames);
+                                if (key != null) hints = Cache.Read(key, shapeNames.Length) ?? new int[shapeNames.Length];
+                            }
+                            if (hints != null && hints[i] != v + 1) { hints[i] = v + 1; changed = true; }
+                            break;
+                        }
                     }
                     empty[i] = zero;
+                    if (zero && hints != null && hints[i] != 0) { hints[i] = 0; changed = true; }
                 }
+                if (changed) Cache.Write(key, hints);
             }
             if ((!settings.MergeShapes && !empty.Any(x => x)) || !shapeCurves.TryGetValue(renderer, out var curves)) return;
 
@@ -106,7 +135,7 @@ namespace AvatarTools.Obfuscation.Editor
             }
         }
 
-        private static bool ExactZero(Vector3 v) => v.x == 0f && v.y == 0f && v.z == 0f;
+        private static bool ExactZero(in Vector3 v) => v.x == 0f && v.y == 0f && v.z == 0f;
         private static bool OrdinaryMergeShape(Mesh mesh, int index, float weight) => weight >= 0 && weight <= 100 &&
             mesh.GetBlendShapeFrameCount(index) == 1 && mesh.GetBlendShapeFrameWeight(index, 0) == 100f;
 

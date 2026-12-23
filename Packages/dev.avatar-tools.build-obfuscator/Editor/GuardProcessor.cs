@@ -106,6 +106,7 @@ namespace AvatarTools.Obfuscation.Editor
         public bool NoticeEnabled, FingerprintEnabled;
         public bool VertexPermutationEnabled, BonePaletteEnabled, UvEnabled, ShapeMergeEnabled;
         public bool Randomized;
+        public int ShapeHintHits, Bc7RejectionHits;
         public int ResourceSnapshotVersion;
         public List<ResourceSnapshot> ResourceSnapshots = new List<ResourceSnapshot>();
         public int ShapeTraceVersion;
@@ -126,6 +127,7 @@ namespace AvatarTools.Obfuscation.Editor
             "，MMD 兼容网格 " + PreservedMmdRenderers +
             (PreservedMmdShapeNames + RenamedMmdShapeNames > 0 ? "（形变名保留 " + PreservedMmdShapeNames + " / 改名 " + RenamedMmdShapeNames + "）" : "") +
             "，顺序变化对象 " + ReorderedGameObjects + "，复制对象 " + CopiedObjects +
+            (ShapeHintHits + Bc7RejectionHits > 0 ? "，缓存命中（形变 / BC7）" + ShapeHintHits + " / " + Bc7RejectionHits : "") +
             "，空形变移除 " + PrunedEmptyShapes + "，同步形变合并 " + MergedShapeGroups + " 组，减少 " + MergedShapePairs + " 个形变" + "，UV 变换网格 " + TransformedUvMeshes + "，骨骼索引表重排 " + ReorderedBonePalettes;
         public void Note(string text) { if (!Notes.Contains(text)) Notes.Add(text); }
     }
@@ -258,7 +260,7 @@ namespace AvatarTools.Obfuscation.Editor
                 throw new InvalidOperationException("Avatar Guard accepts a build copy, not a prefab asset.");
             bindingsByClip = new Dictionary<AnimationClip, SourceBindings>();
             try { return RunBuildPass(); }
-            finally { bindingsByClip = null; }
+            finally { bindingsByClip = null; buildCache = null; }
         }
 
         private GuardReport RunBuildPass()
