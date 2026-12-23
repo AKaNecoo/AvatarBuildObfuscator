@@ -18,6 +18,7 @@ namespace AvatarTools.Obfuscation.Editor
     {
         public int materials, noticeMaterials, fingerprintMaterials, hierarchyNotices, hierarchyFingerprints, invalidFingerprints;
         public List<string> fingerprints = new List<string>();
+        [NonSerialized] public DeliveryInspection delivery;
         public List<string> matchingReports = new List<string>();
     }
 
@@ -118,14 +119,26 @@ namespace AvatarTools.Obfuscation.Editor
         }
 
         public static BuildMetadataResult Inspect(GameObject avatar, IEnumerable<Material> materials = null, bool matchLocalReports = true)
+            => InspectCore(avatar, materials, matchLocalReports, true);
+
+        internal static BuildMetadataResult InspectForAudit(GameObject avatar, IEnumerable<Material> materials)
+            => InspectCore(avatar, materials, false, false);
+
+        private static BuildMetadataResult InspectCore(GameObject avatar, IEnumerable<Material> materials, bool matchLocalReports, bool readDelivery)
         {
             if (avatar == null) throw new ArgumentNullException(nameof(avatar));
             var result = new BuildMetadataResult();
             var all = (materials ?? Dependencies(avatar).OfType<Material>())
                 .Where(m => m != null).Distinct().ToArray();
             result.materials = all.Length;
+            if (readDelivery)
+            {
+                result.delivery = new DeliveryInspection();
+                result.delivery.ReadHierarchy(avatar);
+            }
             foreach (var material in all)
             {
+                result.delivery?.ReadMaterial(material);
                 if (!string.IsNullOrEmpty(material.GetTag(GuardProcessor.NoticeTag, false, ""))) result.noticeMaterials++;
                 string value = material.GetTag(GuardProcessor.FingerprintTag, false, "");
                 if (value.Length > 0) { result.fingerprintMaterials++; AddFingerprint(result, value); }
