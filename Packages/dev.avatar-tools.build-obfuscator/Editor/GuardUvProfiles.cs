@@ -94,7 +94,7 @@ namespace AvatarTools.Obfuscation.Editor
                 {
                     if (rotated.ContainsKey(texture)) continue;
                     uint before = texture.updateCount;
-                    try { pending[texture] = RotateProfileTexture(texture); }
+                    try { pending[texture] = RotateProfileInput(texture, material.shader); }
                     catch (Bc7QualityException)
                     {
                         if (texture.updateCount == before && ProfileTextureSupported(texture)) rejected[texture] = before;

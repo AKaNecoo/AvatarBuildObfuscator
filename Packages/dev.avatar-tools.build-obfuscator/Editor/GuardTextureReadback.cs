@@ -59,7 +59,9 @@ namespace AvatarTools.Obfuscation.Editor
             return new Material(shader) { hideFlags = HideFlags.HideAndDontSave };
         }
 
-        private Texture2D RotateProfileTexture(Texture2D source)
+        private Texture2D RotateProfileTexture(Texture2D source) => RotateProfileInput(source, null);
+
+        private Texture2D RotateProfileInput(Texture2D source, Shader sampler)
         {
             if (source.isReadable && BytesPerPixel(source.format) != 0) return RotateTexture(source);
             if (TryBlockFormat(source.format, out var block)) return RotateCompressedTexture(source, block);
@@ -110,7 +112,21 @@ namespace AvatarTools.Obfuscation.Editor
                     }
                 }
                 copy.Apply(false, false);
-                if (reencode) RecompressBc7(source, copy, expected, reader);
+                if (reencode)
+                {
+                    string key = Cache.QualityKey(source, reader.shader, sampler, expected);
+                    if (Cache.Read(key, 0) != null)
+                    {
+                        report.Bc7RejectionHits++;
+                        throw new Bc7QualityException();
+                    }
+                    try { RecompressBc7(source, copy, expected, reader); }
+                    catch (Bc7QualityException)
+                    {
+                        if (!streaming || source.loadedMipmapLevel == 0) Cache.Write(key, Array.Empty<int>());
+                        throw;
+                    }
+                }
                 copy.Apply(false, !source.isReadable);
                 ConfigureRotatedTexture(source, copy);
                 return copy;
