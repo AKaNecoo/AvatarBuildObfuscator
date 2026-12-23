@@ -159,6 +159,9 @@ namespace AvatarTools.Obfuscation.Editor
             if (report.NativeTextureCopies > 0)
                 summary.text += "\n" + T("原生贴图副本／文件导入副本", "Native / file-imported texture copies", "ネイティブ・ファイル経由のテクスチャ複製") +
                     ": " + report.NativeTextureCopies + " / " + report.ImportedTextureCopies;
+            if (report.ShapeHintHits + report.Bc7RejectionHits > 0)
+                summary.text += "\n" + T("缓存命中（形变／BC7）", "Cache hits (shapes / BC7)", "キャッシュヒット（シェイプ／BC7）") +
+                    ": " + report.ShapeHintHits + " / " + report.Bc7RejectionHits;
             if (report.TransformedUvMaterials > 0)
             {
                 summary.text += "\n" + T("采样变换材质／贴图／GPU解码", "Sampling materials / textures / GPU decoded", "サンプリング変換マテリアル・テクスチャ・GPU読出し") + ": " +

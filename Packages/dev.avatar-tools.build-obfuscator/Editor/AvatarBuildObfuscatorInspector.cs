@@ -13,6 +13,8 @@ namespace AvatarTools.Obfuscation.Editor
         private readonly Dictionary<string, SerializedProperty> properties = new Dictionary<string, SerializedProperty>();
         private InspectorLanguage language;
         private bool showExperiments;
+        private bool showCache;
+        private string cacheStatus;
         private bool showDelivery;
         private double nextPreviewUpdate;
         private bool showSubtreeModes;
@@ -107,6 +109,23 @@ namespace AvatarTools.Obfuscation.Editor
                 new[] { InspectorLocalization.Text("conservative", language), InspectorLocalization.Text("aggressive", language) });
         }
 
+        private void DrawCache()
+        {
+            string Text(string key) => InspectorLocalization.Text(key, language);
+            showCache = EditorGUILayout.Foldout(showCache, Text("analysisCacheTitle"), true);
+            if (!showCache) return;
+            string folder = AnalysisCache.Folder;
+            bool enabled = AnalysisCache.Enabled(folder);
+            bool requested = EditorGUILayout.ToggleLeft(Text("analysisCacheEnabled"), enabled);
+            if (requested != enabled)
+                cacheStatus = AnalysisCache.SetEnabled(folder, requested) ? null : "analysisCacheError";
+            Help("analysisCacheHelp");
+            if (GUILayout.Button(Text("analysisCacheClear")))
+                cacheStatus = AnalysisCache.Clear(folder) ? "analysisCacheCleared" : "analysisCacheError";
+            if (cacheStatus != null)
+                Help(cacheStatus, cacheStatus == "analysisCacheError" ? MessageType.Warning : MessageType.Info);
+        }
+
         private void DrawDelivery()
         {
             string Text(string key) => InspectorLocalization.Text(key, language);
@@ -180,6 +199,7 @@ namespace AvatarTools.Obfuscation.Editor
                 Help("ownershipHelp");
             }
             DrawDelivery();
+            DrawCache();
             showExperiments = EditorGUILayout.Foldout(showExperiments, InspectorLocalization.Text("experiments", language), true);
             if (showExperiments)
             {
