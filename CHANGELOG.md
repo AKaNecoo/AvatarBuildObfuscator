@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.0-beta.5 — 2026-12-27
+
+- Speed up empty BlendShape checks on large meshes. Recheck previous nonzero vertices against the current frame on repeat builds.
+- Skip repeated BC7 recompression for identical inputs that previously exceeded the quality limit.
+- Add a bounded local build cache, enabled by default. Disable or clear it per project in the Inspector.
+
 ## 0.9.0-beta.4 — 2026-12-23
 
 - Add an optional public creator and SDK display name watermark for confirmed avatar upload builds. It defaults off and skips Play and local tests.

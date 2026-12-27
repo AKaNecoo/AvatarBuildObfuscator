@@ -1,14 +1,14 @@
 ## 中文
 
-- 新增原创溯源，默认关闭。上传构建可公开制作者和 SDK 登录昵称。
-- 支持读取交付水印，提示信息冲突或缺失。
+- 加快大型网格的空形变检查，减少重复构建时无效的 BC7 重压缩。
+- 本地构建缓存默认开启，可按工程关闭或清空。
 
 ## English
 
-- Added an optional public creator and uploader watermark. It defaults off.
-- Inspect delivery marks and flag conflicting or incomplete records.
+- Faster empty BlendShape checks on large meshes. Skip repeated BC7 recompression that failed quality checks.
+- Local build caching is on by default. Disable or clear it per project.
 
 ## 日本語
 
-- 制作者名と SDK の表示名を公開する納品透かしを追加しました。既定では無効です。
-- モデルの納品情報を読み取り、不一致や欠落を表示できます。
+- 大きなメッシュの空シェイプ判定を高速化し、画質判定に失敗した BC7 の再圧縮を省略します。
+- ローカルビルドキャッシュは既定で有効です。プロジェクトごとに無効化・消去できます。

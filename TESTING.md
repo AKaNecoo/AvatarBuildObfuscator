@@ -1,5 +1,29 @@
 # Testing and validation
 
+## 0.9.0-beta.5
+
+The unpacked VPM ZIP passed 364 Editor cases in each of Gamma and Linear on Windows x64 with Unity 6000.0.67f1, Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4.
+
+`GuardValidation.RunCache(outputJsonPath)` adds 15 cases in private test folders. They cover changed and removed deltas, normals, tangents, multi-frame and protected shapes, fresh fingerprints, edits to the lowest mip, shader and importer changes, BC7 decisions, slot replacement, corrupt records, disabling and clearing. Target separation uses simulated cache keys. Android and iOS builds were not tested.
+
+A separate restart test used two Editor processes. After moving one delta, 13 current vertex hints and one BC7 rejection were reused. The changed shape was rescanned and the build fingerprint changed. The cache panel preserved component serialization in separate Chinese, English and Japanese sessions. Rendering all three languages in rapid succession in batch mode triggered a Unity TextCore font atlas assertion. A plain Editor window drawing the same strings reproduced it without calling ABO.
+
+### Processor timings
+
+Five workloads ran in one Linear Editor session. Each used two warm-ups and eight measured rounds, rotating the order of four configurations. Times cover ABO settings and processor execution with the audit off. Cold means an empty ABO cache in an already running Editor. Values are median milliseconds (minimum–maximum).
+
+| Workload | beta.4 | beta.5 disabled | beta.5 cold | beta.5 warm |
+| --- | ---: | ---: | ---: | ---: |
+| Sparse, 63 fixed | 35.88 (34.96–38.63) | 9.15 (8.66–10.88) | 10.85 (10.40–18.29) | 3.75 (3.16–14.30) |
+| One shape moved | 34.96 (34.04–35.77) | 8.91 (8.55–10.10) | 10.84 (10.07–23.98) | 4.42 (4.22–6.60) |
+| First vertex changed | 2.67 (2.55–2.89) | 2.32 (2.14–2.59) | 2.31 (2.09–10.06) | 2.30 (2.17–2.58) |
+| Sparse, 63 retained | 41.68 (40.68–52.50) | 15.21 (14.36–16.38) | 17.02 (16.25–27.87) | 9.40 (8.70–9.80) |
+| Ten lilToon slots | 193.76 (189.47–201.29) | 203.85 (193.51–350.22) | 209.60 (203.47–381.33) | 162.96 (149.16–169.18) |
+
+The mesh fixtures used 50,000 vertices, 64 synthetic shapes and one empty shape. Passing deltas by read-only reference also sped up the uncached scan. First-vertex changes required no cache lookup. The texture fixture replayed ten previously built layer inputs on lilToon 2.4.1 materials. Five slots rotated in every configuration. Two distinct rejected BC7 inputs avoided recompression on repeat builds. The first run incurred extra work, and cache hits still require reading the source mips.
+
+These measurements exclude NDMF orchestration, SDK packing, upload and VRChat client behavior. No Unity 2022.3 or in-game timing is inferred.
+
 ## 0.9.0-beta.4
 
 The unpacked VPM ZIP passed 349 Editor cases in each of Gamma and Linear on Windows x64 with Unity 6000.0.67f1, Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4.
