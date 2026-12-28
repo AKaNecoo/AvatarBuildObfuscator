@@ -1,14 +1,14 @@
 ## 中文
 
-- 跨材质复用旋转结果，减少包内重复贴图。关闭资源改名时，按需复制流送贴图。
-- 新增生成贴图预算，超限时跳过当前组。改进网格切换与 UV 写入保护。
+- 新增五种快速配置和预设变更预览，提示快速测试与 MMD 风险。
+- 按需生成动画路径，减少重复处理。修复 VPM 部署重试时的文件重名问题。
 
 ## English
 
-- Share rotated textures across materials to reduce duplicate payloads. With asset renaming off, copy streaming inputs on demand.
-- Set a shared texture budget, skip over-budget groups and protect UVs during mesh swaps and failed writes.
+- Preview changes to saved presets and five built-in profiles. Check reduced protection and MMD risks before uploading.
+- Resolve animation paths on demand and prevent VPM deployment retries from reusing artifact names.
 
 ## 日本語
 
-- マテリアル間で回転結果を共有し、配布データ内の重複を削減します。アセット名の変更が無効な場合、必要なストリーミングテクスチャだけをコピーします。
-- 生成テクスチャの予算を追加しました。予算を超えたグループをスキップし、メッシュ切り替え時や書き込み失敗時の UV を保護します。
+- 5 種類のクイック設定と変更プレビューを追加しました。簡易テスト時の保護範囲と MMD の注意点を表示します。
+- アニメーションパスを必要時に生成し、VPM 公開の再試行時にファイル名が重複する問題を修正しました。

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.0-beta.10 — 2026-12-28
+
+- Preview saved presets and five built-in profiles before applying. Warn when protection is reduced or MMD compatibility is at risk.
+- Reuse the original path index and build renamed binding strings only on demand, including for late SDK rewrites.
+- Verify repeated Windows builds against the same source. Isolate VPM Pages uploads across workflow retries.
+
 ## 0.9.0-beta.9 — 2026-12-28
 
 - Share the same rotated texture across compatible shaders and mesh UV transforms. With asset renaming off, stage streaming inputs only when required after eligibility and budget checks.
