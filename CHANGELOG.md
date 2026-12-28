@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.0-beta.8 — 2026-12-28
+
+- Bake eligible fixed BlendShapes between authored frames and merge synchronized shapes that share the same frame weights.
+- Add an opt-in experiment for standard single-frame shapes driven at exact 2:1 or 4:1 ratios. The comparison preview follows the surviving curve. The report counts baked and merged shapes by type.
+
 ## 0.9.0-beta.7 — 2026-12-28
 
 - Add opt-in UV island shifts for eligible lilToon 2.4.1 and built-in Unlit materials on Windows D3D11. Move connected triangles and texture data together without enlarging the atlas or recompressing BC blocks.
