@@ -173,8 +173,8 @@ namespace AvatarTools.Obfuscation.Editor
         private readonly HashSet<SkinnedMeshRenderer> mmdRenderers = new HashSet<SkinnedMeshRenderer>();
         private bool unknownDriver;
         private readonly Dictionary<Transform, string> objectNames = new Dictionary<Transform, string>();
-        private readonly Dictionary<Transform, Dictionary<string, string>> hierarchyPaths =
-            new Dictionary<Transform, Dictionary<string, string>>();
+        private readonly Dictionary<Transform, BindingPaths> hierarchyPaths =
+            new Dictionary<Transform, BindingPaths>();
         private readonly HashSet<string> usedNames = new HashSet<string>(StringComparer.Ordinal);
 
         // Only immutable source bindings are shared. Relative roots still resolve their own
@@ -356,8 +356,7 @@ namespace AvatarTools.Obfuscation.Editor
                     ProtectPath(renderer.rootBone, RetentionReason.SkinDisabled);
                     foreach (var bone in renderer.bones) ProtectPath(bone, RetentionReason.SkinDisabled);
                 }
-            foreach (var group in all.GroupBy(t => AnimationUtility.CalculateTransformPath(t, root.transform)))
-                if (group.Count() > 1) foreach (var t in group) ProtectTree(t, RetentionReason.ObjectDuplicate);
+            var originalPaths = new BindingPaths(root.transform, all, t => ProtectTree(t, RetentionReason.ObjectDuplicate));
             foreach (var t in all)
                 if (t.name.Contains("/") || t.name.StartsWith("$", StringComparison.Ordinal) ||
                     t.name == "_AvatarMirrorReflection" || t.name == "_AvatarShadowClone") ProtectTree(t, RetentionReason.ReservedPath);
@@ -439,26 +438,78 @@ namespace AvatarTools.Obfuscation.Editor
             report.PreservedGameObjects = all.Length - objectNames.Count;
             foreach (var relativeRoot in relativeRoots)
             {
-                var map = new Dictionary<string, string>(StringComparer.Ordinal);
-                foreach (var group in relativeRoot.GetComponentsInChildren<Transform>(true)
-                    .GroupBy(t => AnimationUtility.CalculateTransformPath(t, relativeRoot)))
+                if (relativeRoot == root.transform)
                 {
-                    if (group.Count() != 1) continue;
-                    var parts = new Stack<string>(); var t = group.First();
-                    while (t != relativeRoot)
-                    { parts.Push(objectNames.TryGetValue(t, out var value) ? value : t.name); t = t.parent; }
-                    map[group.Key] = string.Join("/", parts);
+                    originalPaths.FreezeNames(all, objectNames);
+                    hierarchyPaths[relativeRoot] = originalPaths;
                 }
-                hierarchyPaths[relativeRoot] = map;
+                else
+                {
+                    var subtree = relativeRoot.GetComponentsInChildren<Transform>(true);
+                    var paths = new BindingPaths(relativeRoot, subtree, null);
+                    paths.FreezeNames(subtree, objectNames);
+                    hierarchyPaths[relativeRoot] = paths;
+                }
             }
             report.Note("对象保留包括未支持的 Avatar、代理动画路径、手动排除、歧义层级和当前模式需保留的字符串引用");
         }
 
-        private string MapPath(string path, Transform relativeRoot)
+        // Only paths requested by a clip, mask or SDK behaviour need long, renamed
+        // strings. Keep the original parent indices and final names, even if a late
+        // callback subsequently renames, reparents or removes a transform.
+        private sealed class BindingPaths
         {
-            if (hierarchyPaths.TryGetValue(relativeRoot, out var map) && map.TryGetValue(path, out var result)) return result;
-            return path;
+            private struct Node
+            {
+                internal int Parent;
+                internal string Name;
+                internal string Mapped;
+            }
+
+            private readonly Dictionary<string, int> indices;
+            private readonly Node[] nodes;
+
+            internal BindingPaths(Transform relativeRoot, Transform[] transforms, Action<Transform> duplicate)
+            {
+                indices = new Dictionary<string, int>(transforms.Length, StringComparer.Ordinal);
+                nodes = new Node[transforms.Length];
+                var positions = new Dictionary<Transform, int>(transforms.Length);
+                for (int i = 0; i < transforms.Length; i++) positions.Add(transforms[i], i);
+                for (int i = 0; i < transforms.Length; i++)
+                {
+                    var t = transforms[i];
+                    nodes[i].Parent = t == relativeRoot ? -1 : positions[t.parent];
+                    string path = AnimationUtility.CalculateTransformPath(t, relativeRoot);
+                    if (indices.TryGetValue(path, out int previous))
+                    {
+                        if (previous >= 0) duplicate?.Invoke(transforms[previous]);
+                        duplicate?.Invoke(t);
+                        indices[path] = -1;
+                    }
+                    else indices.Add(path, i);
+                }
+            }
+
+            internal void FreezeNames(Transform[] transforms, Dictionary<Transform, string> names)
+            {
+                for (int i = 0; i < transforms.Length; i++)
+                    nodes[i].Name = names.TryGetValue(transforms[i], out string name) ? name : transforms[i].name;
+            }
+
+            internal string Resolve(string path)
+            {
+                if (!indices.TryGetValue(path, out int index) || index < 0) return path;
+                if (nodes[index].Mapped != null) return nodes[index].Mapped;
+                int depth = 0;
+                for (int i = index; nodes[i].Parent >= 0; i = nodes[i].Parent) depth++;
+                var parts = new string[depth];
+                for (int i = index; nodes[i].Parent >= 0; i = nodes[i].Parent) parts[--depth] = nodes[i].Name;
+                return nodes[index].Mapped = string.Join("/", parts);
+            }
         }
+
+        private string MapPath(string path, Transform relativeRoot)
+            => hierarchyPaths.TryGetValue(relativeRoot, out var paths) ? paths.Resolve(path) : path;
 
         private void CollectUsage()
         {
