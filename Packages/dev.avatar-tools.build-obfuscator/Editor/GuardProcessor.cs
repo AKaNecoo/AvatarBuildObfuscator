@@ -94,6 +94,7 @@ namespace AvatarTools.Obfuscation.Editor
         public int ShuffledShapeMeshes, ShuffledSiblingGroups, ReorderedGameObjects;
         public int PrunedEmptyShapes, RemovedEmptyShapeCurves, MergedShapePairs, TransformedUvMeshes;
         public int MergedShapeGroups, RemovedMergedShapeCurves;
+        public int ExtendedFrozenShapes, MultiFrameMerges;
         public int PreservedMmdRenderers, PreservedMmdShapeNames, RenamedMmdShapeNames;
         public int SelectedAccessoryShapes, RenamedAccessoryShapes;
         public int TransformedUvMaterials, TransformedUvTextures, DecodedUvTextures;
@@ -698,6 +699,10 @@ namespace AvatarTools.Obfuscation.Editor
                 else PlanShapeReductions(renderer, source, names, weights, out empty, out merges);
                 var mergedAway = new HashSet<int>(merges.Values.SelectMany(group => group));
                 var freeze = new bool[count];
+                var spans = new FrameSpan[count];
+                int extended = 0;
+                bool allowExtended = !keepMmdTable && settings.FreezeShapes && !unknownDriver &&
+                    !AmbiguousShapePath(renderer.transform) && FloatBakeStreams(source);
                 var outputNames = (string[])names.Clone();
                 var renameMap = new Dictionary<string, string>(StringComparer.Ordinal);
                 for (int i = 0; i < count; i++)
@@ -709,13 +714,13 @@ namespace AvatarTools.Obfuscation.Editor
                         settings.ModeFor(renderer) == ProtectionMode.Conservative && CompatibilityShape(name);
                     bool driven = animated.TryGetValue(renderer, out var used) && used.Contains(name) ||
                         nativeShapes.TryGetValue(renderer, out var native) && native.Contains(name);
-                    // Deliberately skip unusual in-between/extrapolation setups, even in Aggressive mode.
-                    bool ordinary = source.GetBlendShapeFrameCount(i) == 1 &&
-                        Mathf.Approximately(source.GetBlendShapeFrameWeight(i, 0), 100f) &&
-                        weights[i] >= 0f && weights[i] <= 100f && !float.IsNaN(weights[i]);
-                    freeze[i] = !keepMmdTable && settings.FreezeShapes && !preserve && !driven && ordinary && !empty[i] && !mergedAway.Contains(i);
-                    if (!driven && !preserve && !ordinary)
-                        report.Note(renderer.name + "/" + name + "：特殊帧或权重，形变数据保留");
+                    if (!keepMmdTable && settings.FreezeShapes && !preserve && !driven && !empty[i] && !mergedAway.Contains(i))
+                    {
+                        bool standard = StandardFrame(source, i);
+                        freeze[i] = (standard || allowExtended) && TryFrameSpan(source, i, weights[i], out spans[i]);
+                        if (!freeze[i]) report.Note(renderer.name + "/" + name + "：特殊帧、权重或未确认的驱动，保留形变数据");
+                        else if (!standard) extended++;
+                    }
                     if (!freeze[i] && !empty[i] && !mergedAway.Contains(i) && !preserve && settings.RenameShapes)
                     {
                         outputNames[i] = NewName();
@@ -746,22 +751,12 @@ namespace AvatarTools.Obfuscation.Editor
                     var vertices = source.vertices;
                     var normals = source.normals;
                     var tangents = source.tangents;
-                    // Only ordinary single-frame shapes at frame weight 100 qualify.
                     foreach (int i in baking)
                     {
-                        source.GetBlendShapeFrameVertices(i, 0, dv, dn, dt);
-                        float factor = weights[i] / 100f;
-                        for (int v = 0; v < vertices.Length; v++)
-                        {
-                            vertices[v] += dv[v] * factor;
-                            if (normals.Length == vertices.Length) normals[v] += dn[v] * factor;
-                            if (tangents.Length == vertices.Length)
-                            {
-                                var tangent = tangents[v];
-                                tangent.x += dt[v].x * factor; tangent.y += dt[v].y * factor; tangent.z += dt[v].z * factor;
-                                tangents[v] = tangent;
-                            }
-                        }
+                        var span = spans[i];
+                        BakeFrame(source, i, span.First, span.FirstFactor, vertices, normals, tangents, dv, dn, dt);
+                        if (span.Last != span.First)
+                            BakeFrame(source, i, span.Last, span.LastFactor, vertices, normals, tangents, dv, dn, dt);
                     }
                     if (vertices.Any(v => !Finite(v)) || normals.Any(v => !Finite(v)) ||
                         tangents.Any(t => !Finite(new Vector3(t.x, t.y, t.z))))
@@ -785,7 +780,7 @@ namespace AvatarTools.Obfuscation.Editor
                         {
                             foreach (int other in members)
                             {
-                                source.GetBlendShapeFrameVertices(other, 0, ov, on, ot);
+                                source.GetBlendShapeFrameVertices(other, frame, ov, on, ot);
                                 for (int v = 0; v < dv.Length; v++) { dv[v] += ov[v]; dn[v] += on[v]; dt[v] += ot[v]; }
                             }
                             if (dv.Any(v => !Finite(v)) || dn.Any(v => !Finite(v)) || dt.Any(v => !Finite(v)))
@@ -816,6 +811,8 @@ namespace AvatarTools.Obfuscation.Editor
                 }
                 UpdateDescriptor(renderer, renameMap, newIndices);
                 report.FrozenShapes += freeze.Count(x => x);
+                report.ExtendedFrozenShapes += extended;
+                report.MultiFrameMerges += merges.Where(p => source.GetBlendShapeFrameCount(p.Key) > 1).Sum(p => p.Value.Count);
                 report.PrunedEmptyShapes += empty.Count(x => x);
                 report.MergedShapeGroups += merges.Count;
                 // Preserve the existing serialized count of redundant inputs folded into leaders.

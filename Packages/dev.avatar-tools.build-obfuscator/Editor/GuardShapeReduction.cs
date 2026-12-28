@@ -119,16 +119,16 @@ namespace AvatarTools.Obfuscation.Editor
             var blocked = new HashSet<string>(StringComparer.Ordinal);
             var signatures = ShapeDriveSignatures(curves, blocked);
             for (int i = 0; i < empty.Length; i++) if (blocked.Contains(shapeNames[i])) empty[i] = false;
-            if (!settings.MergeShapes) return;
+            if (!settings.MergeShapes || AmbiguousShapePath(renderer.transform)) return;
 
             // Group in source order so the first eligible member keeps its curve.
-            var leaders = new Dictionary<(float weight, string signature), int>();
+            var leaders = new Dictionary<(float weight, string signature, string frames), int>();
             for (int i = 0; i < shapeNames.Length; i++)
             {
                 string name = shapeNames[i];
                 if (empty[i] || blocked.Contains(name) || ProtectedShape(renderer, name) ||
-                    !OrdinaryMergeShape(mesh, i, weights[i]) || !signatures.TryGetValue(name, out var signature)) continue;
-                var key = (weights[i], signature);
+                    !TryFrameSpan(mesh, i, weights[i], out _) || !signatures.TryGetValue(name, out var signature)) continue;
+                var key = (weights[i], signature, FrameGrid(mesh, i));
                 if (!leaders.TryGetValue(key, out int leader)) { leaders.Add(key, i); continue; }
                 if (!merges.TryGetValue(leader, out var members)) merges.Add(leader, members = new List<int>());
                 members.Add(i);
@@ -136,8 +136,6 @@ namespace AvatarTools.Obfuscation.Editor
         }
 
         private static bool ExactZero(in Vector3 v) => v.x == 0f && v.y == 0f && v.z == 0f;
-        private static bool OrdinaryMergeShape(Mesh mesh, int index, float weight) => weight >= 0 && weight <= 100 &&
-            mesh.GetBlendShapeFrameCount(index) == 1 && mesh.GetBlendShapeFrameWeight(index, 0) == 100f;
 
         private Dictionary<string, string> ShapeDriveSignatures(List<ShapeCurve> curves, HashSet<string> blocked)
         {
