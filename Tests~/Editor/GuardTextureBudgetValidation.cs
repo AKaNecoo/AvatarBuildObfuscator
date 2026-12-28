@@ -1,0 +1,303 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (c) 2026 Avatar Build Obfuscator contributors
+
+using System;
+using System.Collections;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using AvatarTools.Obfuscation.Editor;
+using UnityEditor;
+using UnityEngine;
+using UnityEngine.Rendering;
+
+namespace AvatarTools.Obfuscation.Validation
+{
+    public static partial class GuardValidation
+    {
+        public static string RunTextureBudget(string output)
+        {
+            results = new Results();
+            foreach (string test in new[] { "same", "rename", "audit", "repeat", "different", "same-name",
+                "no-rotation", "excluded", "selected", "block", "unlit-only", "transparent", "cutout", "poiyomi",
+                "unlitwf", "nontoon", "nontoon-bc", "alias", "nonuniform", "skin-excluded", "two-slots" })
+                Run("Rotation sharing " + test, () => RotationSharing(test));
+            foreach (string test in new[] { "fits", "mips", "larger-budget", "too-large", "mesh-group", "profile-group",
+                "no-room", "reused", "layer", "island", "disabled", "legacy", "upper", "lower" })
+                Run("Texture budget " + test, () => RotationBudget(test));
+            Run("Rotation commit restores all previous references and transforms", RotationRollback);
+            Run("UV0 rotation preserves packed neighbours", () => PackedRotation(false));
+            Run("UV0 rotation preserves separate vertex streams", () => PackedRotation(true));
+            Run("Mesh swaps preserve both sides but not unrelated meshes", () => RotationSwap(false));
+            Run("Unknown swap target keeps raw UVs", () => RotationSwap(true));
+            Directory.CreateDirectory(Path.GetDirectoryName(output));
+            var json = JsonUtility.ToJson(results, true);
+            File.WriteAllText(output, json);
+            return json;
+        }
+
+        private static SkinnedMeshRenderer BudgetRenderer(GameObject root, string name, Texture2D source,
+            string shader = "Unlit/Texture", string property = "_MainTex")
+        {
+            var mesh = Mesh();
+            mesh.uv = new[] { new Vector2(.25f, .75f), Vector2.right, Vector2.up };
+            var result = Renderer(root, name, mesh);
+            var mat = Track(new Material(Shader.Find(shader)));
+            mat.SetTexture(property, source);
+            result.sharedMaterial = mat;
+            return result;
+        }
+
+        private static void RotationSharing(string test)
+        {
+            var f = UvFixture();
+            var marker = f.Item1.GetComponent<AvatarBuildObfuscator>();
+            marker.renameAssets = test == "rename" || test == "audit";
+            marker.auditBuild = test == "audit";
+            marker.experimentalUvTransform = test != "no-rotation";
+            var source = f.Item4;
+            if (test == "transparent" || test == "cutout")
+                f.Item3.shader = Shader.Find(test == "cutout" ? "Unlit/Transparent Cutout" : "Unlit/Transparent");
+            bool nonToon = test.StartsWith("nontoon", StringComparison.Ordinal);
+            if (nonToon)
+            {
+                f.Item2.sharedMaterial = Track(new Material(Shader.Find("NonToon")));
+                f.Item2.sharedMaterial.SetTexture("_BaseTexture", source);
+                if (test == "nontoon-bc")
+                {
+                    EditorUtility.CompressTexture(source, TextureFormat.DXT5, TextureCompressionQuality.Normal);
+                    source.Apply(false, false);
+                }
+            }
+            bool distinct = test == "different" || test == "same-name";
+            var other = distinct ? Track(UnityEngine.Object.Instantiate(source)) : source;
+            if (distinct)
+            {
+                other.name = source.name;
+                if (test == "different") other.filterMode = FilterMode.Point;
+            }
+            if (test == "nonuniform")
+            {
+                source.wrapModeU = TextureWrapMode.Clamp; source.wrapModeV = TextureWrapMode.Mirror;
+                source.filterMode = FilterMode.Trilinear; source.anisoLevel = 2;
+            }
+            var shader = test == "unlitwf" ? "UnlitWF/WF_UnToon_Opaque" :
+                test == "poiyomi" ? ".poiyomi/Poiyomi Toon" : "lilToon";
+            string prop = test == "unlitwf" ? "_TX2_MainTex" : "_MainTex";
+            var pair = test == "unlit-only" ? null : BudgetRenderer(f.Item1, "Profile", other, shader, prop);
+            if (test == "alias") pair.sharedMaterial.SetTexture("_BaseMap", Track(new Texture2D(2, 2)));
+            if (test == "excluded") marker.excludeUvRenderers = new Renderer[] { f.Item2 };
+            if (test == "skin-excluded") marker.excludedRenderers = new[] { f.Item2 };
+            if (test == "selected") { marker.limitTextureProtection = true; marker.textureProtectionRenderers = new Renderer[] { pair }; }
+            if (test == "block")
+            {
+                var block = new MaterialPropertyBlock(); block.SetFloat("_Test", 1);
+                f.Item2.SetPropertyBlock(block);
+            }
+            var extra = test == "repeat" ? BudgetRenderer(f.Item1, "Extra", source) : null;
+            if (test == "two-slots") f.Item2.sharedMaterials = new[] { f.Item3, Track(new Material(f.Item3)) };
+            var mesh = f.Item2.sharedMesh; var uv = mesh.uv;
+            var bytes = source.GetRawTextureData<byte>().ToArray();
+            var primary = f.Item2.sharedMaterial;
+            var before = EditorJsonUtility.ToJson(primary);
+            var report = Process(f.Item1);
+            Check(uv.SequenceEqual(mesh.uv) && bytes.SequenceEqual(source.GetRawTextureData<byte>().ToArray()) &&
+                before == EditorJsonUtility.ToJson(primary), "Changed source asset");
+            bool blocked = test == "excluded" || test == "block" || test == "skin-excluded" || test == "selected";
+            bool disabled = test == "no-rotation";
+            var unlit = (Texture2D)f.Item2.sharedMaterial.mainTexture;
+            var transformed = pair == null ? unlit : (Texture2D)pair.sharedMaterial.GetTexture(prop);
+            int copies = disabled ? 0 : distinct ? 2 : 1;
+            int expectedReuses = disabled || distinct || pair == null || blocked ? 0 : extra != null ? 2 : 1;
+            Check(report.UvRollbacks == 0 && report.TransformedUvTextures == copies &&
+                report.UvTextureBytes == (long)copies * bytes.Length && report.ReusedUvTextures == expectedReuses,
+                "Expected " + copies + " outputs and " + expectedReuses + " reuses, saw " + report.TransformedUvTextures +
+                " / " + report.ReusedUvTextures + " / " + report.UvTextureBytes + " bytes. " + string.Join(", ", report.Notes));
+            Check((disabled || blocked) == uv.SequenceEqual(f.Item2.sharedMesh.uv), "Wrong UV decision");
+            if (disabled) { Check(unlit == source && transformed == source, "Disabled path allocated"); return; }
+            Check(transformed != other && transformed.format == other.format && transformed.streamingMipmaps &&
+                transformed.mipmapCount == other.mipmapCount && transformed.filterMode == other.filterMode &&
+                transformed.wrapModeU == other.wrapModeU && transformed.wrapModeV == other.wrapModeV, "Sampling state");
+            if (blocked) { Check(unlit == source, "Excluded copy rotated"); return; }
+            Check((unlit == transformed) == !distinct, "Cross-route identity");
+            if (test == "alias") Check(pair.sharedMaterial.GetTexture("_BaseMap") == transformed, "Alias not normalized");
+            if (extra != null) Check(extra.sharedMaterial.mainTexture == transformed, "Third consumer duplicated");
+            if (test == "two-slots") Check(f.Item2.sharedMaterials.All(m => m.mainTexture == transformed), "Split slot group");
+            if (!nonToon) Check(f.Item2.sharedMaterial.mainTextureOffset.Equals(Vector2.one - primary.mainTextureScale -
+                primary.mainTextureOffset), "Wrong mesh compensation");
+            if (pair != null) Check(pair.sharedMaterial.GetTextureScale(prop) == -Vector2.one &&
+                pair.sharedMaterial.GetTextureOffset(prop) == Vector2.one, "Wrong material compensation");
+        }
+
+        private static void RotationBudget(string test)
+        {
+            var root = Root();
+            var marker = root.GetComponent<AvatarBuildObfuscator>();
+            Check(marker.textureBudgetMiB == 256, "Unexpected default");
+            marker.renameAssets = false;
+            marker.experimentalUvTransform = test != "disabled";
+            marker.textureBudgetMiB = test == "upper" ? 512 : test == "lower" ? -1 :
+                test == "larger-budget" ? 2 : test == "legacy" ? 256 : 1;
+            var texture = Track(new Texture2D(512, 512, TextureFormat.RGBA32,
+                test == "mips" || test == "too-large" || test == "larger-budget"));
+            texture.Apply();
+            var small = LayerPixels(false, "regular");
+            var big = BudgetRenderer(root, "Large", texture, test == "profile-group" ? "lilToon" : "Unlit/Texture");
+            var original = big.sharedMaterial;
+            var uv = big.sharedMesh.uv;
+            if (test == "profile-group") original.SetTexture("_MainColorAdjustMask", small);
+            if (test == "mesh-group")
+            {
+                var extra = Track(new Material(original)); extra.mainTexture = small;
+                big.sharedMaterials = new[] { original, extra };
+            }
+            if (test == "layer")
+            {
+                marker.bakeStaticLayers = true;
+                var layer = BudgetRenderer(root, "Baked", small, "lilToon");
+                layer.sharedMaterial.SetTexture("_Main2ndTex", LayerPixels(true, "regular"));
+                layer.sharedMaterial.SetFloat("_UseMain2ndTex", 1);
+            }
+            if (test == "island")
+            {
+                marker.experimentalIslandLayout = true;
+                var panels = Renderer(root, "Panels", IslandMesh("unlit"));
+                panels.sharedMaterial = Track(new Material(Shader.Find("Unlit/Texture")));
+                panels.sharedMaterial.mainTexture = IslandImageInput("unlit");
+            }
+            var follow = test == "layer" || test == "island" || test == "fits" || test == "disabled" || test == "mips" ? null :
+                BudgetRenderer(root, "Following", test == "reused" ? texture : small);
+            var before = EditorJsonUtility.ToJson(original);
+            var report = Process(root);
+            Check(before == EditorJsonUtility.ToJson(original), "Source material changed");
+            if (test == "disabled")
+            {
+                Check(report.TextureBudgetBytes == 0 && report.TransformedUvTextures == 0, "Budget activated with experiments off");
+                return;
+            }
+            long cap = Mathf.Clamp(marker.textureBudgetMiB, 1, 256) * 1024L * 1024;
+            long total = report.LayerTextureBytes + report.UvTextureBytes;
+            Check(report.TextureBudgetBytes == cap && total <= cap, "Exceeded budget");
+            bool skipLarge = new[] { "mips", "too-large", "mesh-group", "profile-group", "layer", "island" }.Contains(test);
+            bool skipFollowing = test == "lower" || test == "no-room";
+            Check(report.TextureBudgetSkips == (skipLarge || skipFollowing ? 1 : 0) &&
+                (big.sharedMaterial.mainTexture == texture) == skipLarge && uv.SequenceEqual(big.sharedMesh.uv) == skipLarge,
+                "Partial or unexpected decision: " + report.TextureBudgetSkips + " / " + total + " " + string.Join(", ", report.Notes));
+            if (test == "mesh-group") Check(big.sharedMaterials[1].mainTexture == small, "Second texture replaced");
+            if (test == "profile-group") Check(big.sharedMaterial.GetTexture("_MainColorAdjustMask") == small &&
+                big.sharedMaterial.mainTextureScale == Vector2.one, "Mask or ST changed");
+            if (test == "layer") Check(report.BakedLayers == 1 && report.LayerTextureBytes == small.GetRawTextureData<byte>().Length &&
+                report.LayerTextureBytes == report.UvTextureBytes, "Composite and rotation costs must both count");
+            if (test == "island") Check(report.LocalIslandMaterials + report.WrappedIslandMaterials == 1,
+                "Island payload missing");
+            if (test == "fits") Check(total == cap, "Exact fit rejected");
+            if (test == "reused") Check(total == cap && report.ReusedUvTextures == 1 &&
+                follow.sharedMaterial.mainTexture == big.sharedMaterial.mainTexture, "Reuse charged again");
+            else if (follow != null) Check((follow.sharedMaterial.mainTexture == small) == skipFollowing,
+                "Wrong decision for subsequent independent group");
+        }
+
+        private static void RotationSwap(bool unresolved)
+        {
+            var f = UvFixture();
+            f.Item1.GetComponent<AvatarBuildObfuscator>().renameAssets = true;
+            var replacement = BudgetRenderer(f.Item1, "Replacement", f.Item4);
+            var extra = BudgetRenderer(f.Item1, "Independent", f.Item4);
+            var uv = f.Item2.sharedMesh.uv;
+            var other = replacement.sharedMesh.uv;
+            var clip = Track(new AnimationClip());
+            AnimationUtility.SetObjectReferenceCurve(clip, EditorCurveBinding.PPtrCurve(
+                unresolved ? "DoesNotExist" : "Body", typeof(SkinnedMeshRenderer), "m_Mesh"),
+                new[] { new ObjectReferenceKeyframe { time = 0, value = replacement.sharedMesh } });
+            Controller(f.Item1, clip);
+            var report = Process(f.Item1);
+            Check(report.TransformedUvMeshes == (unresolved ? 0 : 1) && f.Item2.sharedMesh.uv.SequenceEqual(uv) &&
+                replacement.sharedMesh.uv.SequenceEqual(other) && extra.sharedMesh.uv.SequenceEqual(other) == unresolved,
+                "Swap changed UVs or blocked an unrelated group");
+        }
+
+        private static void PackedRotation(bool separate)
+        {
+            var f = UvFixture();
+            var src = Track(new Mesh());
+            int uvStream = separate ? 1 : 0;
+            src.SetVertexBufferParams(3,
+                new VertexAttributeDescriptor(VertexAttribute.Position, VertexAttributeFormat.Float32, 3),
+                new VertexAttributeDescriptor(VertexAttribute.Normal, VertexAttributeFormat.Float32, 3),
+                new VertexAttributeDescriptor(VertexAttribute.Color, VertexAttributeFormat.UNorm8, 4),
+                new VertexAttributeDescriptor(VertexAttribute.TexCoord0, VertexAttributeFormat.Float32, 2, uvStream),
+                new VertexAttributeDescriptor(VertexAttribute.TexCoord1, VertexAttributeFormat.Float16, 2, uvStream));
+            var uv = f.Item2.sharedMesh.uv;
+            int offset = src.GetVertexAttributeOffset(VertexAttribute.TexCoord0);
+            for (int stream = 0; stream < src.vertexBufferCount; stream++)
+            {
+                int stride = src.GetVertexBufferStride(stream);
+                var bytes = new byte[3 * stride];
+                for (int v = 0; v < 3; v++)
+                {
+                    int start = v * stride;
+                    if (stream == 0)
+                    {
+                        BitConverter.TryWriteBytes(bytes.AsSpan(start, 4), (float)v);
+                        BitConverter.TryWriteBytes(bytes.AsSpan(start + 20, 4), 1f);
+                        BitConverter.TryWriteBytes(bytes.AsSpan(start + 24, 4), 0xff020100u + (uint)v);
+                    }
+                    if (stream != uvStream) continue;
+                    BitConverter.TryWriteBytes(bytes.AsSpan(start + offset, 4), uv[v].x);
+                    BitConverter.TryWriteBytes(bytes.AsSpan(start + offset + 4, 4), uv[v].y);
+                    BitConverter.TryWriteBytes(bytes.AsSpan(start + offset + 8, 4), 0x31003c00);
+                }
+                src.SetVertexBufferData(bytes, 0, 0, bytes.Length, stream);
+            }
+            src.triangles = new[] { 0, 1, 2 };
+            f.Item2.sharedMesh = src;
+            var report = Process(f.Item1);
+            var dst = f.Item2.sharedMesh;
+            Check(report.TransformedUvMeshes == 1 && dst.GetVertexAttributes().SequenceEqual(src.GetVertexAttributes()) &&
+                src.uv.SequenceEqual(uv) && dst.uv.SequenceEqual(uv.Select(v => Vector2.one - v)), "UV or layout mismatch");
+            using (var original = UnityEngine.Mesh.AcquireReadOnlyMeshData(src))
+            using (var result = UnityEngine.Mesh.AcquireReadOnlyMeshData(dst))
+                for (int stream = 0; stream < src.vertexBufferCount; stream++)
+                {
+                    var a = original[0].GetVertexData<byte>(stream);
+                    var b = result[0].GetVertexData<byte>(stream);
+                    int stride = src.GetVertexBufferStride(stream);
+                    for (int i = 0; i < a.Length; i++)
+                        if (stream != uvStream || i % stride < offset || i % stride >= offset + 8)
+                            Check(a[i] == b[i], "Non-UV data modified");
+                }
+        }
+
+        private static void RotationRollback()
+        {
+            // Supply a deliberately invalid vertex count *after* two slot writes.
+            // This exercises the real rollback path without shipping an error-injection hook.
+            var f = UvFixture(); var mesh = f.Item2.sharedMesh;
+            var second = Track(new Material(f.Item3));
+            second.mainTexture = Track(new Texture2D(4, 4));
+            var target = Track(new Texture2D(8, 8));
+            var type = typeof(GuardProcessor);
+            var slot = type.GetNestedType("UvSlot", BindingFlags.NonPublic);
+            var list = (IList)Activator.CreateInstance(typeof(System.Collections.Generic.List<>).MakeGenericType(slot));
+            var materials = new[] { f.Item3, second };
+            var inputs = materials.Select(m => m.mainTexture).ToArray();
+            var uv = mesh.uv;
+            foreach (var mat in materials)
+            {
+                var row = Activator.CreateInstance(slot);
+                void Set(string name, object value) => slot.GetField(name).SetValue(row, value);
+                Set("Material", mat); Set("Property", "_MainTex"); Set("Original", mat.mainTexture);
+                Set("OriginalScale", mat.mainTextureScale); Set("OriginalOffset", mat.mainTextureOffset);
+                Set("Texture", f.Item4); Set("Replacement", target);
+                Set("Scale", -mat.mainTextureScale); Set("Offset", Vector2.one);
+                Set("Compensation", Enum.Parse(slot.GetField("Compensation").FieldType, "Primary"));
+                list.Add(row);
+            }
+            var commit = type.GetMethod("CommitRotation", BindingFlags.NonPublic | BindingFlags.Static);
+            Check(!(bool)commit.Invoke(null, new object[] { list, mesh, uv, new Vector2[1] }), "Invalid UV commit accepted");
+            Check(mesh.uv.SequenceEqual(uv) && materials.Select(m => m.mainTexture).SequenceEqual(inputs) &&
+                materials.All(m => m.mainTextureScale.Equals(new Vector2(1.25f, -.75f)) &&
+                    m.mainTextureOffset.Equals(new Vector2(.13f, .27f))), "Failed to restore original references or ST");
+        }
+    }
+}
