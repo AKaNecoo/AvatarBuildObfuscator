@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.0-beta.9 — 2026-12-28
+
+- Share the same rotated texture across compatible shaders and mesh UV transforms. With asset renaming off, stage streaming inputs only when required after eligibility and budget checks.
+- Add a shared texture budget of 1–256 MiB, including built-in Unlit, static layers and UV island shifts. Skip individual groups that exceed the remaining allowance.
+- Verify texture assignments, scale, offset and UV0 together. Restore a group on write failure, preserve packed vertex streams and protect meshes referenced by swaps.
+
 ## 0.9.0-beta.8 — 2026-12-28
 
 - Bake eligible fixed BlendShapes between authored frames and merge synchronized shapes that share the same frame weights.
