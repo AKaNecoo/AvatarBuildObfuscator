@@ -24,6 +24,8 @@ namespace AvatarTools.Obfuscation.Editor
             var inputs = new UvInputs(renderers);
             if (inputs.Materials.Count == 0) return;
             IndexMaterialCurves(inputs);
+            if (settings.LimitTextures && !inputs.Materials.Any(m => TextureTarget(m, inputs.Users[m])))
+            { report.Note("重点贴图保护：没有匹配的材质或共享使用者未全部选中"); return; }
             TransformProfileTextures(renderers, inputs);
             // This deliberately small support matrix needs no shader decoder and no lossy re-encoding.
             if (unknownDriver || inputs.HasMaterialCurves || renderers.All.Any(r => r is ParticleSystemRenderer))
@@ -33,6 +35,7 @@ namespace AvatarTools.Obfuscation.Editor
             {
                 var mesh = group.Key;
                 var materials = group.SelectMany(renderers.Materials).Distinct().ToArray();
+                if (settings.LimitTextures && materials.Any(m => m == null || !TextureTarget(m, inputs.Users[m]))) continue;
                 bool simpleNonToon = materials.Length == 1 && group.All(r => renderers.Materials(r).Length == 1) &&
                     mesh.subMeshCount == 1 && SimpleNonToonMaterial(materials[0]);
                 if (!owned.Contains(mesh) || !mesh.isReadable || !mesh.HasVertexAttribute(VertexAttribute.TexCoord0) || mesh.GetVertexAttributeDimension(VertexAttribute.TexCoord0) != 2 ||

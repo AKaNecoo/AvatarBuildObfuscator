@@ -49,6 +49,7 @@ namespace AvatarTools.Obfuscation.Editor
             EmbedNotice = component.embedOwnershipNotice;
             EmbedFingerprint = component.embedBuildFingerprint;
             TransformUv = component.experimentalUvTransform;
+            CaptureTextureScope(component);
             MergeShapes = component.mergeSynchronizedBlendShapes;
             RightsHolder = component.rightsHolder;
             EmbedDelivery = component.embedDeliveryWatermark;

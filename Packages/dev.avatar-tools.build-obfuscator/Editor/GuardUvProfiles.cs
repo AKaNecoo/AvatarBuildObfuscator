@@ -38,6 +38,7 @@ namespace AvatarTools.Obfuscation.Editor
             {
                 if (!owned.Contains(material)) continue;
                 var users = inputs.Users[material];
+                if (!TextureTarget(material, users)) continue;
                 if (unknownDriver && users.Any(r => settings.ModeFor(r) == ProtectionMode.Conservative))
                 { report.Note("实验 UV：共享材质包含保守子树且存在未知驱动，保留"); continue; }
                 string family, reason;

@@ -204,6 +204,13 @@ namespace AvatarTools.Obfuscation.Editor
             if (showExperiments)
             {
                 Field("experimentalUvTransform");
+                Field("limitTextureProtection");
+                if (Property("limitTextureProtection").boolValue)
+                {
+                    Field("textureProtectionRenderers", true);
+                    Field("textureProtectionMaterials", true);
+                    Help("textureScopeHelp", MessageType.Info);
+                }
                 Field("mergeSynchronizedBlendShapes");
                 DrawAccessoryShapes();
                 Help("experimentsHelp", MessageType.Warning);
