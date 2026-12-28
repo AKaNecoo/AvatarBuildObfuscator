@@ -1,5 +1,14 @@
 # Testing and validation
 
+## 0.9.0-beta.8
+
+The unpacked VPM package passed 562 Editor cases in each of Gamma and Linear on Windows x64 with Unity 6000.0.67f1, Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. The 87 new cases cover shape processing and a bundle reload.
+- `GuardValidation.RunShapeFrames(outputJsonPath)` covers 86 cases including fixed weights at and between frames, position, normal and tangent deltas, animated shapes alongside baked ones, and synchronized multi-frame groups. Proportional cases exercise 2:1 and 4:1 drives, mixed groups, multiple clips, preview sampling and older presets. A single differing key, missing binding, unsafe cubic segment or unsupported driver must keep a proportional pair separate.
+- `GuardValidation.RunShapeFrameBundle(outputJsonPath)` processes a synthetic Avatar through NDMF and the SDK completion callback. A fixed three-frame shape and two animated shapes become one live shape. The test reloads a Windows AssetBundle and compares the initial pose and seven animation samples against the original. It also checks the source mesh and clip.
+- An earlier local Avatar build contained 299 standard single-frame shapes and no multi-frame ones. A separate replay used three of its meshes (34,380, 14,691 and 9,939 vertices) with **constructed frame weights and animation curves**. Across 54 pose comparisons the largest vertex deviation was below 0.000008 mesh units. Normals and tangents matched. This tests the transformation on existing geometry. It does not measure how many original drives qualify.
+
+The separate multilingual accessory Inspector check still triggers the Unity TextCore font-atlas assertion described under beta.5. It occurred before the test suites in both runs. Neither shape suite reported that assertion. Unity 2022.3, mobile targets, live external drivers and the VRChat client were not tested for this version.
+
 ## 0.9.0-beta.7
 
 The unpacked VPM package passed 475 Editor cases in each of Gamma and Linear on Windows x64 with Unity 6000.0.67f1, Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. The tests use the built-in render pipeline and lilToon 2.4.1.

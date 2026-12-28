@@ -28,6 +28,8 @@ VRChat Avatar 构建时混淆工具，自动处理 NDMF 构建副本，不覆盖
 
 可每次构建随机化、裁剪空形变、生成本地审计、嵌入三语授权声明与指纹。声明中的权利人和联系地址会公开；声明不认证身份，也不保证 AI 会拒绝协助逆向本模型。UV/贴图旋转与同步形变合并为默认关闭的实验选项。
 
+**形变处理** 支持烘焙符合条件的固定多帧形态键。同步合并要求帧权重、初始权重和所有已知曲线一致。另可勾选“同时合并等比例形变”，处理初始权重与全部已知动画始终保持 2:1 或 4:1 的标准单帧形态键。两项合并默认关闭。请手动保留外部驱动的形态键。
+
 **合成静态图层**（实验，默认关闭）可将符合条件的 lilToon 2.4.1 第二或第三主色图层合入底图。首次支持 Windows D3D11、同分辨率、普通混合的单个静态图层。动画、共享贴图或采样不兼容时保留原图。
 
 **UV 岛换位**（实验，默认关闭）在 Windows D3D11 上同步移动 UV 和贴图，支持部分 lilToon 2.4.1 与内置 Unlit 材质。局部换位可能串色时，尝试整图循环移位。两种结果在报告中分别计数。不会扩大图集，也不保证每个岛都能单独打乱。
@@ -74,6 +76,8 @@ Choose Conservative or Aggressive per subtree. Shared resources and global param
 
 Supports per-build randomization, zero-delta pruning, local audits, authorization notices and fingerprints. Declared holders/contacts are public; the notice does not authenticate ownership or guarantee that AI will refuse to assist in reverse-engineering the model. Experimental UV/texture rotation and synchronized-shape merging default off.
 
+**BlendShapes** can be baked at a fixed pose even with multiple frames. Synchronized merging requires matching frame weights, initial weights and all known curves. Enable **Include proportional shapes** for standard single-frame shapes that maintain a 2:1 or 4:1 ratio at rest and across all known clips. Both merge options default off. Preserve externally driven shapes manually.
+
 **Bake static layers** (experimental, off by default) can combine one eligible second or third lilToon 2.4.1 color layer with the base texture. Requires Windows D3D11, equal dimensions and normal blending. Animated, shared or incompatible inputs are kept.
 
 **UV island shifts** (experimental, off by default) move UVs and textures together on supported lilToon 2.4.1 and built-in Unlit materials on Windows D3D11. If a local swap risks bleeding, ABO tries a whole-texture wrap. The report counts these separately. Atlas dimensions stay the same. Islands may still move together.
@@ -119,6 +123,8 @@ VRChat アバターのビルド時難読化ツールです。NDMF がコピー�
 サブツリーごとに保守／積極を選べます。共有リソースと全体パラメータは安全側を優先し、統合元を特定できない場合は保持して報告します。
 
 ビルドごとのランダム化・空形状の削除・ローカル監査・許諾声明と識別子に対応します。申告した権利者・連絡先は公開されます。声明は本人確認を行わず、AI が本モデルのリバースエンジニアリングへの協力を拒否することも保証しません。実験的な UV/テクスチャ回転・同期形状統合は既定で無効です。
+
+**BlendShape の処理** では、条件を満たす固定の複数フレーム形状もベイクできます。同期統合には各フレームのウェイト、初期ウェイト、既知の全カーブの一致が必要です。さらに「比例する形状も統合」を有効にすると、初期状態と既知の全クリップで比率が 2:1 または 4:1 の標準の単一フレーム形状も対象になります。統合はどちらも既定で無効です。外部から制御する形状は保持リストに追加してください。
 
 **静的レイヤーを統合**（実験、既定で無効）は lilToon 2.4.1 のメインカラー第2層または第3層のうち、条件を満たす1層をベース画像に統合します。Windows D3D11、同じ解像度、通常合成が必要です。アニメーション、共有画像、非対応の設定では元の画像を保持します。
 

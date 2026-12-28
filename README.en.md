@@ -79,7 +79,8 @@ Use `#beta` for test releases.
 - **UV island shifts** (experimental, off by default) move UVs and textures together on supported lilToon 2.4.1 and built-in Unlit materials on Windows D3D11. If a local swap risks bleeding, ABO tries a whole-texture wrap. The report counts these separately. Atlas dimensions stay the same. Islands may still move together.
 - **Limit texture processing** covers layer baking, UV island shifts and rotation. List a material or all renderers using it. Empty lists select nothing.
 - **Local build cache** is on by default. On repeat builds, ABO rechecks known nonzero vertices on large meshes and skips BC7 recompression when the same input previously failed the quality check. Disable or clear the cache for this project in the component.
-- Experimental **UV/texture rotation** and **synchronized-shape merging** default off. Eligible lilToon second and third layers and Poiyomi alpha masks and detail maps can rotate independently when the main texture is retained. Synchronized-shape merging can combine multiple single-frame shapes with identical initial weights and matching curves in every known clip. See the [compatibility matrix](ARCHITECTURE.md#exact-pruning-and-experimental-transforms) for supported configurations.
+- Experimental **UV/texture rotation** and **synchronized-shape merging** default off. Eligible lilToon second and third layers and Poiyomi alpha masks and detail maps can rotate independently when the main texture is retained. See the [compatibility matrix](ARCHITECTURE.md#exact-pruning-and-experimental-transforms) for supported configurations.
+- Eligible fixed multi-frame shapes can be baked. Synchronized merging requires matching frame weights, initial weights and all known curves. Optionally enable **Include proportional shapes** for standard single-frame shapes that maintain a 2:1 or 4:1 ratio. Add externally driven shapes to the preserve list.
 
 </details>
 
