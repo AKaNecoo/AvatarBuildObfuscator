@@ -216,6 +216,13 @@ namespace AvatarTools.Obfuscation.Editor
                     Help("textureScopeHelp", MessageType.Info);
                 }
                 Field("mergeSynchronizedBlendShapes");
+                if (Property("mergeSynchronizedBlendShapes").boolValue)
+                {
+                    EditorGUI.indentLevel++;
+                    try { Field("mergeProportionalBlendShapes"); }
+                    finally { EditorGUI.indentLevel--; }
+                    if (Property("mergeProportionalBlendShapes").boolValue) Help("proportionalHelp", MessageType.Warning);
+                }
                 DrawAccessoryShapes();
                 Help("experimentsHelp", MessageType.Warning);
             }

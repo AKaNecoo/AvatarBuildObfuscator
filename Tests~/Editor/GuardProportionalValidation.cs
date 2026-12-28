@@ -20,6 +20,20 @@ namespace AvatarTools.Obfuscation.Validation
                 "eighth", "multiframe", "constant-zero", "tiny-difference" })
                 Run("Proportional drives: " + test, () => ProportionalCase(test));
             Run("Proportional comparison and source recovery", CompareProportionalFrames);
+            Run("Proportional opt-in and legacy presets", () =>
+            {
+                var marker = Root().GetComponent<AvatarBuildObfuscator>();
+                marker.mergeSynchronizedBlendShapes = marker.mergeProportionalBlendShapes = true;
+                var preset = Track(ScriptableObject.CreateInstance<ObfuscationPreset>());
+                preset.Capture(marker);
+                marker.mergeProportionalBlendShapes = false;
+                preset.Apply(marker);
+                Check(marker.mergeProportionalBlendShapes, "Preset lost opt-in");
+                preset.options.RemoveAll(o => o.property == "mergeProportionalBlendShapes");
+                preset.Apply(marker);
+                Check(marker.mergeSynchronizedBlendShapes && !marker.mergeProportionalBlendShapes,
+                    "Legacy preset must not enable proportional merging");
+            });
         }
 
         private static AnimationClip DrivenClip(string[] names, float[] ratios, string test, bool second = false)

@@ -16,7 +16,8 @@ namespace AvatarTools.Obfuscation.Editor
         private static readonly HashSet<string> Allowed = new HashSet<string>(StringComparer.Ordinal)
         {
             "randomizeEachBuild", "auditBuild", "pruneEmptyBlendShapes", "embedOwnershipNotice", "embedBuildFingerprint",
-            "experimentalUvTransform", "experimentalIslandLayout", "bakeStaticLayers", "mergeSynchronizedBlendShapes", "renameAssets", "freezeUnusedBlendShapes",
+            "experimentalUvTransform", "experimentalIslandLayout", "bakeStaticLayers", "mergeSynchronizedBlendShapes",
+            "mergeProportionalBlendShapes", "renameAssets", "freezeUnusedBlendShapes",
             "renameDynamicBlendShapes", "allowMmdObfuscation", "shuffleBlendShapeOrder", "renameGameObjects", "renameMmdObjectNames", "shuffleGameObjectOrder",
             "renameParameters", "renameAnimatorInternals", "renameBones", "reorderMeshVertices", "reorderBonePalette"
         };
@@ -33,6 +34,8 @@ namespace AvatarTools.Obfuscation.Editor
             if (mode != ProtectionMode.Conservative && mode != ProtectionMode.Aggressive) throw new InvalidOperationException("Invalid preset mode");
             Undo.RecordObject(component, "Apply Avatar Build Obfuscator preset");
             var serialized = new SerializedObject(component); serialized.FindProperty("mode").enumValueIndex = (int)mode;
+            // Older presets do not opt into proportional merging.
+            serialized.FindProperty("mergeProportionalBlendShapes").boolValue = false;
             foreach (var option in options)
                 if (option != null && Allowed.Contains(option.property)) serialized.FindProperty(option.property).boolValue = option.enabled;
             serialized.ApplyModifiedProperties();

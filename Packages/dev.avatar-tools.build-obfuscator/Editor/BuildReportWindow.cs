@@ -152,6 +152,11 @@ namespace AvatarTools.Obfuscation.Editor
                     report.PrunedEmptyShapes + " / " + report.MergedShapePairs;
                 if (report.MergedShapeGroups > 0)
                     summary.text += "  (" + T("合并组数", "Merged groups", "統合グループ数") + ": " + report.MergedShapeGroups + ")";
+                if (report.ExtendedFrozenShapes + report.MultiFrameMerges + report.ProportionalMerges > 0)
+                    summary.text += "\n" + T("其中：非标准帧烘焙移除／多帧合并减少／等比例合并减少",
+                        "Of these: nonstandard frames baked away / multi-frame merges / proportional merges",
+                        "内訳：非標準フレームのベイク削除／複数フレームの統合削減／比例統合の削減") + ": " +
+                        report.ExtendedFrozenShapes + " / " + report.MultiFrameMerges + " / " + report.ProportionalMerges;
             }
             if (report.GeneratedCrunchCopies > 0)
                 summary.text += "\n" + T("NDMF Crunch 贴图独立副本", "Independent NDMF Crunch copies", "NDMF Crunch テクスチャの独立コピー") +
