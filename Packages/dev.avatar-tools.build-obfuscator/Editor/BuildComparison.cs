@@ -55,6 +55,7 @@ namespace AvatarTools.Obfuscation.Editor
             public int[] palette;
             public Dictionary<string, string> shapes = new Dictionary<string, string>();
             public Dictionary<string, string[]> mergedPartners = new Dictionary<string, string[]>();
+            public Dictionary<string, float[]> partnerScales = new Dictionary<string, float[]>();
         }
         private static BuildComparison active;
         private Dictionary<string, Site> capture;
@@ -150,7 +151,7 @@ namespace AvatarTools.Obfuscation.Editor
         }
 
         internal static void RecordShapeChanges(SkinnedMeshRenderer renderer, Dictionary<string, string> renamed,
-            string[] originals, Dictionary<int, List<int>> merges)
+            string[] originals, Dictionary<int, List<int>> merges, Dictionary<int, float> scales)
         {
             if (active?.capture == null) return;
             var site = active.capture.Values.FirstOrDefault(s => s.renderer == renderer);
@@ -160,6 +161,8 @@ namespace AvatarTools.Obfuscation.Editor
             {
                 var partners = pair.Value.Select(index => originals[index]).ToArray();
                 site.mergedPartners[originals[pair.Key]] = partners;
+                site.partnerScales[originals[pair.Key]] = pair.Value.Select(i =>
+                    scales != null && scales.TryGetValue(i, out var factor) ? factor : 1f).ToArray();
                 foreach (var partner in partners) site.shapes.Remove(partner);
             }
         }
@@ -389,7 +392,7 @@ namespace AvatarTools.Obfuscation.Editor
                         continue;
                     }
                     float weight = Mathf.Approximately(sa.GetBlendShapeWeight(ia), 37) ? 73 : 37;
-                    WithWeights(sa, sb, ia, ib, indices, weight, () =>
+                    WithWeights(sa, sb, ia, ib, indices, merged ? b.partnerScales[shape] : null, weight, () =>
                         CompareMesh(sa, sb, key, shape: shape, weight: weight));
                     Result.shapeSamples++;
                     if (merged) Result.mergedShapeSamples++;
@@ -497,14 +500,14 @@ namespace AvatarTools.Obfuscation.Editor
         }
 
         private static void WithWeights(SkinnedMeshRenderer sa, SkinnedMeshRenderer sb, int ia, int ib,
-            int[] partners, float weight, Action action)
+            int[] partners, float[] factors, float weight, Action action)
         {
             float wa = sa.GetBlendShapeWeight(ia), wb = sb.GetBlendShapeWeight(ib);
             var previous = partners.Select(sa.GetBlendShapeWeight).ToArray();
             try
             {
                 sa.SetBlendShapeWeight(ia, weight);
-                foreach (int index in partners) sa.SetBlendShapeWeight(index, weight);
+                for (int i = 0; i < partners.Length; i++) sa.SetBlendShapeWeight(partners[i], weight * factors[i]);
                 sb.SetBlendShapeWeight(ib, weight);
                 action();
             }

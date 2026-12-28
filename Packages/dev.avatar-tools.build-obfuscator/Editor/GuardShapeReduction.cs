@@ -65,7 +65,7 @@ namespace AvatarTools.Obfuscation.Editor
             nativeShapes.TryGetValue(renderer, out var native) && native.Contains(name);
 
         private void PlanShapeReductions(SkinnedMeshRenderer renderer, Mesh mesh, string[] shapeNames, float[] weights,
-            out bool[] empty, out Dictionary<int, List<int>> merges)
+            out bool[] empty, out Dictionary<int, List<int>> merges, Dictionary<int, float> scales)
         {
             empty = new bool[shapeNames.Length]; merges = new Dictionary<int, List<int>>();
             if (unknownDriver || (!settings.PruneEmptyShapes && !settings.MergeShapes)) return;
@@ -117,7 +117,9 @@ namespace AvatarTools.Obfuscation.Editor
             if ((!settings.MergeShapes && !empty.Any(x => x)) || !shapeCurves.TryGetValue(renderer, out var curves)) return;
 
             var blocked = new HashSet<string>(StringComparer.Ordinal);
-            var signatures = ShapeDriveSignatures(curves, blocked);
+            var drives = scales != null && CanScaleDrives(renderer, shapeNames)
+                ? new Dictionary<string, ScaledDrive>(StringComparer.Ordinal) : null;
+            var signatures = ShapeDriveSignatures(curves, blocked, drives);
             for (int i = 0; i < empty.Length; i++) if (blocked.Contains(shapeNames[i])) empty[i] = false;
             if (!settings.MergeShapes || AmbiguousShapePath(renderer.transform)) return;
 
@@ -133,11 +135,13 @@ namespace AvatarTools.Obfuscation.Editor
                 if (!merges.TryGetValue(leader, out var members)) merges.Add(leader, members = new List<int>());
                 members.Add(i);
             }
+            if (drives != null) FoldProportionalDrives(shapeNames, weights, leaders, drives, merges, scales);
         }
 
         private static bool ExactZero(in Vector3 v) => v.x == 0f && v.y == 0f && v.z == 0f;
 
-        private Dictionary<string, string> ShapeDriveSignatures(List<ShapeCurve> curves, HashSet<string> blocked)
+        private Dictionary<string, string> ShapeDriveSignatures(List<ShapeCurve> curves, HashSet<string> blocked,
+            Dictionary<string, ScaledDrive> drives)
         {
             var signatures = new Dictionary<string, StringBuilder>(StringComparer.Ordinal);
             foreach (var item in curves)
@@ -146,13 +150,18 @@ namespace AvatarTools.Obfuscation.Editor
                 var curve = AnimationUtility.GetEditorCurve(clips[item.Site].Clip, item.Binding);
                 if (curve == null) { blocked.Add(item.Name); continue; }
                 if (!settings.MergeShapes) continue;
+                if (drives != null)
+                {
+                    if (!drives.TryGetValue(item.Name, out var drive)) drives[item.Name] = drive = new ScaledDrive();
+                    drive.Add(item.Site, curve);
+                }
                 if (!signatures.TryGetValue(item.Name, out var text)) signatures[item.Name] = text = new StringBuilder();
                 text.Append(item.Site).Append(':').Append(CurveFingerprint(curve)).Append(';');
             }
             return signatures.ToDictionary(x => x.Key, x => x.Value.ToString(), StringComparer.Ordinal);
         }
 
-        private static string CurveFingerprint(AnimationCurve curve)
+        private static string CurveFingerprint(AnimationCurve curve, int factor = 1)
         {
             using (var stream = new MemoryStream())
             using (var writer = new BinaryWriter(stream))
@@ -161,7 +170,7 @@ namespace AvatarTools.Obfuscation.Editor
                 writer.Write((int)curve.preWrapMode); writer.Write((int)curve.postWrapMode);
                 foreach (var key in curve.keys)
                 {
-                    writer.Write(key.time); writer.Write(key.value); writer.Write(key.inTangent); writer.Write(key.outTangent);
+                    writer.Write(key.time); writer.Write(key.value * factor); writer.Write(key.inTangent * factor); writer.Write(key.outTangent * factor);
                     writer.Write(key.inWeight); writer.Write(key.outWeight); writer.Write((int)key.weightedMode);
                 }
                 writer.Flush(); return Convert.ToBase64String(sha.ComputeHash(stream.ToArray()));

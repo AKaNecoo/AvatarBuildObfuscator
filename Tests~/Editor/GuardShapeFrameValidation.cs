@@ -25,6 +25,7 @@ namespace AvatarTools.Obfuscation.Validation
             foreach (string test in new[] { "same", "different", "partial", "single", "shift", "mmd", "unknown", "viseme",
                 "ambiguous", "manual", "proxy", "missing", "weights", "shuffle", "disabled", "several", "short" })
                 Run("Frame group: " + test, () => FrameGroup(test));
+            ProportionalFrames();
             Directory.CreateDirectory(Path.GetDirectoryName(output));
             var json = JsonUtility.ToJson(results, true);
             File.WriteAllText(output, json);

@@ -20,7 +20,7 @@ namespace AvatarTools.Obfuscation.Editor
         public bool RenameAssets, FreezeShapes, RenameShapes, RenameHierarchy, RenameParameters, RenameAnimatorInternals, RenameBones, ReorderVertices;
         public bool ShuffleShapes, ShuffleHierarchy;
         public bool PreserveMmdCompatibility, RenameMmdObjectNames;
-        public bool RandomizeEachBuild, AuditBuild, PruneEmptyShapes, EmbedNotice, EmbedFingerprint, TransformUv, LayoutUv, BakeLayers, MergeShapes;
+        public bool RandomizeEachBuild, AuditBuild, PruneEmptyShapes, EmbedNotice, EmbedFingerprint, TransformUv, LayoutUv, BakeLayers, MergeShapes, MergeProportional;
         public string RightsHolder, RightsContact, UsageRestrictions;
         internal bool EmbedDelivery;
         internal string DeliveryCreator;
@@ -53,6 +53,7 @@ namespace AvatarTools.Obfuscation.Editor
             BakeLayers = component.bakeStaticLayers;
             CaptureTextureScope(component);
             MergeShapes = component.mergeSynchronizedBlendShapes;
+            MergeProportional = MergeShapes && component.mergeProportionalBlendShapes;
             RightsHolder = component.rightsHolder;
             EmbedDelivery = component.embedDeliveryWatermark;
             DeliveryCreator = component.useRightsHolderForDelivery ? RightsHolder : component.deliveryCreator;
@@ -94,7 +95,7 @@ namespace AvatarTools.Obfuscation.Editor
         public int ShuffledShapeMeshes, ShuffledSiblingGroups, ReorderedGameObjects;
         public int PrunedEmptyShapes, RemovedEmptyShapeCurves, MergedShapePairs, TransformedUvMeshes;
         public int MergedShapeGroups, RemovedMergedShapeCurves;
-        public int ExtendedFrozenShapes, MultiFrameMerges;
+        public int ExtendedFrozenShapes, MultiFrameMerges, ProportionalMerges;
         public int PreservedMmdRenderers, PreservedMmdShapeNames, RenamedMmdShapeNames;
         public int SelectedAccessoryShapes, RenamedAccessoryShapes;
         public int TransformedUvMaterials, TransformedUvTextures, DecodedUvTextures;
@@ -695,8 +696,9 @@ namespace AvatarTools.Obfuscation.Editor
                 var selected = keepMmdTable ? SelectedAccessoryNames(renderer) : null;
                 bool[] empty;
                 Dictionary<int, List<int>> merges;
+                var scales = !keepMmdTable && settings.MergeProportional ? new Dictionary<int, float>() : null;
                 if (keepMmdTable) { empty = new bool[count]; merges = new Dictionary<int, List<int>>(); }
-                else PlanShapeReductions(renderer, source, names, weights, out empty, out merges);
+                else PlanShapeReductions(renderer, source, names, weights, out empty, out merges, scales);
                 var mergedAway = new HashSet<int>(merges.Values.SelectMany(group => group));
                 var freeze = new bool[count];
                 var spans = new FrameSpan[count];
@@ -781,7 +783,13 @@ namespace AvatarTools.Obfuscation.Editor
                             foreach (int other in members)
                             {
                                 source.GetBlendShapeFrameVertices(other, frame, ov, on, ot);
-                                for (int v = 0; v < dv.Length; v++) { dv[v] += ov[v]; dn[v] += on[v]; dt[v] += ot[v]; }
+                                if (scales != null && scales.TryGetValue(other, out float scale))
+                                {
+                                    for (int v = 0; v < dv.Length; v++)
+                                    { dv[v] += ov[v] * scale; dn[v] += on[v] * scale; dt[v] += ot[v] * scale; }
+                                }
+                                else
+                                    for (int v = 0; v < dv.Length; v++) { dv[v] += ov[v]; dn[v] += on[v]; dt[v] += ot[v]; }
                             }
                             if (dv.Any(v => !Finite(v)) || dn.Any(v => !Finite(v)) || dt.Any(v => !Finite(v)))
                                 throw new InvalidOperationException("Non-finite synchronized shape sum");
@@ -800,7 +808,7 @@ namespace AvatarTools.Obfuscation.Editor
                     renderer.SetBlendShapeWeight(i, weights[retained[i]]);
                 }
                 shapeRenames[renderer] = renameMap;
-                BuildComparison.RecordShapeChanges(renderer, renameMap, names, merges);
+                BuildComparison.RecordShapeChanges(renderer, renameMap, names, merges, scales);
                 if (mergedAway.Count != 0 || empty.Any(x => x))
                 {
                     var removals = new Dictionary<string, ShapeRemoval>(StringComparer.Ordinal);
@@ -812,6 +820,7 @@ namespace AvatarTools.Obfuscation.Editor
                 UpdateDescriptor(renderer, renameMap, newIndices);
                 report.FrozenShapes += freeze.Count(x => x);
                 report.ExtendedFrozenShapes += extended;
+                report.ProportionalMerges += scales?.Count ?? 0;
                 report.MultiFrameMerges += merges.Where(p => source.GetBlendShapeFrameCount(p.Key) > 1).Sum(p => p.Value.Count);
                 report.PrunedEmptyShapes += empty.Count(x => x);
                 report.MergedShapeGroups += merges.Count;

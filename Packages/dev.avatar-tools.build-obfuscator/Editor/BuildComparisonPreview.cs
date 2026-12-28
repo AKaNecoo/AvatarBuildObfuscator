@@ -88,7 +88,8 @@ namespace AvatarTools.Obfuscation.Editor
                         ? partners.Select(sa.sharedMesh.GetBlendShapeIndex).ToArray() : Array.Empty<int>();
                     if (ia < 0 || ib < 0 || indices.Any(i => i < 0))
                         throw new InvalidOperationException("The sampled BlendShape is unavailable.");
-                    WithWeights(sa, sb, ia, ib, indices, issue.weight, () => DrawPair(a, b, issue));
+                    WithWeights(sa, sb, ia, ib, indices, indices.Length == 0 ? null : output.partnerScales[issue.shape],
+                        issue.weight, () => DrawPair(a, b, issue));
                 }
                 else if (focus) DrawPair(a, b, issue);
                 else DrawPair(null, null, null);
