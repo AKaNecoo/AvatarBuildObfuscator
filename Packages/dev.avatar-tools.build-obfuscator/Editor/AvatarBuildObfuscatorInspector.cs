@@ -208,6 +208,12 @@ namespace AvatarTools.Obfuscation.Editor
                 if (Property("experimentalIslandLayout").boolValue) Help("islandHelp", MessageType.Info);
                 Field("bakeStaticLayers");
                 if (Property("bakeStaticLayers").boolValue) Help("staticLayerHelp", MessageType.Info);
+                if (Property("experimentalUvTransform").boolValue || Property("experimentalIslandLayout").boolValue ||
+                    Property("bakeStaticLayers").boolValue)
+                {
+                    Field("textureBudgetMiB");
+                    Help("textureBudgetHelp", MessageType.Info);
+                }
                 Field("limitTextureProtection");
                 if (Property("limitTextureProtection").boolValue)
                 {

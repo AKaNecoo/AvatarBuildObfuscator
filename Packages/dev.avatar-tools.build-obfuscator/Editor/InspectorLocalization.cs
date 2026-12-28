@@ -68,6 +68,11 @@ namespace AvatarTools.Obfuscation.Editor
                 "将符合条件的 lilToon 第二或第三主色图层合并到底图。可能增加构建时间。动画、特殊混合、共享贴图或画质检查未通过时保留原图。建议先指定保护范围。",
                 "Bake an eligible second or third lilToon color layer into the base texture. This can add build time. Animation, special blending, shared textures and failed quality checks keep the inputs. Select a small scope first.",
                 "対応する lilToon のメインカラー第2層または第3層をベース画像に統合します。処理時間が増える場合があります。アニメーション、特殊合成、共有画像、画質検査に通らない場合は元の画像を維持します。まず範囲を限定してください。" } },
+            { "textureBudgetMiB", new[] { "生成贴图预算（MiB）", "Texture budget (MiB)", "生成テクスチャ予算（MiB）" } },
+            { "textureBudgetHelp", new[] {
+                "三项贴图实验共用。按生成贴图的全部 Mip 计量，包括中间结果。超出预算时跳过当前组，后续小组仍可处理。此值不代表下载大小或实际显存。",
+                "All three texture experiments share this limit. It counts all mips of generated textures, including intermediate results. Groups that do not fit are skipped. Smaller groups can still run. Download size and GPU residency vary.",
+                "3つのテクスチャ実験で共有します。中間出力を含む全ミップの合計です。予算を超えるグループをスキップし、収まるグループは処理します。ダウンロードサイズや実際の VRAM 使用量とは異なります。" } },
             { "limitTextureProtection", new[] { "仅保护指定贴图范围", "Limit texture processing", "テクスチャ処理の範囲を限定" } },
             { "textureProtectionRenderers", new[] { "重点 Renderer", "Target renderers", "対象 Renderer" } },
             { "textureProtectionMaterials", new[] { "重点材质", "Target materials", "対象マテリアル" } },

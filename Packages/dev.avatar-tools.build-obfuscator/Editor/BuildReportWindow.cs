@@ -173,6 +173,15 @@ namespace AvatarTools.Obfuscation.Editor
             if (report.LocalIslandMaterials + report.WrappedIslandMaterials > 0)
                 summary.text += "\n" + T("UV 岛材质（局部换位／整图循环移位）", "UV materials (local swap / whole wrap)", "UV マテリアル（部分交換・全体の循環移動）") +
                     ": " + report.LocalIslandMaterials + " / " + report.WrappedIslandMaterials;
+            if (report.TextureBudgetBytes > 0)
+            {
+                summary.text += "\n" + T("生成贴图／预算（含中间结果）", "Generated / budget (incl. intermediates)", "生成量・予算（中間出力を含む）") +
+                    ": " + ((report.UvTextureBytes + report.LayerTextureBytes) / (1024d * 1024)).ToString("F1") +
+                    " / " + report.TextureBudgetBytes / (1024 * 1024) + " MiB";
+                summary.text += "\n" + T("旋转结果复用次数／超预算跳过组数／回退组数",
+                    "Rotation reuses / over-budget groups / rotation rollbacks", "回転結果の再利用・予算超過・回転の復元") +
+                    ": " + report.ReusedUvTextures + " / " + report.TextureBudgetSkips + " / " + report.UvRollbacks;
+            }
             if (report.TransformedUvMaterials > 0)
             {
                 summary.text += "\n" + T("采样变换材质／贴图／GPU解码", "Sampling materials / textures / GPU decoded", "サンプリング変換マテリアル・テクスチャ・GPU読出し") + ": " +
