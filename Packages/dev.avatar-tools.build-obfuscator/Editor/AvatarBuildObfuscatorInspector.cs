@@ -212,6 +212,9 @@ namespace AvatarTools.Obfuscation.Editor
             var mode = Property("mode");
             DrawSubtreeModes();
             DrawProfiles();
+            if (!Property("renameAssets").boolValue && !Property("renameDynamicBlendShapes").boolValue &&
+                !Property("auditBuild").boolValue)
+                Help("profileLimited", MessageType.Warning);
             Help("naming");
             if (string.IsNullOrWhiteSpace(Property("userName").stringValue)) Help("usernameRequired", MessageType.Warning);
             Field("randomizeEachBuild");

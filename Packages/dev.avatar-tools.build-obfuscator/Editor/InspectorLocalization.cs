@@ -24,6 +24,7 @@ namespace AvatarTools.Obfuscation.Editor
             { "profile", new[] { "配置方案", "Profile", "設定内容" } },
             { "profileSaved", new[] { "自定义预设", "Saved preset", "保存済みプリセット" } },
             { "profileSaved.tip", new[] { "只应用下列变化。用户名、制作者、交付水印开关、贴图预算和局部选择保持不变。", "Only the changes below apply. Names, delivery watermark consent, texture budget and local selections stay unchanged.", "以下の変更のみ適用します。ユーザー名・制作者・納品透かしの有効設定・テクスチャ予算・個別指定は保持します。" } },
+            { "profileLimited", new[] { "资源改名、动态形变改名和构建报告均已关闭。上传前请检查配置，可用「日常使用」恢复常规处理。", "Asset renaming, dynamic shape renaming and reports are off. Check your settings before uploading. Everyday restores standard operations.", "アセット改名、動的シェイプの改名、レポートはオフです。アップロード前に設定をご確認ください。「通常利用」で標準処理に戻せます。" } },
             { "profileQuick", new[] { "快速测试", "Quick test", "簡易テスト" } },
             { "profileQuick.tip", new[] { "保留对象、参数和 Animator 内部改名。跳过资源改名、网格、形变、实验处理和报告。保护较弱，上传前请恢复完整配置。", "Keep object, parameter and Animator renaming. Skip asset renaming, mesh and shape work, experiments and reports. Restore full settings before uploading.", "オブジェクト・パラメーター・Animator 内部の改名を残し、アセット改名、メッシュ、シェイプ、実験機能、レポートを省きます。アップロード前に通常の設定に戻してください。" } },
             { "profileDaily", new[] { "日常使用", "Everyday", "通常利用" } },

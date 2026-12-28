@@ -163,7 +163,7 @@ namespace AvatarTools.Obfuscation.Validation
             var text = type.GetMethod("Text", BindingFlags.NonPublic | BindingFlags.Static);
             var saved = Track(ScriptableObject.CreateInstance<ObfuscationPreset>());
             saved.Capture(Root().GetComponent<AvatarBuildObfuscator>());
-            var keys = new[] { "profiles", "profile", "profileOn", "profileOff", "presetNeedsScope", "profileMmdRisk", "profileWatermarkOff" }
+            var keys = new[] { "profiles", "profile", "profileOn", "profileOff", "profileLimited", "presetNeedsScope", "profileMmdRisk", "profileWatermarkOff" }
                 .Concat(new[] { "Saved", "Quick", "Daily", "Mmd", "Focus", "Delivery" }.SelectMany(x => new[] { "profile" + x, "profile" + x + ".tip" }))
                 .Concat(saved.options.Select(x => x.property));
             foreach (var key in keys)
