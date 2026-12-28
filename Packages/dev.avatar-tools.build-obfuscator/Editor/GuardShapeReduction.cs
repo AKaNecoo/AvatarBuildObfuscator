@@ -129,6 +129,7 @@ namespace AvatarTools.Obfuscation.Editor
             {
                 string name = shapeNames[i];
                 if (empty[i] || blocked.Contains(name) || ProtectedShape(renderer, name) ||
+                    (!StandardFrame(mesh, i) && PotentialFaceDrive(name)) ||
                     !TryFrameSpan(mesh, i, weights[i], out _) || !signatures.TryGetValue(name, out var signature)) continue;
                 var key = (weights[i], signature, FrameGrid(mesh, i));
                 if (!leaders.TryGetValue(key, out int leader)) { leaders.Add(key, i); continue; }

@@ -20,9 +20,9 @@ namespace AvatarTools.Obfuscation.Validation
             foreach (var mode in new[] { ProtectionMode.Conservative, ProtectionMode.Aggressive })
                 Run("Static frames " + weight + " " + mode, () => FixedFrames(weight, mode));
             foreach (string test in new[] { "single", "short", "negative", "above", "zero-stop", "negative-stop", "beyond",
-                "disabled", "manual", "curve", "proxy", "mouth", "eyelid", "mmd", "unknown", "duplicate", "exclude" })
+                "disabled", "manual", "curve", "proxy", "mouth", "eyelid", "mmd", "face", "unknown", "duplicate", "exclude" })
                 Run("Frame policy: " + test, () => FramePolicy(test));
-            foreach (string test in new[] { "same", "different", "partial", "single", "shift", "mmd", "unknown", "viseme",
+            foreach (string test in new[] { "same", "different", "partial", "single", "shift", "mmd", "face", "unknown", "viseme",
                 "ambiguous", "manual", "proxy", "missing", "weights", "shuffle", "disabled", "several", "short" })
                 Run("Frame group: " + test, () => FrameGroup(test));
             ProportionalFrames();
@@ -80,7 +80,7 @@ namespace AvatarTools.Obfuscation.Validation
         private static void FramePolicy(string test)
         {
             var root = Root(); var marker = root.GetComponent<AvatarBuildObfuscator>();
-            string name = test == "mmd" ? "blink" : "Width";
+            string name = test == "mmd" ? "blink" : test == "face" ? "v2/JawOpen" : "Width";
             var mesh = Mesh();
             if (test == "single") AddFrames(mesh, name, 1, 60);
             else AddFrames(mesh, name, 1, test == "zero-stop" ? 0 : test == "negative-stop" ? -20 : 25,
@@ -118,7 +118,7 @@ namespace AvatarTools.Obfuscation.Validation
             marker.freezeUnusedBlendShapes = false;
             var mesh = Mesh();
             float last = test == "short" ? 80 : 100;
-            var names = new[] { "Sleeve", "Cuff", "Trim" };
+            var names = new[] { "Sleeve", test == "face" ? "EyeBlinkLeft" : "Cuff", "Trim" };
             AddFrames(mesh, names[0], 0, 25, 70, last);
             if (test == "single") AddFrames(mesh, names[1], 1, 100);
             else AddFrames(mesh, names[1], 1, test == "different" ? 24 : 25, 70, last);

@@ -58,13 +58,15 @@ namespace AvatarTools.Obfuscation.Editor
             var descriptor = root.GetComponent<VRCAvatarDescriptor>();
             if (descriptor != null && (descriptor.VisemeSkinnedMesh == renderer ||
                 descriptor.customEyeLookSettings.eyelidsSkinnedMesh == renderer)) return false;
-            foreach (string name in names)
-            {
-                if (CompatibilityShape(name)) return false;
-                foreach (var prefix in FaceShapePrefixes)
-                    if (name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return false;
-            }
-            return true;
+            return !names.Any(PotentialFaceDrive);
+        }
+
+        private static bool PotentialFaceDrive(string name)
+        {
+            if (CompatibilityShape(name)) return true;
+            foreach (var prefix in FaceShapePrefixes)
+                if (name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
         }
 
         private static readonly string[] FaceShapePrefixes =

@@ -719,7 +719,8 @@ namespace AvatarTools.Obfuscation.Editor
                     if (!keepMmdTable && settings.FreezeShapes && !preserve && !driven && !empty[i] && !mergedAway.Contains(i))
                     {
                         bool standard = StandardFrame(source, i);
-                        freeze[i] = (standard || allowExtended) && TryFrameSpan(source, i, weights[i], out spans[i]);
+                        freeze[i] = (standard || (allowExtended && !PotentialFaceDrive(name))) &&
+                            TryFrameSpan(source, i, weights[i], out spans[i]);
                         if (!freeze[i]) report.Note(renderer.name + "/" + name + "：特殊帧、权重或未确认的驱动，保留形变数据");
                         else if (!standard) extended++;
                     }
