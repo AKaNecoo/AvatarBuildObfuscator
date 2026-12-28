@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.0-beta.7 — 2026-12-28
+
+- Add opt-in UV island shifts for eligible lilToon 2.4.1 and built-in Unlit materials on Windows D3D11. Move connected triangles and texture data together without enlarging the atlas or recompressing BC blocks.
+- Distinguish local swaps from whole-texture wraps in the report. Apply texture selection and exclusions before either operation.
+
 ## 0.9.0-beta.6 — 2026-12-28
 
 - Limit experimental texture processing to selected renderers or materials. Shared users and exclusions are checked before processing.

@@ -1,14 +1,11 @@
 ## 中文
 
-- 可指定材质或 Renderer，限制实验贴图处理范围。
-- 新增 lilToon 静态图层合成，默认关闭。仅处理符合条件的同分辨率图层。
+- 新增实验性 UV 岛换位，默认关闭。可对部分 lilToon 和内置 Unlit 材质进行局部换位或整图循环移位，保持贴图尺寸和压缩格式。
 
 ## English
 
-- Select materials or renderers for texture experiments.
-- Added optional static lilToon layer baking for compatible, same-size textures. Off by default.
+- Added experimental UV island shifts for selected lilToon and built-in Unlit configurations. Local swaps and whole-texture wraps preserve texture size and format. Off by default.
 
 ## 日本語
 
-- テクスチャ処理の対象をマテリアルまたは Renderer で指定できます。
-- 同じ解像度の対応画像向けに lilToon の静的レイヤー統合を追加しました。既定では無効です。
+- 実験機能「UV アイランドの移動」を追加しました（既定で無効）。一部の lilToon と組み込み Unlit で、画像サイズと圧縮形式を維持したまま部分交換または全体の循環移動を行います。
