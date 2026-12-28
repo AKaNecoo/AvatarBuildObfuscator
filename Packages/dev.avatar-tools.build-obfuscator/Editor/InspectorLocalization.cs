@@ -75,6 +75,11 @@ namespace AvatarTools.Obfuscation.Editor
                 "只处理指定材质，或所有使用者都已选中的材质。列表为空时跳过，排除项优先。范围仅限实验贴图功能。",
                 "Texture experiments apply to listed materials or materials whose renderers are all selected. Empty lists select nothing. Exclusions take priority.",
                 "実験的なテクスチャ処理は、指定したマテリアルまたは使用する全 Renderer を選んだマテリアルに限ります。空欄では処理せず、除外を優先します。" } },
+            { "experimentalIslandLayout", new[] { "UV 岛换位（实验）", "UV island shifts (experimental)", "UV アイランドの移動（実験）" } },
+            { "islandHelp", new[] {
+                "在兼容的 lilToon 和内置 Unlit 材质上同步移动 UV 与贴图。局部换位不安全时尝试整图循环移位。成功后跳过旋转。建议先限定范围并检查远景和接缝。",
+                "Move UVs and textures together on supported lilToon and built-in Unlit materials. If a local swap is unsafe, try a whole-texture wrap. Successful moves skip rotation. Limit the scope and check seams and distant views.",
+                "対応する lilToon と組み込み Unlit の UV と画像を同時に移動します。部分的な入れ替えが難しい場合は全体の循環移動を試し、成功時は回転を省きます。対象を絞り、継ぎ目と遠景を確認してください。" } },
             { "experimentalUvTransform", new[] { "UV 与贴图旋转（实验）", "UV / texture rotation (experimental)", "UV・テクスチャ回転（実験）" } },
             { "mergeSynchronizedBlendShapes", new[] { "合并完全同步的动态形变（实验）", "Merge identically driven shapes", "完全に同期した動的形状を統合" } },
             { "experimentsHelp", new[] { "旋转支持内置 Unlit、部分 lilToon 2.4.1／Poiyomi 10.0.27／UnlitWF 2.14.0，以及已验证的 NonToon 0.3.0 默认单贴图配置。压缩贴图转换可能增加体积；不兼容项保留并记录。同一网格上初始权重和全部已知动画曲线一致的单帧形变可合为一组，口型和眼皮除外。请先验证构建副本。", "Rotation supports built-in Unlit, selected lilToon 2.4.1 / Poiyomi 10.0.27 / UnlitWF 2.14.0 configurations, and the reviewed NonToon 0.3.0 default single-texture setup. Decoded compressed textures may increase size; incompatible inputs are retained and reported. Single-frame shapes on a mesh can merge as a group if their initial weights and all known curves match. Visemes and eyelids stay separate. Validate build copies first.", "組み込み Unlit、lilToon 2.4.1・Poiyomi 10.0.27・UnlitWF 2.14.0 の一部設定、および検証済みの NonToon 0.3.0 標準・単一テクスチャ設定で回転に対応します。圧縮テクスチャの変換で容量が増える場合があります。未対応項目は保持・記録します。同一メッシュで初期ウェイトと既知の全カーブが一致する単一フレームの形状をグループ単位で統合します。口形とまぶたは除外します。ビルドコピーで検証してください。" } },

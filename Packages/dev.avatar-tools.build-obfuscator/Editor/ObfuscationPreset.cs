@@ -16,7 +16,7 @@ namespace AvatarTools.Obfuscation.Editor
         private static readonly HashSet<string> Allowed = new HashSet<string>(StringComparer.Ordinal)
         {
             "randomizeEachBuild", "auditBuild", "pruneEmptyBlendShapes", "embedOwnershipNotice", "embedBuildFingerprint",
-            "experimentalUvTransform", "bakeStaticLayers", "mergeSynchronizedBlendShapes", "renameAssets", "freezeUnusedBlendShapes",
+            "experimentalUvTransform", "experimentalIslandLayout", "bakeStaticLayers", "mergeSynchronizedBlendShapes", "renameAssets", "freezeUnusedBlendShapes",
             "renameDynamicBlendShapes", "allowMmdObfuscation", "shuffleBlendShapeOrder", "renameGameObjects", "renameMmdObjectNames", "shuffleGameObjectOrder",
             "renameParameters", "renameAnimatorInternals", "renameBones", "reorderMeshVertices", "reorderBonePalette"
         };

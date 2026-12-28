@@ -165,12 +165,15 @@ namespace AvatarTools.Obfuscation.Editor
             if (report.ShapeHintHits + report.Bc7RejectionHits > 0)
                 summary.text += "\n" + T("缓存命中（形变／BC7）", "Cache hits (shapes / BC7)", "キャッシュヒット（シェイプ／BC7）") +
                     ": " + report.ShapeHintHits + " / " + report.Bc7RejectionHits;
+            if (report.LocalIslandMaterials + report.WrappedIslandMaterials > 0)
+                summary.text += "\n" + T("UV 岛材质（局部换位／整图循环移位）", "UV materials (local swap / whole wrap)", "UV マテリアル（部分交換・全体の循環移動）") +
+                    ": " + report.LocalIslandMaterials + " / " + report.WrappedIslandMaterials;
             if (report.TransformedUvMaterials > 0)
             {
                 summary.text += "\n" + T("采样变换材质／贴图／GPU解码", "Sampling materials / textures / GPU decoded", "サンプリング変換マテリアル・テクスチャ・GPU読出し") + ": " +
                     report.TransformedUvMaterials + " / " + report.TransformedUvTextures + " / " + report.DecodedUvTextures +
                     "  (" + (report.UvTextureBytes / (1024d * 1024)).ToString("F1") + " MiB)";
-                summary.text += "\n" + T("无损压缩块旋转／BC7重压缩", "Lossless block rotation / BC7 re-encoded", "無損失ブロック回転・BC7再圧縮") + ": " +
+                summary.text += "\n" + T("无损压缩块变换／BC7重压缩", "Lossless block transforms / BC7 re-encoded", "無損失ブロック変換・BC7再圧縮") + ": " +
                     report.LosslessCompressedUvTextures + " / " + report.RecompressedUvTextures;
             }
             summary.text += "\n" + T("已启用：顶点／骨骼表／UV／形变合并", "Enabled: vertex / palette / UV / shape merge", "有効: 頂点・ボーン表・UV・形状統合") + ": " + report.VertexPermutationEnabled + " / " + report.BonePaletteEnabled + " / " + report.UvEnabled + " / " + report.ShapeMergeEnabled;

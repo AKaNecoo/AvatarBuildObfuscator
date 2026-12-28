@@ -204,6 +204,8 @@ namespace AvatarTools.Obfuscation.Editor
             if (showExperiments)
             {
                 Field("experimentalUvTransform");
+                Field("experimentalIslandLayout");
+                if (Property("experimentalIslandLayout").boolValue) Help("islandHelp", MessageType.Info);
                 Field("bakeStaticLayers");
                 if (Property("bakeStaticLayers").boolValue) Help("staticLayerHelp", MessageType.Info);
                 Field("limitTextureProtection");
