@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.0-beta.6 — 2026-12-28
+
+- Limit experimental texture processing to selected renderers or materials. Shared users and exclusions are checked before processing.
+- Optionally bake one compatible, same-resolution lilToon 2.4.1 color layer on Windows D3D11. Check each mip and report remaining layer references.
+
 ## 0.9.0-beta.5 — 2026-12-27
 
 - Speed up empty BlendShape checks on large meshes. Recheck previous nonzero vertices against the current frame on repeat builds.

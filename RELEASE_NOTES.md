@@ -1,14 +1,14 @@
 ## 中文
 
-- 加快大型网格的空形变检查，减少重复构建时无效的 BC7 重压缩。
-- 本地构建缓存默认开启，可按工程关闭或清空。
+- 可指定材质或 Renderer，限制实验贴图处理范围。
+- 新增 lilToon 静态图层合成，默认关闭。仅处理符合条件的同分辨率图层。
 
 ## English
 
-- Faster empty BlendShape checks on large meshes. Skip repeated BC7 recompression that failed quality checks.
-- Local build caching is on by default. Disable or clear it per project.
+- Select materials or renderers for texture experiments.
+- Added optional static lilToon layer baking for compatible, same-size textures. Off by default.
 
 ## 日本語
 
-- 大きなメッシュの空シェイプ判定を高速化し、画質判定に失敗した BC7 の再圧縮を省略します。
-- ローカルビルドキャッシュは既定で有効です。プロジェクトごとに無効化・消去できます。
+- テクスチャ処理の対象をマテリアルまたは Renderer で指定できます。
+- 同じ解像度の対応画像向けに lilToon の静的レイヤー統合を追加しました。既定では無効です。

@@ -28,6 +28,10 @@ VRChat Avatar 构建时混淆工具，自动处理 NDMF 构建副本，不覆盖
 
 可每次构建随机化、裁剪空形变、生成本地审计、嵌入三语授权声明与指纹。声明中的权利人和联系地址会公开；声明不认证身份，也不保证 AI 会拒绝协助逆向本模型。UV/贴图旋转与同步形变合并为默认关闭的实验选项。
 
+**合成静态图层**（实验，默认关闭）可将符合条件的 lilToon 2.4.1 第二或第三主色图层合入底图。首次支持 Windows D3D11、同分辨率、普通混合的单个静态图层。动画、共享贴图或采样不兼容时保留原图。
+
+**仅保护指定贴图范围** 同时限制图层合成与 UV 旋转。可选材质或 Renderer。共享材质需直接指定，或选中全部使用者。列表为空时跳过处理。
+
 **本地构建缓存**默认开启。重复构建时，ABO 会复查大型网格中已知有变化的顶点，并跳过相同 BC7 贴图已确认会超出画质容差的重压缩。可在组件中按工程关闭或清空缓存。
 
 **原创溯源** 默认关闭。开启「嵌入交付水印」后，填写制作者或沿用权利人，上传前核对 SDK 昵称。确认上传构建后，两项名称会随模型公开，代传会记录你的账号。Play 和本地测试跳过。可用「读取模型中的交付信息」检查构建副本或已导入模型。水印可被修改或删除，无法证明身份或泄露责任。
@@ -68,6 +72,10 @@ Choose Conservative or Aggressive per subtree. Shared resources and global param
 
 Supports per-build randomization, zero-delta pruning, local audits, authorization notices and fingerprints. Declared holders/contacts are public; the notice does not authenticate ownership or guarantee that AI will refuse to assist in reverse-engineering the model. Experimental UV/texture rotation and synchronized-shape merging default off.
 
+**Bake static layers** (experimental, off by default) can combine one eligible second or third lilToon 2.4.1 color layer with the base texture. Requires Windows D3D11, equal dimensions and normal blending. Animated, shared or incompatible inputs are kept.
+
+**Limit texture processing** applies to both baking and UV rotation. List a material or all renderers using it. Empty lists select nothing.
+
 **Local build cache** is on by default. On repeat builds, ABO rechecks known nonzero vertices on large meshes and skips BC7 recompression when the same input previously failed the quality check. Disable or clear the cache for this project in the component.
 
 **Delivery watermark** is off by default. Enter the creator or reuse the rights holder, then check the SDK display name. A confirmed upload build makes both names public. Uploading for someone else records your account. Play and local tests skip the watermark. Use **Inspect a built avatar** on a build copy or imported model. Marks can be changed or removed and cannot prove identity or responsibility for a leak.
@@ -107,6 +115,10 @@ VRChat アバターのビルド時難読化ツールです。NDMF がコピー�
 サブツリーごとに保守／積極を選べます。共有リソースと全体パラメータは安全側を優先し、統合元を特定できない場合は保持して報告します。
 
 ビルドごとのランダム化・空形状の削除・ローカル監査・許諾声明と識別子に対応します。申告した権利者・連絡先は公開されます。声明は本人確認を行わず、AI が本モデルのリバースエンジニアリングへの協力を拒否することも保証しません。実験的な UV/テクスチャ回転・同期形状統合は既定で無効です。
+
+**静的レイヤーを統合**（実験、既定で無効）は lilToon 2.4.1 のメインカラー第2層または第3層のうち、条件を満たす1層をベース画像に統合します。Windows D3D11、同じ解像度、通常合成が必要です。アニメーション、共有画像、非対応の設定では元の画像を保持します。
+
+**テクスチャ処理の範囲を限定** はレイヤー統合と UV 回転の両方に適用されます。マテリアルを直接指定するか、それを使うすべての Renderer を選択します。両リストが空の場合は処理しません。
 
 **ローカルビルドキャッシュ**は既定で有効です。再ビルド時は、大きなメッシュで前回変化があった頂点を再確認します。前回の再圧縮で画質の許容範囲を超えた BC7 テクスチャは、入力が同じなら再圧縮を省きます。コンポーネントからプロジェクト単位で無効化・消去できます。
 

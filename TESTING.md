@@ -1,5 +1,15 @@
 # Testing and validation
 
+## 0.9.0-beta.6
+
+The unpacked VPM package passed 413 Editor cases in each of Gamma and Linear on Windows x64 with Unity 6000.0.67f1, Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. The new tests use lilToon 2.4.1 in the built-in render pipeline.
+
+- `GuardValidation.RunStaticLayers(outputJsonPath)` covers 48 cases including selection, shared materials, exclusions, animated colors, swaps, ambiguous paths, alpha edges, low mips, compressed inputs, a late reference and simultaneous UV rotation. Nine rendered comparisons require a visibly active layer in the control and a maximum output difference of three 8-bit steps.
+- `GuardValidation.RunLayerBundle(outputJsonPath)` builds a synthetic Windows Avatar with NDMF, runs the SDK completion callback and reloads an uncompressed AssetBundle. It checks the combined texture, disabled layer and cleared slot. It also looks for a 128-byte pixel sequence from the overlay and from the output. The composite sequence must exist and the separate overlay sequence must be absent. This fixture cannot establish absence of all possible transformed copies.
+- A local replay of 87 materials from an earlier build used ten populated layer slots. All ten had dimensions different from their bases. **None qualified for baking.** Other reasons included masks, a second active layer, decal settings, alternate UVs and multiply blending.
+
+Both runs also logged the known Unity TextCore assertion while drawing the accessory Inspector in the separate multilingual batch check (see beta.5 below). The layer suites had no native errors. These checks do not cover VRChat client behavior, Unity 2022.3 or mobile builds.
+
 ## 0.9.0-beta.5
 
 The unpacked VPM ZIP passed 364 Editor cases in each of Gamma and Linear on Windows x64 with Unity 6000.0.67f1, Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4.
