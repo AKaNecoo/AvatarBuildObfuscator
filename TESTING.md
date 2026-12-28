@@ -1,5 +1,45 @@
 # Testing and validation
 
+## 0.9.0-beta.10
+
+Windows x64, Unity 6000.0.67f1, Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. The unpacked VPM package passed 721 cases across 27 suites in each of Gamma and Linear, including 46 new cases. A separate pre-suite check of the older accessory panel logged one Unity TextCore font atlas assertion per process while switching languages.
+
+- `GuardValidation.RunProfiles(outputJsonPath)` covers preview, apply, undo and redo, localization, selection limits and settings that must remain local. It checks both values of delivery watermark consent.
+- `GuardValidation.RunBindingPaths(outputJsonPath)` compares paths in Conservative and Aggressive modes. Cases cover duplicate paths, nested Animators, inactive objects, preserved subtrees and late lookups after a move, rename or deletion.
+- `GuardValidation.RunRepeatBundle(outputJsonPath)` builds a synthetic Avatar through NDMF and the SDK completion callback, writes three LZ4 bundles and reloads them. It checks source references and data, MMD slots and paths, a baked clothing adjustment, local watermark exclusion and independent build fingerprints.
+
+Separate batch Editor processes rendered the profile panel in Simplified Chinese, English and Japanese and applied Quick test via simulated clicks. All three applied the expected switches. The Chinese and Japanese checks each logged a TextCore atlas assertion. Plain IMGUI help boxes drawing the same text without calling ABO reproduced it in both languages. Interactive desktop use remains unverified.
+
+### What survives a repeated build?
+
+The fixture has four input textures. With a 1 MiB budget, the unselected control and a large texture match their sources directly. At 256 MiB, only the control matches directly. Reversing a 180° rotation restores the large texture. The remaining two inputs form a single composite. The independent layer slot is empty. The separate layer bundle test also checks the serialized payload for the original layer signature.
+
+Across the two 256 MiB builds, the sampled object and shape names and the fingerprint changed. **All three output texture payloads could still be matched byte for byte between builds without the source.** These are results for this fixture. Random naming alone does not prevent pixel matching.
+
+### Binding path timings
+
+An isolated comparison replayed a previously built hierarchy with 1,702 transforms. The two implementations produced identical results for every original path. After warm-up, six alternating pairs measured construction and lookup, with five iterations per trial.
+
+| Paths requested | Previous median (range), ms | On demand median (range), ms |
+| --- | ---: | ---: |
+| 72 renderer paths | 8.15 (7.99–9.11) | 1.95 (1.94–2.06) |
+| All 1,702 paths | 10.25 (9.37–11.14) | 4.12 (3.94–4.18) |
+
+The table isolates path handling. Quick test also skips work, so comparing it with Everyday cannot establish an equivalent-output speedup. This run excludes VRChat uploads, in-client behavior, mobile targets and Unity 2022.3.
+
+### Repeating a local build
+
+Five alternating pairs after two warm-up builds used the synthetic repeat fixture. Each build used a separate copy, a fresh random seed and a 256 MiB budget. One member of each pair moved the clothing transform. The local process included NDMF, ABO's SDK completion callback, prefab saving and Windows LZ4 packaging. All 12 bundles reloaded. The times below exclude reload, cleanup and network activity.
+
+| Measurement | Unchanged input, median (range), s | Clothing moved, median (range), s |
+| --- | ---: | ---: |
+| Local process | 7.23 (6.99–7.78) | 7.29 (7.05–7.66) |
+| NDMF including the main ABO pass | 2.03 (1.95–2.27) | 2.04 (1.96–2.14) |
+| ABO SDK completion | 1.86 (1.79–1.92) | 1.84 (1.81–1.90) |
+| LZ4 packaging | 3.33 (3.05–3.47) | 3.20 (3.09–3.59) |
+
+Saving generated resources during SDK completion took a median 1.46 s across the ten measured runs. This small fixture does not predict a full Avatar's build or upload time.
+
 ## 0.9.0-beta.9
 
 The unpacked VPM package passed 675 Editor cases in each of Gamma and Linear on Windows x64 with Unity 6000.0.67f1, Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. The 24 suites include 47 new cases and the existing shader suite.

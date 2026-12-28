@@ -64,9 +64,12 @@ Use `#beta` for test releases.
 
 **For MMD expressions, keep both Obfuscate MMD expressions and Rename MMD objects off.** Object renaming changes hierarchy paths and can break MMD expressions.
 
+**Quick settings and presets** shows changes before you apply them. **Quick test** skips some protection and reporting during iteration. Switch to **Everyday** or restore your own preset before uploading.
+
 <details>
 <summary>More settings and build checks</summary>
 
+- **MMD compatibility** only disables the two MMD options. **Selected textures** requires a limited selection. **Client delivery** keeps experimental options and leaves watermark consent to you. Built-in profiles keep the current mode, personal information, disclosure settings, budget and object selections.
 - The component supports Simplified Chinese, English and Japanese. Switch operations independently or use preservation lists to skip selected Renderer operations.
 - **Subtree mode overrides** let body, clothing and accessories use separate modes. Presets store only operation switches and mode. See the [implementation guide](ARCHITECTURE.md) for shared-resource and other detailed rules.
 - **Show latest build report** shows name coverage and stage timings. Filter objects, BlendShapes and resources without a matching rename, or check notices and fingerprints.

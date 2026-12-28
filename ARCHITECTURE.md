@@ -54,6 +54,8 @@ Each of Windows x64, Android and iOS has 256 slots per record type. Other target
 
 ## Names, parameters and hierarchy
 
+Each Animator root has an index from the original Unity animation path to a node. The avatar root reuses its duplicate-path scan. Nodes record parent indices and names after all rig fallback decisions. Renamed strings are joined on first lookup and then cached for that build. An unknown or ambiguous path passes through unchanged. Late SDK rewrites use the frozen mapping even if an intermediate object has since moved or disappeared.
+
 A Trim/NFC-normalized username and, by default, a fresh in-memory build salt seed a SHA-256 key in the names/v3 domain. Disabling per-build randomization preserves the deterministic names/v2 stream. HMAC-SHA256 counter output generates 64 symbols from U+00CC/U+00CD/U+00CE/U+00CF (Ì/Í/Î/Ï), carrying 128 bits of naming information. The filename-safe visible username prefix is limited to 32 UTF-16 characters; unsupported filename characters become underscores. Full input still affects the seed. Shuffle seeds come directly from the HMAC bytes, independently of visible symbols. The username is not a password. Reproduction requires identical settings and call order, which upstream optimizers may change between builds.
 
 New components use the root PipelineManager's existing avtr_… blueprint ID as the default username. The editor-only Reset callback reads its serialized field without adding an editor SDK assembly dependency to the runtime assembly. It preserves already-filled values; ordinary editing, clearing, language changes and Inspector recreation never auto-fill the field. No avatar ID means an empty field requiring manual entry.
@@ -247,6 +249,14 @@ Starting with 0.8.0-beta.1, VPM's `legacyFolders` entry names the stable unitypa
 
 The component detects a VPM installation only when Unity reports an Embedded package at the exact project Packages path and the project `vpm-manifest.json` locks the same package version. Malformed or oversized lock data fails closed. For VPM, the component opens the ALCOM/VCC guide and disables its Git/unitypackage update controls; ALCOM/VCC owns updates and removal. The 0.7.0 archive itself is VPM-installable, but its older component UI predates this detection; the updated UI starts with 0.8.0-beta.1.
 
+## Profiles and saved presets
+
+The Inspector builds a field-level diff against its current serialized values. Preview and Apply use the same allowlist and change list. The selection lives on the editor instance. Applying is an undoable edit to the source component, just like changing its switches manually. Merely previewing and building never apply a profile.
+
+Built-in profiles keep the current mode, username, notice and fingerprint settings, delivery consent, identity, budget, subtree rules, exclusions and object references. Quick test and Everyday disable experiments. Client delivery preserves the current experiment switches and enables per-build randomization. These three profiles disable both MMD opt-ins. MMD compatibility changes just those two switches. Selected textures enables only the three texture experiments, and requires the scope limiter plus a referenced material or an in-avatar renderer. The normal build-time eligibility checks still apply.
+
+Saved presets may change mode, notice, fingerprint, experiment and MMD switches. Duplicate allowed entries use the last value. Unknown fields are ignored. Older presets without the proportional merge option leave that feature off. The diff shows changes to the supported fields before applying.
+
 ## Inspector language
 
 The editor-only InspectorLocalization table provides Chinese, English and Japanese labels/help/tooltips. `inspectorLanguage` is serialized per root component and defaults to Simplified Chinese; GuardSettings does not read it. The marker is removed from build output, so neither locale state nor translation data is uploaded. This editor UI does not require Localization/Addressables dependencies. SerializedProperty handles edits; label width is restored after drawing.
@@ -257,6 +267,8 @@ The standard Inspector uses CreateInspectorGUI with a native UI Toolkit TextFiel
 
 
 ## Package updates and CI
+
+Pages uploads include the workflow run ID and attempt number in their artifact name. Before deployment, a bounded read-only check queries that run for the exact name and matches the upload ID. It retries missing results and transient command failures. Duplicate, expired or mismatched entries stop deployment. Retrying the job leaves previous attempts and release attachments intact.
 
 UpdatePolicy is Unity-independent and compiled/tested directly by hosted CI. PackageUpdates uses asynchronous UnityWebRequest polling, checks successful push runs of package-ci.yml for the exact repository/channel, reads metadata at that SHA and only accepts newer SemVer versions. Main refuses prereleases. Git installs pin that verified SHA and persist the managed channel before a possible domain reload; arbitrary manual pins and development installs remain untouched.
 

@@ -18,6 +18,12 @@ VRChat Avatar 构建时混淆工具，自动处理 NDMF 构建副本，不覆盖
 
 打开 **包大小与贴图显存**，可按阶段查看贴图副本、共享引用和 UV 旋转带来的变化。显存按 Texture2D 格式和全部 Mip 估算。手动选择两个同模型、同平台、同压缩设置的 `.vrca` 文件可比较本地包大小。
 
+**快速配置与预设** 会先列出将开启或关闭的选项，点击应用后才写入组件。内置方案保留处理模式、个人资料、公开信息开关、贴图预算和局部选择。需要保留当前的自定义开关时，请先保存预设。
+
+- **快速测试** 跳过资源改名、网格与形变处理、实验功能和报告。上传前请切回**日常使用**或重新应用自己的预设。
+- **MMD 兼容** 只关闭两项 MMD 混淆。**重点贴图** 需要先在实验功能中限定并选择范围。
+- **委托交付** 恢复常规处理和报告，启用每次随机化，保留实验选项。交付水印需要在原创溯源中单独开启。
+
 组件可打开可搜索的构建报告、核对声明与指纹，或生成临时副本做构建对照。对照检查可切换姿势、筛选差异并定位部件，橙圈标出最大位置差或法线差。关闭窗口后清理副本，实际功能仍需在 VRChat 内测试。支持蒙皮骨骼索引表重排、按 Renderer 保留处理项，以及不含身份信息的设置预设。
 
 材质差异会标明槽位和贴图属性。选择渲染器可单独对照隐藏的衣物。热图用黄色到红色表示逐像素 RGB 差异，默认忽略不超过 3/255 的变化。动态 Shader 也可能造成差异，热图仅供目视检查。
@@ -68,6 +74,12 @@ Open **BlendShape dependencies** in the report to search by input name, path or 
 
 Open **Bundle size and texture memory** to check texture copies, shared references and UV rotations by stage. The estimate uses the Texture2D format and all mip levels. Select two local `.vrca` files built for the same avatar, platform and compression settings to compare file sizes.
 
+**Quick settings and presets** lists changes before you apply them. Built-in profiles keep your mode, personal details, disclosure choices, texture budget and local selections. Save a custom preset first if you want to restore your current switches later.
+
+- **Quick test** skips asset renaming, mesh and shape processing, experiments and reporting. Apply **Everyday** or your saved preset before uploading.
+- **MMD compatibility** only turns off both MMD options. **Selected textures** requires a limited selection under Experiments.
+- **Client delivery** restores standard operations and reporting, enables fresh randomization and keeps experimental settings. Enable the delivery watermark separately if needed.
+
 Open searchable build reports, inspect notices/fingerprints, or compare temporary builds from the component. Switch poses and filter issues to inspect matched parts. An orange ring marks the largest position or normal difference. Closing the window removes the copies. Test in VRChat as well. Supports skin bone-palette permutation, per-renderer preservation and identity-free operation presets.
 
 Material issues identify the affected slot and texture property. Select a renderer to inspect hidden clothing. The heatmap shows per-pixel RGB differences from yellow to red and ignores differences up to 3/255 by default. Animated shaders can also cause differences. Use the heatmap for visual review.
@@ -117,6 +129,12 @@ VRChat アバターのビルド時難読化ツールです。NDMF がコピー�
 レポートの **ブレンドシェイプの参照** では、ABO 処理前の名前・パス・クリップ名で検索し、SDK 参照、名前による MMD 推定、処理結果を確認できます。外部参照は検出できない場合があります。レポートはプロジェクトの Library にのみ保存されます。共有前に内容をご確認ください。
 
 **バンドルサイズとテクスチャメモリ** で、各段階のテクスチャのコピー、共有参照、UV 回転による変化を確認できます。メモリは Texture2D の形式と全 Mip から推定します。同じアバター・プラットフォーム・圧縮設定でビルドしたローカルの `.vrca` ファイルを 2 つ選ぶと、サイズを比較できます。
+
+**クイック設定とプリセット** では、変更内容を確認してから適用できます。組み込みの設定は、モード、個人情報、公開設定、テクスチャ予算、個別指定を維持します。現在のスイッチ設定に戻したい場合は、先にプリセットを保存してください。
+
+- **簡易テスト** はアセット改名、メッシュ・シェイプ処理、実験機能、レポートを省きます。アップロード前に **通常利用** または保存したプリセットを適用してください。
+- **MMD 互換** は MMD の 2 項目だけをオフにします。**指定テクスチャ** は実験機能で先に対象範囲を限定して選択してください。
+- **納品** は標準処理とレポートを復元し、毎回のランダム化を有効にして実験設定を維持します。納品透かしは必要に応じて別途有効にしてください。
 
 コンポーネントからレポート検索・声明と識別子の照合・一時ビルド比較ができます。ポーズを切り替え、差分を絞り込んで対象を確認できます。位置または法線の差が最大の点をオレンジの円で示します。ウィンドウを閉じると一時コピーを削除します。検査は VRChat 内のテストの代わりにはなりません。ボーン表並べ替え・Renderer ごとの保持・名義情報を含まないプリセットに対応します。
 
