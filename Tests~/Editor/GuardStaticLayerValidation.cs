@@ -1,0 +1,216 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (c) 2026 Avatar Build Obfuscator contributors
+
+using System;
+using System.IO;
+using System.Linq;
+using UnityEditor;
+using UnityEngine;
+using AvatarTools.Obfuscation.Editor;
+
+namespace AvatarTools.Obfuscation.Validation
+{
+    public static partial class GuardValidation
+    {
+        public static string RunStaticLayers(string output)
+        {
+            results = new Results();
+            foreach (string test in new[] { "second", "third", "linear", "bilinear", "variable", "off", "none", "selected",
+                "outside", "shared", "all-users", "excluded", "mask", "blend", "two", "lighting", "offset", "animated",
+                "reused", "block", "rotated", "renamed", "low-mip", "gradient", "compressed", "solid-dxt5", "different-size", "swap", "mixed", "ambiguous", "rebind", "target-lost", "colored" })
+                Run("Static layer: " + test, () => LayerCase(test));
+            foreach (string mode in new[] { "second", "third", "point", "linear", "cutout", "transparent", "rotation", "unreadable", "smooth" })
+                Run("Rendered layer: " + mode, () => LayerRender(mode));
+            foreach (string mode in new[] { "material", "renderer", "shared", "empty", "excluded", "renamed" })
+                Run("Texture selection: " + mode, () => LayerScope(mode));
+            Directory.CreateDirectory(Path.GetDirectoryName(output));
+            var json = JsonUtility.ToJson(results, true);
+            File.WriteAllText(output, json);
+            return json;
+        }
+
+        private static void LayerScope(string mode)
+        {
+            var f = ProfileFixture("lilToon", "_MainTex");
+            var marker = f.Item1.GetComponent<AvatarBuildObfuscator>();
+            var other = Renderer(f.Item1, "Other", Mesh());
+            other.sharedMaterial = mode == "shared" ? f.Item3 : Track(new Material(f.Item3));
+            marker.limitTextureProtection = true;
+            if (mode == "renderer" || mode == "shared") marker.textureProtectionRenderers = new Renderer[] { f.Item2 };
+            else if (mode != "empty") marker.textureProtectionMaterials = new[] { f.Item3 };
+            if (mode == "excluded") marker.excludeUvRenderers = new Renderer[] { f.Item2 };
+            marker.renameAssets = mode == "renamed";
+            int count = mode == "renderer" || mode == "material" || mode == "renamed" ? 1 : 0;
+            var scale = f.Item3.mainTextureScale;
+            var report = Process(f.Item1);
+            Check(report.TransformedUvMaterials == count && f.Item2.sharedMaterial.mainTextureScale == (count == 1 ? -scale : scale) &&
+                other.sharedMaterial.mainTextureScale == scale && f.Item3.mainTextureScale == scale, "UV scope leaked");
+        }
+
+        private static void LayerRender(string mode)
+        {
+            var f = UvFixture();
+            var marker = f.Item1.GetComponent<AvatarBuildObfuscator>();
+            marker.bakeStaticLayers = true;
+            marker.experimentalUvTransform = mode == "rotation";
+            string shader = mode == "cutout" ? "Hidden/lilToonCutout" :
+                mode == "transparent" ? "Hidden/lilToonTransparent" : "lilToon";
+            var m = Track(new Material(Shader.Find(shader)));
+            f.Item2.sharedMaterial = m;
+            bool linear = mode == "linear";
+            var basis = Track(new Texture2D(16, 16, TextureFormat.RGBA32, true, linear));
+            var layer = Track(new Texture2D(16, 16, TextureFormat.RGBA32, true, linear));
+            basis.filterMode = layer.filterMode = mode == "point" ? FilterMode.Point : FilterMode.Bilinear;
+            basis.anisoLevel = layer.anisoLevel = 1;
+            var basePixels = Enumerable.Range(0, 256).Select(i => new Color32(30, (byte)(40 + i % 16 * 6), 200, 255)).ToArray();
+            var art = Enumerable.Range(0, 256).Select(i => new Color32(225, (byte)(40 + i % 16 * 6), 10,
+                (byte)(mode == "point" || mode == "smooth" ? i : 152))).ToArray();
+            basis.SetPixels32(basePixels);
+            layer.SetPixels32(art);
+            basis.Apply(true, mode == "unreadable");
+            layer.Apply(true, mode == "unreadable");
+            string id = mode == "third" ? "3rd" : "2nd";
+            m.SetFloat("_Cull", 0);
+            m.SetFloat("_AsUnlit", 1);
+            m.SetTexture("_MainTex", basis);
+            m.SetTexture("_Main" + id + "Tex", layer);
+            m.SetColor("_Color" + id, new Color(1, 1, 1, .8f));
+            var without = UvPixels(f.Item1);
+            m.SetFloat("_UseMain" + id + "Tex", 1);
+            var before = UvPixels(f.Item1);
+            Check(PixelDifference(without, before) > 10, "Layer invisible in control");
+            var report = Process(f.Item1);
+            var after = UvPixels(f.Item1);
+            int delta = PixelDifference(before, after);
+            Check(report.BakedLayers == 1 && report.DetachedLayers == 1 && delta <= 3,
+                "Layer render " + report.BakedLayers + "/" + report.DetachedLayers + ", difference " + delta + " " + string.Join(" | ", report.Notes));
+        }
+
+        private static Texture2D LayerPixels(bool overlay, string test)
+        {
+            var t = Track(new Texture2D(16, 16, TextureFormat.RGBA32, true, test == "linear"));
+            t.filterMode = test == "bilinear" || test == "gradient" ? FilterMode.Bilinear :
+                test == "low-mip" ? FilterMode.Trilinear : FilterMode.Point;
+            t.anisoLevel = 1;
+            for (int mip = 0; mip < t.mipmapCount; mip++)
+            {
+                var colors = new Color32[256 >> (2 * mip)];
+                for (int i = 0; i < colors.Length; i++)
+                {
+                    byte a = (byte)(test == "low-mip" && mip == 4 ? 0 :
+                        (test == "variable" || test == "gradient") && i % 2 == 1 ? 0 : 255);
+                    colors[i] = overlay ? new Color32((byte)(test == "gradient" && i % 2 == 0 ? 0 : 255), (byte)(mip * 40), 0, a) :
+                        new Color32(0, 0, 255, 255);
+                }
+                t.SetPixels32(colors, mip);
+            }
+            if (test == "solid-dxt5")
+                for (int mip = 0; mip < t.mipmapCount; mip++)
+                    t.SetPixels32(Enumerable.Repeat(overlay ? new Color32(255,0,0,255) : new Color32(0,0,255,255),
+                        256 >> (2 * mip)).ToArray(), mip);
+            t.Apply(false);
+            if (test == "compressed" || test == "solid-dxt5") EditorUtility.CompressTexture(t, TextureFormat.DXT5, TextureCompressionQuality.Best);
+            return t;
+        }
+
+        private static void LayerCase(string test)
+        {
+            var root = Root();
+            var marker = root.GetComponent<AvatarBuildObfuscator>();
+            marker.renameAssets = test == "renamed";
+            marker.experimentalUvTransform = test == "rotated";
+            marker.bakeStaticLayers = test != "off";
+            var renderer = Renderer(root, "Clothing", Mesh());
+            var material = Track(new Material(Shader.Find("lilToon")));
+            renderer.sharedMaterial = material;
+            var basis = LayerPixels(false, test);
+            var overlay = test == "different-size" ? Track(new Texture2D(8, 8)) : LayerPixels(true, test);
+            string layer = test == "third" ? "3rd" : "2nd", slot = "_Main" + layer + "Tex";
+            material.SetTexture("_MainTex", basis);
+            material.SetTexture(slot, overlay);
+            material.SetFloat("_UseMain" + layer + "Tex", 1);
+            if (test == "mask") material.SetTexture("_Main2ndBlendMask", basis);
+            if (test == "blend") material.SetFloat("_Main2ndTexBlendMode", 1);
+            if (test == "lighting") material.SetFloat("_Main2ndEnableLighting", .5f);
+            if (test == "offset") material.SetTextureOffset(slot, new Vector2(.1f, 0));
+            if (test == "two") material.SetFloat("_UseMain3rdTex", 1);
+            if (test == "reused") material.SetTexture("_MatCapBlendMask", overlay);
+            if (test == "colored") material.SetColor("_Color2nd", Color.red);
+            if (test == "ambiguous") Renderer(root, "Clothing", Mesh());
+            if (test == "target-lost")
+            {
+                marker.limitTextureProtection = true;
+                marker.textureProtectionRenderers = new[] { Renderer(Root(), "Clothing", Mesh()) };
+            }
+            if (test == "mixed")
+            {
+                var extra = Renderer(root, "Different", Mesh());
+                extra.sharedMaterial = Track(new Material(material));
+                extra.sharedMaterial.SetTexture("_MainTex", LayerPixels(false, test));
+                extra.sharedMaterial.SetTexture("_Main2ndTex", LayerPixels(true, test));
+                extra.sharedMaterial.SetFloat("_Main2ndTexBlendMode", 3);
+            }
+            if (test == "swap")
+            {
+                var clip = Track(new AnimationClip());
+                AnimationUtility.SetObjectReferenceCurve(clip, EditorCurveBinding.PPtrCurve("Clothing",
+                    typeof(SkinnedMeshRenderer), "m_Materials.Array.data[0]"),
+                    new[] { new ObjectReferenceKeyframe { time = 0, value = material } });
+                Controller(root, clip);
+            }
+            if (test == "block")
+            {
+                var block = new MaterialPropertyBlock();
+                block.SetColor("_Color", Color.red);
+                renderer.SetPropertyBlock(block);
+            }
+            if (test == "animated")
+            {
+                var clip = Track(new AnimationClip());
+                AnimationUtility.SetEditorCurve(clip, EditorCurveBinding.FloatCurve("Clothing", typeof(SkinnedMeshRenderer),
+                    "material._Color2nd.a"), AnimationCurve.Linear(0, 0, 1, 1));
+                Controller(root, clip);
+            }
+            if (test == "none" || test == "selected" || test == "outside" || test == "shared" || test == "all-users")
+            {
+                marker.limitTextureProtection = true;
+                if (test == "selected") marker.textureProtectionMaterials = new[] { material };
+                var extra = Renderer(root, "Other", Mesh());
+                if (test == "outside") marker.textureProtectionRenderers = new Renderer[] { extra };
+                if (test == "shared" || test == "all-users")
+                {
+                    extra.sharedMaterial = material;
+                    marker.textureProtectionRenderers = test == "shared" ? new Renderer[] { renderer } : new Renderer[] { renderer, extra };
+                }
+            }
+            if (test == "excluded") marker.excludeUvRenderers = new Renderer[] { renderer };
+            string source = EditorJsonUtility.ToJson(material);
+            var processor = new GuardProcessor(root, new GuardSettings(marker), value => Track(value));
+            var report = processor.Run();
+            var actual = renderer.sharedMaterial;
+            bool baked = new[] { "second", "third", "linear", "bilinear", "variable", "selected", "all-users", "rotated", "renamed", "solid-dxt5", "mixed", "rebind" }.Contains(test);
+            if (test == "compressed") baked = report.BakedLayers > 0;
+            Check(report.BakedLayers == (baked ? 1 : 0) && report.DetachedLayers == report.BakedLayers,
+                "Unexpected bake " + report.BakedLayers + "/" + report.DetachedLayers + " " + string.Join(" | ", report.Notes));
+            Check((actual.GetTexture(slot) == null) == baked && actual.GetFloat("_UseMain" + layer + "Tex") == (baked ? 0 : 1), "Partial commit");
+            var result = (Texture2D)actual.GetTexture("_MainTex");
+            Check(result.format == basis.format && result.mipmapCount == basis.mipmapCount, "Storage changed");
+            if (test == "mixed") Check(root.GetComponentsInChildren<SkinnedMeshRenderer>().Single(r => r != renderer)
+                .sharedMaterial.GetTexture(slot) != null, "Unrelated layer changed");
+            if (test == "rebind")
+            {
+                actual.SetTexture("_MatCapBlendMask", overlay);
+                Check(new BuildAuditCompletion().OnPreprocessAvatar(root) && report.DetachedLayers == 0, "Late reference not detected");
+            }
+            if (baked && test != "rotated" && test != "compressed" && test != "solid-dxt5")
+                for (int i = 0; i < result.mipmapCount; i++)
+                {
+                    var pixels = result.GetPixels32(i);
+                    Check(pixels[0].r == 255 && Math.Abs(pixels[0].g - i * 40) <= 1 && pixels[0].b == 0, "Mip " + i);
+                    if (test == "variable" && pixels.Length > 1) Check(pixels[1].b == 255, "Lost background");
+                }
+            Check(EditorJsonUtility.ToJson(material) == source && material.GetTexture(slot) == overlay &&
+                material.GetTexture("_MainTex") == basis, "Source changed");
+        }
+    }
+}
