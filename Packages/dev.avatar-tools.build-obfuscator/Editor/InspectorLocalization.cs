@@ -63,6 +63,11 @@ namespace AvatarTools.Obfuscation.Editor
             { "embedBuildFingerprint", new[] { "嵌入构建指纹", "Embed build fingerprint", "ビルド識別子を埋め込む" } },
             { "embedBuildFingerprint.tip", new[] { "在副本的材质标签与空对象内写入标识，可对照本地报告；可被移除，不是防篡改签名。关闭随机化时标识也可复现。", "Adds an ID to copied material tags and empty objects for matching local reports. Removable, not a tamper-proof signature. Repeatable when randomization is off.", "コピーのマテリアルタグと空オブジェクトに識別子を追加し、ローカルレポートと照合できます。削除可能で、改ざん防止署名ではありません。ランダム化が無効なら再現可能です。" } },
             { "experiments", new[] { "实验功能（默认关闭）", "Experimental features (off by default)", "実験的な機能（既定で無効）" } },
+            { "bakeStaticLayers", new[] { "合成静态图层（实验）", "Bake static layers (experimental)", "静的レイヤーを統合（実験）" } },
+            { "staticLayerHelp", new[] {
+                "将符合条件的 lilToon 第二或第三主色图层合并到底图。可能增加构建时间。动画、特殊混合、共享贴图或画质检查未通过时保留原图。建议先指定保护范围。",
+                "Bake an eligible second or third lilToon color layer into the base texture. This can add build time. Animation, special blending, shared textures and failed quality checks keep the inputs. Select a small scope first.",
+                "対応する lilToon のメインカラー第2層または第3層をベース画像に統合します。処理時間が増える場合があります。アニメーション、特殊合成、共有画像、画質検査に通らない場合は元の画像を維持します。まず範囲を限定してください。" } },
             { "limitTextureProtection", new[] { "仅保护指定贴图范围", "Limit texture processing", "テクスチャ処理の範囲を限定" } },
             { "textureProtectionRenderers", new[] { "重点 Renderer", "Target renderers", "対象 Renderer" } },
             { "textureProtectionMaterials", new[] { "重点材质", "Target materials", "対象マテリアル" } },
