@@ -1,5 +1,29 @@
 # Testing and validation
 
+## 0.9.0-beta.9
+
+The unpacked VPM package passed 675 Editor cases in each of Gamma and Linear on Windows x64 with Unity 6000.0.67f1, Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. The 24 suites include 47 new cases and the existing shader suite.
+
+- `GuardValidation.RunTextureBudget(outputJsonPath)` covers 46 cases. Six check streaming input isolation, the number of textures passed to the asset saver and source request preservation. Inputs include a texture shared across shader and mesh paths, distinct textures with the same name, exclusions, asymmetric sampling settings, compressed blocks and a budget filled exactly to its limit. Oversized groups must leave the original sampling intact and allow a smaller group to proceed. A forced UV write failure after two material writes checks restoration of both references and transforms. Packed and multi-stream meshes retain every byte outside UV0. Mesh swap tests include known and unresolved targets.
+- `GuardValidation.RunRotationBundle(outputJsonPath)` builds a synthetic Windows Avatar through NDMF and the SDK completion callback. A lilToon material and an Unlit material reference one rotated texture after the LZ4 bundle reload. Only the Unlit mesh changes UVs. The test checks the mip payload, streaming, format and original inputs.
+- `GuardValidation.RunShaders(outputJsonPath)` exercises the existing 66 shader checks. Installed versions for this run were lilToon 2.4.1, Poiyomi 10.0.27, NonToon 0.3.0 with Shader Core 0.3.0, and UnlitWF 2.14.0 with TexturePack 1.3.0.
+
+### Texture size checks
+
+A controlled 512×512 RGBA32 fixture with a full mip chain used one texture on both lilToon and built-in Unlit. The Windows LZ4 bundle reloaded two rotated textures on beta.8 and one on beta.9. Their combined mip payload fell from 2,796,200 to 1,398,100 bytes. The test bundle went from 3.33 to 2.00 MiB. This small synthetic case deliberately emphasizes sharing. Bundle bytes also vary between builds.
+
+An offline replay copied 62 historical material property sets onto stock lilToon materials with simple test geometry and asset renaming off. The generated texture byte count matched an independent sum over the new texture objects referenced after processing.
+
+| Budget | Materials transformed | Unique rotations | Reuses | Groups skipped for budget | Generated MiB |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 1 | 1 | 0 | 24 | 0.33 |
+| 16 | 5 | 10 | 0 | 22 | 15.67 |
+| 256 | 20 | 48 | 7 | 0 | 89.33 |
+
+At 1 MiB, staging streaming inputs on demand reduced the number of new texture objects referenced by these materials from 111 in an intermediate build to 1. The overall payload of the textures in use stayed at 202,043,128 bytes. These figures apply to the replay and do not measure peak memory, client VRAM or a complete avatar download.
+
+The separate multilingual Inspector check logged the known TextCore font-atlas assertion before the suites in both runs (see beta.5). The new tests reported no such assertion. This version was not tested in Unity 2022.3, on mobile targets or in the VRChat client.
+
 ## 0.9.0-beta.8
 
 The unpacked VPM package passed 562 Editor cases in each of Gamma and Linear on Windows x64 with Unity 6000.0.67f1, Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. The 87 new cases cover shape processing and a bundle reload.
