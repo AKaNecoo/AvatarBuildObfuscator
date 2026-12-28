@@ -49,6 +49,7 @@ namespace AvatarTools.Obfuscation
         public bool useRightsHolderForDelivery;
         public string deliveryCreator = "";
         public bool experimentalUvTransform;
+        public bool bakeStaticLayers;
         public bool limitTextureProtection;
         public Renderer[] textureProtectionRenderers = new Renderer[0];
         public Material[] textureProtectionMaterials = new Material[0];

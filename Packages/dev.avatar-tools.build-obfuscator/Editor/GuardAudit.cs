@@ -199,6 +199,7 @@ namespace AvatarTools.Obfuscation.Editor
         private void CollectOutputAudit(string stage)
         {
             var outputAssets = CaptureResourceStage(stage == "sdk-preprocess" ? "sdk" : "ndmf");
+            if (report.BakedLayers > 0) CheckLayerReferences(outputAssets);
             // Counts are for this output snapshot. A later SDK pass may add, remove
             // or rename items, so operation counters are not a coverage numerator.
             report.NameCoverageVersion = 1;

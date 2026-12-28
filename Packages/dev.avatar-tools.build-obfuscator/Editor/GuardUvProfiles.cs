@@ -112,7 +112,7 @@ namespace AvatarTools.Obfuscation.Editor
             foreach (var pair in pending)
             {
                 Own(pair.Value); rotated[pair.Key] = pair.Value;
-                if (settings.AuditBuild) TrackTextureCopy(pair.Key, pair.Value, true);
+                if (settings.AuditBuild || settings.BakeLayers) TrackTextureCopy(pair.Key, pair.Value, true);
                 report.TransformedUvTextures++;
                 if (TryBlockFormat(pair.Key.format, out var block)) report.LosslessCompressedUvTextures++;
                 else if (!pair.Key.isReadable || BytesPerPixel(pair.Key.format) == 0) report.DecodedUvTextures++;
@@ -313,6 +313,9 @@ namespace AvatarTools.Obfuscation.Editor
             internal readonly Dictionary<Material, List<Renderer>> Users = new Dictionary<Material, List<Renderer>>();
             internal readonly Dictionary<Transform, List<string>> Animated = new Dictionary<Transform, List<string>>();
             internal bool HasMaterialCurves;
+            internal readonly HashSet<Transform> Swaps = new HashSet<Transform>();
+            internal readonly HashSet<Material> SwapMaterials = new HashSet<Material>();
+            internal bool UnresolvedMaterialCurve;
 
             internal UvInputs(RendererIndex renderers)
             {
@@ -348,11 +351,27 @@ namespace AvatarTools.Obfuscation.Editor
                     // Even a complete material swap blocks the mesh-UV route. It can still
                     // use the material-only route because that leaves raw mesh UVs intact.
                     inputs.HasMaterialCurves = true;
-                    if (objectCurve && property.StartsWith("m_Materials.Array.data[", StringComparison.Ordinal) &&
-                        property.EndsWith("]", StringComparison.Ordinal) &&
-                        AnimationUtility.GetObjectReferenceCurve(site.Clip, binding).All(k => k.value == null || k.value is Material)) return;
                     string path = MapPath(binding.path, site.Root);
                     var target = path.Length == 0 ? site.Root : site.Root.Find(path);
+                    if (settings.BakeLayers && (target == null || AmbiguousShapePath(target)))
+                        inputs.UnresolvedMaterialCurve = true;
+                    if (objectCurve && property.StartsWith("m_Materials.Array.data[", StringComparison.Ordinal) &&
+                        property.EndsWith("]", StringComparison.Ordinal))
+                    {
+                        var keys = AnimationUtility.GetObjectReferenceCurve(site.Clip, binding);
+                        if (settings.BakeLayers)
+                        {
+                            inputs.Swaps.Add(target);
+                            foreach (var key in keys)
+                                if (key.value is Material swap)
+                                {
+                                    inputs.SwapMaterials.Add(swap);
+                                    if (sharedAssets.TryGetValue(swap, out var mapped) && mapped is Material copy)
+                                        inputs.SwapMaterials.Add(copy);
+                                }
+                        }
+                        if (keys.All(k => k.value == null || k.value is Material)) return;
+                    }
                     if (target == null) return;
                     if (!inputs.Animated.TryGetValue(target, out var properties))
                         inputs.Animated.Add(target, properties = new List<string>());

@@ -212,7 +212,7 @@ namespace AvatarTools.Obfuscation.Editor
         {
             copy.name = name;
             sharedAssets[source] = copy;
-            if (settings.AuditBuild && source is Texture input && copy is Texture output)
+            if ((settings.AuditBuild || settings.BakeLayers) && source is Texture input && copy is Texture output)
                 TrackTextureCopy(input, output, false);
             nadena.dev.ndmf.ObjectRegistry.TryRegisterReplacedObject(nadena.dev.ndmf.ObjectRegistry.GetReference(source), copy);
             Own(copy);
@@ -420,6 +420,7 @@ namespace AvatarTools.Obfuscation.Editor
             bool delivered = EmbedDelivery(publish, displayName);
             if (refresh || delivered) TimeStage("sdk-save", SaveDirtyAssets);
             if (settings.AuditBuild) AuditOutput("sdk-preprocess");
+            else if (report.BakedLayers > 0) CheckLayerReferences(BuildMetadataInspection.Dependencies(root));
         }
 
         private void RefreshOwnedReferences()

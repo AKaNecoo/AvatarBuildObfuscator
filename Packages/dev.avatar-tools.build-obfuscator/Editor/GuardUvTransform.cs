@@ -26,6 +26,8 @@ namespace AvatarTools.Obfuscation.Editor
             IndexMaterialCurves(inputs);
             if (settings.LimitTextures && !inputs.Materials.Any(m => TextureTarget(m, inputs.Users[m])))
             { report.Note("重点贴图保护：没有匹配的材质或共享使用者未全部选中"); return; }
+            if (settings.BakeLayers) BakeLayers(inputs);
+            if (!settings.TransformUv) return;
             TransformProfileTextures(renderers, inputs);
             // This deliberately small support matrix needs no shader decoder and no lossy re-encoding.
             if (unknownDriver || inputs.HasMaterialCurves || renderers.All.Any(r => r is ParticleSystemRenderer))
@@ -69,7 +71,7 @@ namespace AvatarTools.Obfuscation.Editor
                 foreach (var pair in pending)
                 {
                     Own(pair.Value); rotated[pair.Key] = pair.Value;
-                    if (settings.AuditBuild) TrackTextureCopy(pair.Key, pair.Value, true);
+                    if (settings.AuditBuild || settings.BakeLayers) TrackTextureCopy(pair.Key, pair.Value, true);
                 }
                 mesh.uv = replacementUv;
                 foreach (var material in materials)
