@@ -19,6 +19,12 @@ namespace AvatarTools.Obfuscation.Editor
     {
         private readonly Dictionary<Shader, bool> reviewedNonToonSources = new Dictionary<Shader, bool>();
 
+        // A swapped mesh can also be the ordinary input to an unrelated renderer.
+        // Keep both sides of that dependency in their original UV coordinate space.
+        private readonly HashSet<Transform> uvMeshTargets = new HashSet<Transform>();
+        private readonly HashSet<Mesh> uvMeshInputs = new HashSet<Mesh>();
+        private bool unknownUvMeshTarget;
+
         private void TransformUvTextures(RendererIndex renderers)
         {
             report.TextureBudgetBytes = settings.TextureBudgetBytes;
@@ -35,9 +41,21 @@ namespace AvatarTools.Obfuscation.Editor
             // This deliberately small support matrix needs no shader decoder and no lossy re-encoding.
             if (unknownDriver || inputs.HasMaterialCurves || renderers.All.Any(r => r is ParticleSystemRenderer))
             { report.Note("实验 UV：内置 Unlit 网格路线因未知驱动、粒子或材质动画保留；Shader适配结果另列"); return; }
+            if (unknownUvMeshTarget)
+            { report.Note("实验 UV：网格动画目标不明确，保留网格 UV"); return; }
+            var protectedMeshes = new HashSet<Mesh>();
+            foreach (var input in uvMeshInputs)
+            {
+                protectedMeshes.Add(input);
+                if (sharedAssets.TryGetValue(input, out var mapped) && mapped is Mesh copy) protectedMeshes.Add(copy);
+            }
+            foreach (var r in renderers.All.OfType<MeshRenderer>())
+                if (r.additionalVertexStreams != null) protectedMeshes.Add(r.additionalVertexStreams);
             foreach (var group in renderers.ByMesh.Where(g => g.Key != null))
             {
                 var mesh = group.Key;
+                if (protectedMeshes.Contains(mesh) || group.Any(r => uvMeshTargets.Contains(r.transform)))
+                { report.Note("实验 UV：保留动画替换或额外顶点流引用的网格"); continue; }
                 var materials = group.SelectMany(renderers.Materials).Distinct().ToArray();
                 if (laidOutMaterials != null && materials.Any(laidOutMaterials.Contains)) continue;
                 if (settings.LimitTextures && materials.Any(m => m == null || !TextureTarget(m, inputs.Users[m]))) continue;

@@ -537,6 +537,14 @@ namespace AvatarTools.Obfuscation.Editor
                     if (binding.propertyName == "m_Mesh" || frames.Any(f => f.value is Mesh))
                     {
                         hasAnimatedMeshReferences = true;
+                        if (settings.TransformUv)
+                        {
+                            var target = binding.path.Length == 0 ? site.Root : site.Root.Find(binding.path);
+                            if (target == null || AmbiguousShapePath(target)) unknownUvMeshTarget = true;
+                            else uvMeshTargets.Add(target);
+                            foreach (var frame in frames)
+                                if (frame.value is Mesh replacement) uvMeshInputs.Add(replacement);
+                        }
                         foreach (var renderer in ResolveRenderers(site.Root, binding.path)) meshSwaps.Add(renderer);
                     }
                 }
