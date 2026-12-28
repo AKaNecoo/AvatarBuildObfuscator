@@ -19,7 +19,7 @@ namespace AvatarTools.Obfuscation.Editor
                 basis.mipMapBias != layer.mipMapBias || basis.wrapModeU != layer.wrapModeU || basis.wrapModeV != layer.wrapModeV ||
                 basis.isDataSRGB != layer.isDataSRGB || basis.streamingMipmaps != layer.streamingMipmaps ||
                 basis.streamingMipmapsPriority != layer.streamingMipmapsPriority ||
-                basis.streamingMipmaps && (!owned.Contains(basis) || !owned.Contains(layer) ||
+                basis.streamingMipmaps && (!CanStageStream(basis) || !CanStageStream(layer) ||
                     basis.loadedMipmapLevel != 0 || layer.loadedMipmapLevel != 0) ||
                 RgbaWorkingBytes(basis) > 32L * 1024 * 1024) return false;
             bool Supported(Texture2D t) => t.format == TextureFormat.RGBA32 || t.format == TextureFormat.BC7 ||

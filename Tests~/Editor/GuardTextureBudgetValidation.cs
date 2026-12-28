@@ -25,6 +25,8 @@ namespace AvatarTools.Obfuscation.Validation
             foreach (string test in new[] { "fits", "mips", "larger-budget", "too-large", "mesh-group", "profile-group",
                 "no-room", "reused", "layer", "island", "disabled", "legacy", "upper", "lower" })
                 Run("Texture budget " + test, () => RotationBudget(test));
+            foreach (string test in new[] { "budget", "excluded", "raw", "blocks", "shared", "composite" })
+                Run("Streaming inputs staged on demand " + test, () => DeferredStreaming(test));
             Run("Rotation commit restores all previous references and transforms", RotationRollback);
             Run("UV0 rotation preserves packed neighbours", () => PackedRotation(false));
             Run("UV0 rotation preserves separate vertex streams", () => PackedRotation(true));
@@ -195,6 +197,53 @@ namespace AvatarTools.Obfuscation.Validation
                 follow.sharedMaterial.mainTexture == big.sharedMaterial.mainTexture, "Reuse charged again");
             else if (follow != null) Check((follow.sharedMaterial.mainTexture == small) == skipFollowing,
                 "Wrong decision for subsequent independent group");
+        }
+
+        private static void DeferredStreaming(string test)
+        {
+            var root = Root();
+            var marker = root.GetComponent<AvatarBuildObfuscator>();
+            marker.experimentalUvTransform = true;
+            marker.renameAssets = false;
+            marker.textureBudgetMiB = 1;
+            marker.bakeStaticLayers = test == "composite";
+            var basis = test == "budget" ? Track(new Texture2D(512, 512, TextureFormat.RGBA32, true)) :
+                LayerPixels(false, test == "blocks" ? "solid-dxt5" : "regular");
+            var layer = LayerPixels(true, "regular");
+            foreach (var texture in new[] { basis, layer })
+            {
+                using (var data = new SerializedObject(texture))
+                {
+                    data.FindProperty("m_StreamingMipmaps").boolValue = true;
+                    data.FindProperty("m_StreamingMipmapsPriority").intValue = 2;
+                    data.ApplyModifiedPropertiesWithoutUndo();
+                }
+            }
+            var skin = BudgetRenderer(root, "Garment", basis, "lilToon");
+            var copy = test == "shared" ? BudgetRenderer(root, "Extra", basis) : null;
+            if (test == "excluded") marker.excludeUvRenderers = new Renderer[] { skin };
+            if (test == "composite")
+            {
+                skin.sharedMaterial.SetTexture("_Main2ndTex", layer);
+                skin.sharedMaterial.SetFloat("_UseMain2ndTex", 1);
+            }
+            string before = EditorJsonUtility.ToJson(basis), overlay = EditorJsonUtility.ToJson(layer);
+            int request = basis.requestedMipmapLevel, saved = 0;
+            var processor = new GuardProcessor(root, new GuardSettings(marker), obj =>
+            {
+                Track(obj);
+                if (obj is Texture2D) saved++;
+            });
+            var report = processor.Run();
+            var output = (Texture2D)skin.sharedMaterial.GetTexture("_MainTex");
+            bool skip = test == "budget" || test == "excluded";
+            Check(saved == (skip ? 0 : test == "composite" ? 2 : 1) && (output == basis) == skip &&
+                report.TransformedUvTextures == (skip ? 0 : 1) && report.BakedLayers == (test == "composite" ? 1 : 0),
+                "Unexpected retained input or missing output. Saved " + saved + " " + string.Join(", ", report.Notes));
+            if (copy != null) Check(copy.sharedMaterial.mainTexture == output, "Did not share streaming result");
+            Check(basis.requestedMipmapLevel == request && EditorJsonUtility.ToJson(basis) == before &&
+                EditorJsonUtility.ToJson(layer) == overlay && output.streamingMipmaps &&
+                output.streamingMipmapsPriority == 2 && output.format == basis.format, "Changed source or streaming contract");
         }
 
         private static void RotationSwap(bool unresolved)

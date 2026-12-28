@@ -126,7 +126,9 @@ namespace AvatarTools.Obfuscation.Editor
                     if (!references.TryGetValue(basis, out int a) || a != 1 ||
                         !references.TryGetValue(overlay, out int b) || b != 1)
                     { report.Note("静态图层：底图或图层还有独立引用，保留以免增加副本"); continue; }
-                    output = CompositeLayer(basis, overlay, material.GetColor("_Color" + layer).a);
+                    float opacity = material.GetColor("_Color" + layer).a;
+                    output = WithStreamingInput(basis, aCopy =>
+                        WithStreamingInput(overlay, bCopy => CompositeLayer(aCopy, bCopy, opacity)));
                 }
                 catch (OperationCanceledException) { throw; }
                 catch (Exception ex)

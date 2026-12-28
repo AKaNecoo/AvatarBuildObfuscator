@@ -946,10 +946,7 @@ namespace AvatarTools.Obfuscation.Editor
                 (original is VRCExpressionsMenu || original is VRCExpressionParameters);
             if (!settings.RenameAssets && !animationObject && !rewriteExpressions &&
                 !((settings.ReorderVertices || settings.TransformUv || settings.LayoutUv || settings.ReorderBonePalette && original is Mesh skinned && skinned.isReadable && skinned.bindposes.Length > 1) && original is Mesh) &&
-                !((settings.EmbedNotice || settings.EmbedFingerprint || settings.TransformUv || settings.LayoutUv || settings.BakeLayers) && original is Material) &&
-                // Non-streaming inputs are read only. Streaming requests may only be
-                // changed on owned copies while extracting the full mip chain.
-                !(settings.TransformUv && original is Texture2D inputTexture && inputTexture.streamingMipmaps)) return original;
+                !((settings.EmbedNotice || settings.EmbedFingerprint || settings.TransformUv || settings.LayoutUv || settings.BakeLayers) && original is Material)) return original;
             if (original is Texture2D texture && (!texture.isReadable || IsCrunch(texture)))
             {
                 report.Note(!sdkResourceCompletion && AllowGeneratedCrunchCopies && texture.isReadable && settings.RenameAssets

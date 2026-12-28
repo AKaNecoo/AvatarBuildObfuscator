@@ -13,6 +13,35 @@ namespace AvatarTools.Obfuscation.Editor
 {
     public sealed partial class GuardProcessor
     {
+        // Rotation used to duplicate every readable streaming input before checking
+        // the material or the budget. Stage only accepted inputs that need isolation.
+        private bool CanStageStream(Texture2D source) =>
+            owned.Contains(source) || (!settings.RenameAssets && settings.TransformUv &&
+                source.isReadable && !IsCrunch(source));
+
+        private Texture2D WithStreamingInput(Texture2D source, Func<Texture2D, Texture2D> process)
+        {
+            if (!source.streamingMipmaps || owned.Contains(source)) return process(source);
+            if (!CanStageStream(source) || source.loadedMipmapLevel != 0)
+                throw new InvalidOperationException("Streaming source cannot be staged");
+            var temp = Object.Instantiate(source);
+            try
+            {
+                temp.name = source.name;
+                if (temp.loadedMipmapLevel != 0 || temp.mipmapCount != source.mipmapCount ||
+                    temp.graphicsFormat != source.graphicsFormat || !temp.streamingMipmaps)
+                    throw new InvalidOperationException("Incompatible streaming copy");
+                // No saver or replacement registration. This copy never leaves the operation.
+                owned.Add(temp);
+                return process(temp);
+            }
+            finally
+            {
+                owned.Remove(temp);
+                Object.DestroyImmediate(temp);
+            }
+        }
+
         private bool ProfileTextureSupported(Texture2D texture)
         {
             if (texture == null || texture.width < 1 || texture.height < 1 ||
@@ -21,7 +50,7 @@ namespace AvatarTools.Obfuscation.Editor
             if (texture.isReadable && BytesPerPixel(texture.format) != 0) return true;
             // Streaming hints may only be applied to our own imported build copies. A
             // partially resident texture is retained; never read missing high-resolution mips.
-            if (texture.streamingMipmaps && (!owned.Contains(texture) || texture.loadedMipmapLevel != 0)) return false;
+            if (texture.streamingMipmaps && (!CanStageStream(texture) || texture.loadedMipmapLevel != 0)) return false;
             if (TryBlockFormat(texture.format, out var block))
             {
                 for (int mip = 0; mip < texture.mipmapCount; mip++)
@@ -64,6 +93,8 @@ namespace AvatarTools.Obfuscation.Editor
         private Texture2D RotateProfileInput(Texture2D source, Shader sampler)
         {
             if (source.isReadable && BytesPerPixel(source.format) != 0) return RotateTexture(source);
+            if (source.streamingMipmaps && !owned.Contains(source))
+                return WithStreamingInput(source, staged => RotateProfileInput(staged, sampler));
             if (TryBlockFormat(source.format, out var block)) return RotateCompressedTexture(source, block);
             bool streaming = source.streamingMipmaps;
             if (streaming && (!owned.Contains(source) || source.loadedMipmapLevel != 0))
