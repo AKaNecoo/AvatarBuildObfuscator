@@ -30,7 +30,9 @@ VRChat Avatar 构建时混淆工具，自动处理 NDMF 构建副本，不覆盖
 
 **合成静态图层**（实验，默认关闭）可将符合条件的 lilToon 2.4.1 第二或第三主色图层合入底图。首次支持 Windows D3D11、同分辨率、普通混合的单个静态图层。动画、共享贴图或采样不兼容时保留原图。
 
-**仅保护指定贴图范围** 同时限制图层合成与 UV 旋转。可选材质或 Renderer。共享材质需直接指定，或选中全部使用者。列表为空时跳过处理。
+**UV 岛换位**（实验，默认关闭）在 Windows D3D11 上同步移动 UV 和贴图，支持部分 lilToon 2.4.1 与内置 Unlit 材质。局部换位可能串色时，尝试整图循环移位。两种结果在报告中分别计数。不会扩大图集，也不保证每个岛都能单独打乱。
+
+**仅保护指定贴图范围** 适用于图层合成、UV 岛换位和旋转。可选材质或 Renderer。共享材质需直接指定，或选中全部使用者。列表为空时跳过处理。
 
 **本地构建缓存**默认开启。重复构建时，ABO 会复查大型网格中已知有变化的顶点，并跳过相同 BC7 贴图已确认会超出画质容差的重压缩。可在组件中按工程关闭或清空缓存。
 
@@ -74,7 +76,9 @@ Supports per-build randomization, zero-delta pruning, local audits, authorizatio
 
 **Bake static layers** (experimental, off by default) can combine one eligible second or third lilToon 2.4.1 color layer with the base texture. Requires Windows D3D11, equal dimensions and normal blending. Animated, shared or incompatible inputs are kept.
 
-**Limit texture processing** applies to both baking and UV rotation. List a material or all renderers using it. Empty lists select nothing.
+**UV island shifts** (experimental, off by default) move UVs and textures together on supported lilToon 2.4.1 and built-in Unlit materials on Windows D3D11. If a local swap risks bleeding, ABO tries a whole-texture wrap. The report counts these separately. Atlas dimensions stay the same. Islands may still move together.
+
+**Limit texture processing** covers layer baking, UV island shifts and rotation. List a material or all renderers using it. Empty lists select nothing.
 
 **Local build cache** is on by default. On repeat builds, ABO rechecks known nonzero vertices on large meshes and skips BC7 recompression when the same input previously failed the quality check. Disable or clear the cache for this project in the component.
 
@@ -118,7 +122,9 @@ VRChat アバターのビルド時難読化ツールです。NDMF がコピー�
 
 **静的レイヤーを統合**（実験、既定で無効）は lilToon 2.4.1 のメインカラー第2層または第3層のうち、条件を満たす1層をベース画像に統合します。Windows D3D11、同じ解像度、通常合成が必要です。アニメーション、共有画像、非対応の設定では元の画像を保持します。
 
-**テクスチャ処理の範囲を限定** はレイヤー統合と UV 回転の両方に適用されます。マテリアルを直接指定するか、それを使うすべての Renderer を選択します。両リストが空の場合は処理しません。
+**UV アイランドの移動**（実験、既定で無効）は Windows D3D11 で一部の lilToon 2.4.1 と組み込み Unlit の UV と画像を一緒に移動します。色にじみの恐れがあるときは画像全体の循環移動を試し、部分交換とは別に集計します。画像サイズは変えません。複数の島がまとまって移動する場合があります。
+
+**テクスチャ処理の範囲を限定** はレイヤー統合、UV アイランドの移動、回転に適用されます。マテリアルを直接指定するか、それを使うすべての Renderer を選択します。両リストが空の場合は処理しません。
 
 **ローカルビルドキャッシュ**は既定で有効です。再ビルド時は、大きなメッシュで前回変化があった頂点を再確認します。前回の再圧縮で画質の許容範囲を超えた BC7 テクスチャは、入力が同じなら再圧縮を省きます。コンポーネントからプロジェクト単位で無効化・消去できます。
 

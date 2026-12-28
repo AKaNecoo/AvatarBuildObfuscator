@@ -1,5 +1,16 @@
 # Testing and validation
 
+## 0.9.0-beta.7
+
+The unpacked VPM package passed 475 Editor cases in each of Gamma and Linear on Windows x64 with Unity 6000.0.67f1, Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. The tests use the built-in render pipeline and lilToon 2.4.1.
+
+- `GuardValidation.RunIslandLayout(outputJsonPath)` covers 61 cases. These include local swaps in both directions, full wraps, seams, conflicting mip tails, extra mesh consumers, shared materials, exclusions, swaps and property blocks. Eighteen GPU checks compare every texel at every level across six formats. Seven rendered comparisons cover cutout and transparent shaders, DXT5, a crossing triangle and distant sampling. The maximum permitted channel difference in the rendered tests is two 8-bit steps.
+- `GuardValidation.RunIslandBundle(outputJsonPath)` builds a synthetic Windows Avatar through NDMF and the SDK completion callback. It reloads a local AssetBundle and checks the UV stream, DXT5 payload, format, streaming flag and mip count. The test also checks that the source mesh, material and texture remain unchanged.
+- The .NET suite adds 920 checks for BC block permutations, including very small and rectangular mips, endpoint and selector identity, and byte-for-byte round trips.
+- An additional offline replay used meshes and material properties from an earlier local build on standard lilToon materials. **Two materials used whole-texture wraps. None qualified for a local swap.** The four affected renderers used five textures. The maximum channel difference was below 0.015/255 across 855,630 bilinear samples at triangle interiors over the mip chain. Their combined raw texture payload stayed at 9,087,752 bytes. This does not measure VRCA download size, final rendering in VRChat or typical coverage.
+
+The separate multilingual accessory Inspector check still hits the Unity TextCore font-atlas assertion documented under beta.5. The island suites reported no such assertion. Unity 2022.3, mobile targets and the VRChat client were not tested for this version.
+
 ## 0.9.0-beta.6
 
 The unpacked VPM package passed 413 Editor cases in each of Gamma and Linear on Windows x64 with Unity 6000.0.67f1, Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. The new tests use lilToon 2.4.1 in the built-in render pipeline.
