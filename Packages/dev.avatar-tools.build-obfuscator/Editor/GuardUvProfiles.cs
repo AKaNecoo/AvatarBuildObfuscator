@@ -16,7 +16,10 @@ namespace AvatarTools.Obfuscation.Editor
         private enum UvCompensation { None, Primary, Nested }
         private sealed class UvSlot
         {
+            public Material Material;
             public string Property;
+            public Texture Original, Replacement;
+            public Vector2 OriginalScale, OriginalOffset;
             public Texture2D Texture;
             public UvCompensation Compensation;
             public Vector2 Scale, Offset;
@@ -24,15 +27,10 @@ namespace AvatarTools.Obfuscation.Editor
 
         // Each adapter is a sampling contract for a reviewed upstream package version.
         // Mesh UVs/tangents and unrelated projection maps are left untouched by this route.
-        private void TransformProfileTextures(RendererIndex renderers, UvInputs inputs)
+        private void TransformProfileTextures(RendererIndex renderers, UvInputs inputs, RotationCache cache)
         {
             if (GraphicsSettings.currentRenderPipeline != null || unknownDriver && !settings.HasSubtreeOverrides && settings.Mode == ProtectionMode.Conservative)
             { report.Note("实验 UV：Shader适配仅支持内置渲染管线；保守模式保留未知驱动"); return; }
-            long bytes = report.UvTextureBytes;
-            var rotated = new Dictionary<Texture2D, Texture2D>();
-            // Share only measured quality rejections in this synchronous pass. Temporary
-            // readback, format or residency failures must be retried by the next user.
-            var rejected = new Dictionary<Texture2D, uint>();
             var meshes = new HashSet<Mesh>();
             foreach (var material in inputs.Materials)
             {
@@ -59,76 +57,13 @@ namespace AvatarTools.Obfuscation.Editor
                 { report.Note("实验 UV：" + family + "材质存在排除、属性块、Cloth、粒子或材质动画，保留所有共享使用者"); continue; }
                 bool changed = false;
                 foreach (var group in groups)
-                    changed |= TryRotateGroup(material, family + " " + group[0].Property, group, rotated, rejected, ref bytes);
+                    changed |= TryRotateGroup(family + " " + group[0].Property, group, cache);
                 if (!changed) continue;
                 report.TransformedUvMaterials++;
                 foreach (var renderer in users) { var mesh = RenderMesh(renderer); if (mesh != null) meshes.Add(mesh); }
                 report.Note("实验 UV：已转换" + family + "材质采样及关联贴图；未修改网格UV、未添加运行时解密");
             }
             report.TransformedUvMeshes += meshes.Count;
-            report.UvTextureBytes = bytes;
-        }
-
-        // All slots driven by the same transformed coordinates must commit together.
-        // Prepare and verify every mip before assigning any texture or ST on the build copy.
-        private bool TryRotateGroup(Material material, string family, List<UvSlot> plan,
-            Dictionary<Texture2D, Texture2D> rotated, Dictionary<Texture2D, uint> rejected, ref long bytes)
-        {
-            const long budget = 256L * 1024 * 1024;
-            var textures = plan.Where(s => s.Texture != null).Select(s => s.Texture).Distinct().ToArray();
-            if (textures.Length == 0) return false;
-            if (textures.Any(t => !ProfileTextureSupported(t)) || plan.Any(s => !Finite(new Vector3(s.Scale.x, s.Scale.y, 0)) ||
-                !Finite(new Vector3(s.Offset.x, s.Offset.y, 0))))
-            { report.Note("实验 UV：" + family + "包含未支持格式、非自有或未完整加载的流送贴图、MirrorOnce或非有限坐标，保留"); return false; }
-            long additional = textures.Where(t => !rotated.ContainsKey(t)).Sum(TexturePayloadBytes);
-            if (additional > budget - bytes)
-            { report.Note("实验 UV：构建新增纹理数据达到256 MiB上限，保留该采样组"); return false; }
-            const string qualityReason = "BC7逐Mip画质阈值1/255未通过";
-            foreach (var texture in textures)
-                if (!rotated.ContainsKey(texture) && rejected.TryGetValue(texture, out var version) && version == texture.updateCount)
-                { report.Note("实验 UV：" + family + "共享贴图已检查，保留该采样组：" + qualityReason); return false; }
-
-            var pending = new Dictionary<Texture2D, Texture2D>();
-            try
-            {
-                foreach (var texture in textures)
-                {
-                    if (rotated.ContainsKey(texture)) continue;
-                    uint before = texture.updateCount;
-                    try { pending[texture] = RotateProfileInput(texture, material.shader); }
-                    catch (Bc7QualityException)
-                    {
-                        if (texture.updateCount == before && ProfileTextureSupported(texture)) rejected[texture] = before;
-                        throw;
-                    }
-                }
-            }
-            catch (Exception error)
-            {
-                foreach (var copy in pending.Values) Object.DestroyImmediate(copy);
-                string failureReason = error is Bc7QualityException ? qualityReason : error.GetType().Name;
-                report.Note("实验 UV：" + family + "逐Mip旋转、格式或画质检查失败，保留该采样组：" + failureReason); return false;
-            }
-            foreach (var pair in pending)
-            {
-                Own(pair.Value); rotated[pair.Key] = pair.Value;
-                if (settings.AuditBuild || settings.BakeLayers) TrackTextureCopy(pair.Key, pair.Value, true);
-                report.TransformedUvTextures++;
-                if (TryBlockFormat(pair.Key.format, out var block)) report.LosslessCompressedUvTextures++;
-                else if (!pair.Key.isReadable || BytesPerPixel(pair.Key.format) == 0) report.DecodedUvTextures++;
-                if (pair.Key.format == TextureFormat.BC7) report.RecompressedUvTextures++;
-            }
-            bytes += additional;
-            foreach (var slot in plan)
-            {
-                if (slot.Texture != null) material.SetTexture(slot.Property, rotated[slot.Texture]);
-                if (slot.Compensation != UvCompensation.None)
-                {
-                    material.SetTextureScale(slot.Property, slot.Scale);
-                    material.SetTextureOffset(slot.Property, slot.Offset);
-                }
-            }
-            return true;
         }
 
         private static void IndependentSlot(List<List<UvSlot>> groups, Material material, string property)
@@ -200,7 +135,7 @@ namespace AvatarTools.Obfuscation.Editor
                 var main = plan.Single(s => s.Property == "_MainTex");
                 foreach (string alias in new[] { "_BaseMap", "_BaseColorMap" })
                 {
-                    if (material.HasProperty(alias)) plan.Add(new UvSlot { Property = alias, Texture = main.Texture,
+                    if (material.HasProperty(alias)) plan.Add(new UvSlot { Material = material, Property = alias, Texture = main.Texture,
                         Compensation = UvCompensation.Primary, Scale = main.Scale, Offset = main.Offset });
                 }
             }
@@ -247,7 +182,7 @@ namespace AvatarTools.Obfuscation.Editor
             // An incompatible non-2D texture makes the plan fail the support check as a whole.
             if (texture != null && !(texture is Texture2D)) throw new InvalidOperationException("Unexpected non-2D profile texture");
             var scale = material.GetTextureScale(property); var offset = material.GetTextureOffset(property);
-            plan.Add(new UvSlot { Property = property, Texture = texture as Texture2D, Compensation = compensation,
+            plan.Add(new UvSlot { Material = material, Property = property, Texture = texture as Texture2D, Compensation = compensation,
                 Scale = compensation == UvCompensation.Primary ? -scale : scale,
                 Offset = compensation == UvCompensation.Primary ? Vector2.one - offset :
                     compensation == UvCompensation.Nested ? Vector2.one - scale - offset : offset });

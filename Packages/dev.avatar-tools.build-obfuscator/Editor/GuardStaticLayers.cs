@@ -88,7 +88,6 @@ namespace AvatarTools.Obfuscation.Editor
             { report.Note("静态图层：仅支持 Windows D3D11 内置管线，未知驱动或未解析的材质动画会保留原图"); return; }
 
             Dictionary<Texture, int> references = null;
-            long budget = 128L * 1024 * 1024;
             foreach (var material in inputs.Materials)
             {
                 var users = inputs.Users[material];
@@ -114,8 +113,10 @@ namespace AvatarTools.Obfuscation.Editor
                     overlay = material.GetTexture(slot) as Texture2D;
                     if (basis != null && overlay != null && (basis.width != overlay.width || basis.height != overlay.height))
                     { report.Note("静态图层：" + slot + " 与底图分辨率不一致，保留原图"); continue; }
-                    if (!BakeInputsSupported(basis, overlay) || TexturePayloadBytes(basis) > budget)
-                    { report.Note("静态图层：" + slot + " 的格式、采样、流送或内存预算不符合条件"); continue; }
+                    if (!BakeInputsSupported(basis, overlay))
+                    { report.Note("静态图层：" + slot + " 的格式、采样或流送不符合条件"); continue; }
+                    if (!FitsTextureBudget(TexturePayloadBytes(basis), "静态图层 " + slot,
+                        TextureStageLimit - report.LayerTextureBytes)) continue;
 
                     if (references == null)
                     {
@@ -154,7 +155,7 @@ namespace AvatarTools.Obfuscation.Editor
                 }
                 Own(output);
                 if (settings.RenameAssets) report.RenamedAssets++;
-                budget -= TexturePayloadBytes(output);
+                report.LayerTextureBytes += TexturePayloadBytes(output);
                 if (baked == null) baked = new List<BakedLayer>();
                 baked.Add(new BakedLayer { Material = material, Slot = slot,
                     Source = GetTextureIdentity(overlay).source, Composite = GetTextureIdentity(output).source });

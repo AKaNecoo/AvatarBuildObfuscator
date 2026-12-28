@@ -21,6 +21,7 @@ namespace AvatarTools.Obfuscation.Editor
         public bool ShuffleShapes, ShuffleHierarchy;
         public bool PreserveMmdCompatibility, RenameMmdObjectNames;
         public bool RandomizeEachBuild, AuditBuild, PruneEmptyShapes, EmbedNotice, EmbedFingerprint, TransformUv, LayoutUv, BakeLayers, MergeShapes, MergeProportional;
+        internal readonly long TextureBudgetBytes;
         public string RightsHolder, RightsContact, UsageRestrictions;
         internal bool EmbedDelivery;
         internal string DeliveryCreator;
@@ -51,6 +52,7 @@ namespace AvatarTools.Obfuscation.Editor
             TransformUv = component.experimentalUvTransform;
             LayoutUv = component.experimentalIslandLayout;
             BakeLayers = component.bakeStaticLayers;
+            TextureBudgetBytes = Mathf.Clamp(component.textureBudgetMiB, 1, 256) * 1024L * 1024;
             CaptureTextureScope(component);
             MergeShapes = component.mergeSynchronizedBlendShapes;
             MergeProportional = MergeShapes && component.mergeProportionalBlendShapes;
@@ -101,7 +103,8 @@ namespace AvatarTools.Obfuscation.Editor
         public int TransformedUvMaterials, TransformedUvTextures, DecodedUvTextures;
         public int LosslessCompressedUvTextures, RecompressedUvTextures;
         public int SubtreeOverrides, ConservativeScopeRenderers, AggressiveScopeRenderers, ScopeFallbackRenderers;
-        public long UvTextureBytes;
+        public long UvTextureBytes, LayerTextureBytes, TextureBudgetBytes;
+        public int ReusedUvTextures, TextureBudgetSkips, UvRollbacks;
         public string BuildFingerprint, AuditStage, PackageVersion, Mode;
         public string AvatarName, SourceAvatarId, CreatedUtc;
         public int ReorderedBonePalettes, RemappedBoneEntries, OutputObjects, OutputMaterials, OutputTextures, OutputMeshes;

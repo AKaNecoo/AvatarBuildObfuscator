@@ -61,22 +61,24 @@ namespace AvatarTools.Obfuscation.Editor
 
         // Updating mesh.uv directly can rebuild a custom or packed layout.
         // Only overwrite the two Float32 components in the existing UV0 stream.
-        internal void Write(Vector2[] values)
+        internal void Write(Vector2[] values) => WriteUv0(Mesh, values);
+
+        internal static void WriteUv0(Mesh mesh, Vector2[] values)
         {
-            int stream = Mesh.GetVertexAttributeStream(VertexAttribute.TexCoord0);
-            int offset = Mesh.GetVertexAttributeOffset(VertexAttribute.TexCoord0);
-            int stride = Mesh.GetVertexBufferStride(stream);
+            int stream = mesh.GetVertexAttributeStream(VertexAttribute.TexCoord0);
+            int offset = mesh.GetVertexAttributeOffset(VertexAttribute.TexCoord0);
+            int stride = mesh.GetVertexBufferStride(stream);
             byte[] bytes;
-            using (var data = UnityEngine.Mesh.AcquireReadOnlyMeshData(Mesh))
+            using (var data = UnityEngine.Mesh.AcquireReadOnlyMeshData(mesh))
                 bytes = data[0].GetVertexData<byte>(stream).ToArray();
-            if (values.Length != Mesh.vertexCount || bytes.Length != (long)stride * values.Length ||
+            if (values.Length != mesh.vertexCount || bytes.Length != (long)stride * values.Length ||
                 offset < 0 || offset + 8 > stride) throw new InvalidOperationException("Unexpected UV stream");
             for (int i = 0; i < values.Length; i++, offset += stride)
             {
                 BitConverter.TryWriteBytes(bytes.AsSpan(offset, 4), values[i].x);
                 BitConverter.TryWriteBytes(bytes.AsSpan(offset + 4, 4), values[i].y);
             }
-            Mesh.SetVertexBufferData(bytes, 0, 0, bytes.Length, stream, MeshUpdateFlags.DontRecalculateBounds);
+            mesh.SetVertexBufferData(bytes, 0, 0, bytes.Length, stream, MeshUpdateFlags.DontRecalculateBounds);
         }
 
         internal Vector2[] Translate(int axes, int band)

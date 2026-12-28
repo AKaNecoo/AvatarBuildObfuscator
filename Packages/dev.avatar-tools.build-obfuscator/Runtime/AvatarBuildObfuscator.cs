@@ -51,6 +51,7 @@ namespace AvatarTools.Obfuscation
         public bool experimentalUvTransform;
         public bool experimentalIslandLayout;
         public bool bakeStaticLayers;
+        [Range(1, 256)] public int textureBudgetMiB = 256;
         public bool limitTextureProtection;
         public Renderer[] textureProtectionRenderers = new Renderer[0];
         public Material[] textureProtectionMaterials = new Material[0];

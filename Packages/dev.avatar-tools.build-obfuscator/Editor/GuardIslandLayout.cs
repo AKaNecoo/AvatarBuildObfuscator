@@ -49,8 +49,8 @@ namespace AvatarTools.Obfuscation.Editor
                     slots = IslandSlots(material);
                     if (slots == null) continue;
                     var textures = slots.Values.Distinct().ToArray();
-                    if (textures.Any(t => !IslandTexture(t)) || textures.Sum(TexturePayloadBytes) >
-                        128L * 1024 * 1024 - report.UvTextureBytes) continue;
+                    if (textures.Any(t => !IslandTexture(t)) || !FitsTextureBudget(textures.Sum(TexturePayloadBytes),
+                        "UV 岛", TextureStageLimit - report.UvTextureBytes)) continue;
                     if (references == null)
                     {
                         references = new Dictionary<Texture, int>();
