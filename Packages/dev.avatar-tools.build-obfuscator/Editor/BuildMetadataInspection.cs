@@ -86,7 +86,8 @@ namespace AvatarTools.Obfuscation.Editor
 
         // Count serialized slots while walking each owner once. Reusing a material
         // on two renderers does not create a second copy of its texture slots.
-        internal static Object[] CollectDependencies(GameObject avatar, Dictionary<Texture, int> references)
+        internal static Object[] CollectDependencies(GameObject avatar, Dictionary<Texture, int> references,
+            Dictionary<Object, int> layoutUsers = null)
         {
             var visited = new HashSet<Object>();
             var queue = new Queue<Object>(avatar.GetComponentsInChildren<Component>(true).Where(c => c != null && !(c is Transform) && !(c is AvatarBuildObfuscator)));
@@ -105,6 +106,11 @@ namespace AvatarTools.Obfuscation.Editor
                     {
                         if (property.propertyType != SerializedPropertyType.ObjectReference) continue;
                         var dependency = property.objectReferenceValue;
+                        if (layoutUsers != null && (dependency is Mesh || dependency is Material) && dependency != null)
+                        {
+                            layoutUsers.TryGetValue(dependency, out int uses);
+                            layoutUsers[dependency] = uses + 1;
+                        }
                         if (references != null && dependency is Texture texture && texture != null)
                         {
                             references.TryGetValue(texture, out int count);

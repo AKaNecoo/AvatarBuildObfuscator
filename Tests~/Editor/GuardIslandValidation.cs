@@ -1,0 +1,210 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (c) 2026 Avatar Build Obfuscator contributors
+
+using System;
+using System.IO;
+using System.Linq;
+using UnityEditor;
+using UnityEngine;
+using AvatarTools.Obfuscation.Editor;
+
+namespace AvatarTools.Obfuscation.Validation
+{
+    public static partial class GuardValidation
+    {
+        public static string RunIslandLayout(string output)
+        {
+            results = new Results();
+            foreach (var test in new[] { "local", "tail", "vertical", "horizontal", "flat", "no-mips", "collider", "linked", "custom-uv", "global", "negative-bias", "seam", "unlit", "rotate", "off", "empty",
+                "selected", "shared", "partial", "excluded", "animated", "swap", "outside", "block", "clamp", "alias",
+                "reused", "layer", "one", "offset", "unreadable", "extra", "multi", "unknown", "normal", "blend" })
+                Run("Island layout: " + test, () => IslandCase(test));
+            foreach (var format in new[] { TextureFormat.RGBA32, TextureFormat.RGB24, TextureFormat.DXT1,
+                TextureFormat.DXT5, TextureFormat.BC4, TextureFormat.BC5 })
+            foreach (int axis in new[] { 1, 2, 3 })
+                Run("Island GPU mips: " + format + " " + axis, () => IslandMips(format, axis));
+            foreach (var test in new[] { "local", "global", "cutout", "transparent", "compressed", "seam", "distant" })
+                Run("Rendered islands: " + test, () => IslandImage(test));
+            Directory.CreateDirectory(Path.GetDirectoryName(output));
+            var json = JsonUtility.ToJson(results, true);
+            File.WriteAllText(output, json);
+            return json;
+        }
+
+        private static Mesh IslandMesh(string mode)
+        {
+            var mesh = Track(new Mesh { name = "Two panels" });
+            var verts = new Vector3[12]; var uv = new Vector2[12];
+            for (int i = 0; i < 4; i++)
+            {
+                int k = i * 3;
+                var corner = new Vector2(i % 2, i / 2);
+                verts[k] = corner * .5f;
+                verts[k + 1] = verts[k] + Vector3.right * .49f;
+                verts[k + 2] = verts[k] + Vector3.up * .49f;
+                uv[k] = corner * .5f + Vector2.one * .16f;
+                uv[k + 1] = uv[k] + Vector2.right * .18f;
+                uv[k + 2] = uv[k] + Vector2.up * .18f;
+            }
+            if (mode == "seam") { uv[0].x = .44f; uv[1].x = .66f; uv[2].x = .38f; }
+            if (mode == "outside") uv[0].x = -.5f;
+            if (mode == "horizontal") uv[1].x = .045f;
+            if (mode == "vertical") uv[2].y = .045f;
+            mesh.vertices = verts;
+            mesh.triangles = Enumerable.Range(0, mode == "one" ? 3 : 12).ToArray();
+            mesh.uv = uv; mesh.uv2 = uv;
+            if (mode == "custom-uv") mesh.SetUVs(0, uv.Select(p => new Vector3(p.x, p.y, 1)).ToArray());
+            if (mode == "linked") mesh.triangles = mesh.triangles.Concat(new[] { 0, 3, 6, 6, 9, 0 }).ToArray();
+            mesh.normals = Enumerable.Repeat(Vector3.forward, 12).ToArray();
+            mesh.tangents = Enumerable.Repeat(new Vector4(1, 0, 0, -1), 12).ToArray();
+            return mesh;
+        }
+
+        private static Texture2D IslandImageInput(string test)
+        {
+            var t = Track(new Texture2D(256, 256, TextureFormat.RGBA32, test != "no-mips"));
+            t.wrapMode = TextureWrapMode.Repeat;
+            t.filterMode = FilterMode.Trilinear;
+            t.anisoLevel = test == "global" || test == "seam" || test == "distant" ? 2 : 1;
+            for (int mip = 0; mip < t.mipmapCount; mip++)
+            {
+                int size = t.width >> mip;
+                var data = new Color32[size * size];
+                for (int i = 0; i < data.Length; i++)
+                {
+                    int x = i % size, y = i / size;
+                    data[i] = test == "flat" || mip > 1 && test != "tail" && test != "distant" ? new Color32(52, 67, 128, 255) :
+                        new Color32((byte)(x * 205 / size), (byte)(y * 175 / size), (byte)(x < size / 2 ? 220 : 80),
+                            (byte)(x * 255 / size));
+                }
+                t.SetPixels32(data, mip);
+            }
+            t.Apply(false, false);
+            if (test == "compressed") { EditorUtility.CompressTexture(t, TextureFormat.DXT5, TextureCompressionQuality.Normal); t.Apply(false, false); }
+            if (test == "negative-bias") t.mipMapBias = -1;
+            if (test == "distant") t.mipMapBias = 4;
+            if (test == "unreadable") t.Apply(false, true);
+            if (test == "clamp") t.wrapModeU = TextureWrapMode.Clamp;
+            return t;
+        }
+
+        private static void IslandCase(string test)
+        {
+            var root = Root();
+            var c = root.GetComponent<AvatarBuildObfuscator>();
+            Check(!c.experimentalIslandLayout, "New experiments must be opt-in");
+            c.experimentalIslandLayout = test != "off"; c.renameAssets = test == "alias";
+            c.experimentalUvTransform = test == "rotate";
+            var mesh = IslandMesh(test); var t = IslandImageInput(test);
+            var m = Track(new Material(Shader.Find(test == "unlit" ? "Unlit/Texture" : test == "unknown" ? "Standard" : "lilToon")));
+            m.mainTexture = t;
+            var skin = Renderer(root, "Panels", mesh);
+            skin.sharedMaterial = m;
+            if (test == "shared" || test == "partial" || test == "excluded")
+            {
+                var second = Renderer(root, "Other", mesh); second.sharedMaterial = m;
+                if (test == "partial") { c.limitTextureProtection = true; c.textureProtectionRenderers = new Renderer[] { skin }; }
+                if (test == "excluded") c.excludeUvRenderers = new Renderer[] { second };
+            }
+            if (test == "reused") Renderer(root, "Other", Mesh()).sharedMaterial = Track(new Material(m));
+            if (test == "collider") skin.gameObject.AddComponent<MeshCollider>().sharedMesh = mesh;
+            if (test == "multi") skin.sharedMaterials = new[] { m, m };
+            if (test == "empty" || test == "selected") c.limitTextureProtection = true;
+            if (test == "selected") c.textureProtectionMaterials = new[] { m };
+            if (test == "block") { var b = new MaterialPropertyBlock(); b.SetFloat("_Foo", 1); skin.SetPropertyBlock(b); }
+            if (test == "alias") { m.SetTexture("_BaseMap", t); m.SetTexture("_BaseColorMap", t); }
+            if (test == "layer") m.SetFloat("_UseMain2ndTex", 1);
+            if (test == "extra") m.SetTexture("_EmissionMap", t);
+            if (test == "normal") m.SetTexture("_BumpMap", IslandImageInput("global"));
+            if (test == "blend") m.SetTexture("_MatCapBlendMask", IslandImageInput("tail"));
+            if (test == "offset") m.mainTextureOffset = new Vector2(.1f, .1f);
+            if (test == "animated" || test == "swap")
+            {
+                var clip = Track(new AnimationClip());
+                if (test == "swap") AnimationUtility.SetObjectReferenceCurve(clip,
+                    EditorCurveBinding.PPtrCurve("Panels", typeof(SkinnedMeshRenderer), "m_Materials.Array.data[0]"),
+                    new[] { new ObjectReferenceKeyframe { time = 0, value = m } });
+                else AnimationUtility.SetEditorCurve(clip, EditorCurveBinding.FloatCurve("Panels", typeof(SkinnedMeshRenderer),
+                    "material._MainTex_ST.x"), AnimationCurve.Linear(0, 1, 1, 2));
+                Controller(root, clip);
+            }
+            string source = EditorJsonUtility.ToJson(m); var original = mesh.uv;
+            var report = Process(root);
+            bool wrapped = new[] { "global", "negative-bias", "tail", "seam", "normal", "blend" }.Contains(test);
+            bool local = new[] { "local", "unlit", "rotate", "alias", "shared", "selected", "vertical", "horizontal", "no-mips" }.Contains(test);
+            Check(report.LocalIslandMaterials == (local ? 1 : 0) && report.WrappedIslandMaterials == (wrapped ? 1 : 0),
+                "Unexpected local/global " + report.LocalIslandMaterials + "/" + report.WrappedIslandMaterials + " " + string.Join(", ", report.Notes));
+            var copy = skin.sharedMesh;
+            Check(source == EditorJsonUtility.ToJson(m) && original.SequenceEqual(mesh.uv) &&
+                mesh.uv2.SequenceEqual(copy.uv2) && mesh.tangents.SequenceEqual(copy.tangents) &&
+                mesh.triangles.SequenceEqual(copy.triangles), "Source, tangents, indices or UV1 changed");
+            if (!local && !wrapped) { Check(copy.uv.SequenceEqual(original), "Rejected layout changed UVs"); return; }
+            var result = (Texture2D)skin.sharedMaterial.mainTexture;
+            Check(result != t && result.format == t.format && result.width == t.width && result.height == t.height &&
+                result.mipmapCount == t.mipmapCount && result.streamingMipmaps == (t.mipmapCount > 1) && report.TransformedUvMaterials == 1,
+                "Storage changed or layout processed twice");
+            if (test == "alias") Check(skin.sharedMaterial.GetTexture("_BaseMap") == result &&
+                skin.sharedMaterial.GetTexture("_BaseColorMap") == result, "Alias missing");
+            int moved = 0;
+            var coords = copy.uv;
+            for (int i = 0; i < original.Length; i += 3)
+            {
+                var delta = coords[i] - original[i];
+                if (delta.magnitude > .1f) moved++;
+                if (test == "horizontal") Check(delta.y == 0, "Unexpected vertical motion");
+                if (test == "vertical") Check(delta.x == 0, "Unexpected horizontal motion");
+                for (int mip = 0; mip < result.mipmapCount; mip++)
+                {
+                    var p = original[i] * .3f + original[i + 1] * .35f + original[i + 2] * .35f;
+                    var a = t.GetPixelBilinear(p.x, p.y, mip);
+                    var b = result.GetPixelBilinear(p.x + delta.x, p.y + delta.y, mip);
+                    Check(((Vector4)(a - b)).magnitude < .002f, "Sample changed at mip " + mip);
+                }
+                for (int j = i; j < i + 3; j++)
+                    Check((coords[j] - original[j] - delta).magnitude < 1e-6f, "Split a triangle at the seam");
+            }
+            Check(moved == (local ? 2 : 4), "Wrong number of moved islands");
+        }
+
+        private static void IslandMips(TextureFormat format, int axes)
+        {
+            var t = Track(new Texture2D(32, 16, format == TextureFormat.RGB24 ? format : TextureFormat.RGBA32, true, true));
+            for (int mip = 0; mip < t.mipmapCount; mip++)
+            {
+                int w = Math.Max(1, t.width >> mip), h = Math.Max(1, t.height >> mip);
+                for (int i = 0; i < w * h; i++) t.SetPixel(i % w, i / w,
+                    new Color32((byte)(i * 17), (byte)(255 - 3 * i), (byte)(i * 31), (byte)(120 + i * 51)), mip);
+            }
+            t.Apply(false, false);
+            if (t.format != format) { EditorUtility.CompressTexture(t, format, TextureCompressionQuality.Normal); t.Apply(false, false); }
+            var root = Root(); var processor = new GuardProcessor(root, new GuardSettings(root.GetComponent<AvatarBuildObfuscator>()), x => Track(x));
+            const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+            var method = typeof(GuardProcessor).GetMethod("MoveIslandTexture", flags);
+            var arg = Activator.CreateInstance(method.GetParameters()[1].ParameterType, true);
+            arg.GetType().GetField("Axes", flags).SetValue(arg, axes);
+            var copy = Track((Texture2D)method.Invoke(processor, new object[] { t, arg, false }));
+            Check(t.format == format && copy.format == format && copy.mipmapCount == t.mipmapCount, "Mip layout changed");
+            for (int mip = 0; mip < t.mipmapCount; mip++)
+            {
+                var a = ReadProfileMip(t, mip); var b = ReadProfileMip(copy, mip);
+                int w = Math.Max(1, t.width >> mip), h = Math.Max(1, t.height >> mip);
+                int dx = (axes & 1) == 0 ? 0 : w / 2, dy = (axes & 2) == 0 ? 0 : h / 2;
+                for (int i = 0; i < a.Length; i++)
+                    Check(a[i].Equals(b[((i / w + dy) % h) * w + (i % w + dx) % w]), "GPU texel mismatch at mip " + mip);
+            }
+        }
+
+        private static void IslandImage(string test)
+        {
+            var root = Root(); root.GetComponent<AvatarBuildObfuscator>().experimentalIslandLayout = true;
+            string shader = test == "cutout" ? "Hidden/lilToonCutout" : test == "transparent" ? "Hidden/lilToonTransparent" : "lilToon";
+            var m = Track(new Material(Shader.Find(shader)));
+            var skin = Renderer(root, "Panels", IslandMesh(test)); skin.sharedMaterial = m;
+            m.mainTexture = IslandImageInput(test);
+            var before = UvPixels(root);
+            var report = Process(root); var after = UvPixels(root);
+            Check(report.LocalIslandMaterials + report.WrappedIslandMaterials == 1 && before.Any(c => c.b > 12) &&
+                PixelDifference(before, after) <= 2, "Invisible or incompatible layout, delta=" + PixelDifference(before, after) + " " + string.Join(" ", report.Notes));
+        }
+    }
+}

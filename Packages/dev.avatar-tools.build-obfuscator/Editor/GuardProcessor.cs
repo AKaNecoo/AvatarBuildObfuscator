@@ -20,7 +20,7 @@ namespace AvatarTools.Obfuscation.Editor
         public bool RenameAssets, FreezeShapes, RenameShapes, RenameHierarchy, RenameParameters, RenameAnimatorInternals, RenameBones, ReorderVertices;
         public bool ShuffleShapes, ShuffleHierarchy;
         public bool PreserveMmdCompatibility, RenameMmdObjectNames;
-        public bool RandomizeEachBuild, AuditBuild, PruneEmptyShapes, EmbedNotice, EmbedFingerprint, TransformUv, BakeLayers, MergeShapes;
+        public bool RandomizeEachBuild, AuditBuild, PruneEmptyShapes, EmbedNotice, EmbedFingerprint, TransformUv, LayoutUv, BakeLayers, MergeShapes;
         public string RightsHolder, RightsContact, UsageRestrictions;
         internal bool EmbedDelivery;
         internal string DeliveryCreator;
@@ -49,6 +49,7 @@ namespace AvatarTools.Obfuscation.Editor
             EmbedNotice = component.embedOwnershipNotice;
             EmbedFingerprint = component.embedBuildFingerprint;
             TransformUv = component.experimentalUvTransform;
+            LayoutUv = component.experimentalIslandLayout;
             BakeLayers = component.bakeStaticLayers;
             CaptureTextureScope(component);
             MergeShapes = component.mergeSynchronizedBlendShapes;
@@ -110,6 +111,7 @@ namespace AvatarTools.Obfuscation.Editor
         public bool Randomized;
         public int ShapeHintHits, Bc7RejectionHits;
         public int BakedLayers, DetachedLayers;
+        public int LocalIslandMaterials, WrappedIslandMaterials;
         public int ResourceSnapshotVersion;
         public List<ResourceSnapshot> ResourceSnapshots = new List<ResourceSnapshot>();
         public int ShapeTraceVersion;
@@ -220,7 +222,7 @@ namespace AvatarTools.Obfuscation.Editor
             report.FingerprintEnabled = settings.EmbedFingerprint;
             report.VertexPermutationEnabled = settings.ReorderVertices;
             report.BonePaletteEnabled = settings.ReorderBonePalette;
-            report.UvEnabled = settings.TransformUv;
+            report.UvEnabled = settings.TransformUv || settings.LayoutUv;
             if (settings.EmptyTextureScope) report.Note("重点贴图保护：范围为空，跳过图层合成和 UV 处理");
             report.ShapeMergeEnabled = settings.MergeShapes;
             report.SelectedAccessoryShapes = settings.AccessoryNames.Values.Sum(names => names.Count);
@@ -293,12 +295,12 @@ namespace AvatarTools.Obfuscation.Editor
             foreach (var pair in objectNames) pair.Key.name = pair.Value;
             ApplyRebuiltAvatars();
             if (settings.ShuffleHierarchy) ApplySiblingOrder();
-            if (settings.ReorderVertices || settings.ReorderBonePalette || settings.TransformUv || settings.BakeLayers)
+            if (settings.ReorderVertices || settings.ReorderBonePalette || settings.TransformUv || settings.LayoutUv || settings.BakeLayers)
             {
                 var index = new RendererIndex(root);
                 if (settings.ReorderVertices) TimeStage("vertex-order", () => ReorderMeshes(index));
                 if (settings.ReorderBonePalette) TimeStage("bone-palettes", () => ReorderBonePalettes(index));
-                if (settings.TransformUv || settings.BakeLayers) TimeStage("uv-textures", () => TransformUvTextures(index));
+                if (settings.TransformUv || settings.LayoutUv || settings.BakeLayers) TimeStage("uv-textures", () => TransformUvTextures(index));
             }
             TimeStage("metadata", () => EmbedBuildMetadata());
             if (settings.AuditBuild) AuditOutput("ndmf-pass");
@@ -925,8 +927,8 @@ namespace AvatarTools.Obfuscation.Editor
             bool rewriteExpressions = parameterNames.Count != 0 &&
                 (original is VRCExpressionsMenu || original is VRCExpressionParameters);
             if (!settings.RenameAssets && !animationObject && !rewriteExpressions &&
-                !((settings.ReorderVertices || settings.TransformUv || settings.ReorderBonePalette && original is Mesh skinned && skinned.isReadable && skinned.bindposes.Length > 1) && original is Mesh) &&
-                !((settings.EmbedNotice || settings.EmbedFingerprint || settings.TransformUv || settings.BakeLayers) && original is Material) &&
+                !((settings.ReorderVertices || settings.TransformUv || settings.LayoutUv || settings.ReorderBonePalette && original is Mesh skinned && skinned.isReadable && skinned.bindposes.Length > 1) && original is Mesh) &&
+                !((settings.EmbedNotice || settings.EmbedFingerprint || settings.TransformUv || settings.LayoutUv || settings.BakeLayers) && original is Material) &&
                 !(settings.TransformUv && original is Texture2D)) return original;
             if (original is Texture2D texture && (!texture.isReadable || IsCrunch(texture)))
             {

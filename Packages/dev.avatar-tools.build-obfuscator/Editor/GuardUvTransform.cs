@@ -27,6 +27,7 @@ namespace AvatarTools.Obfuscation.Editor
             if (settings.LimitTextures && !inputs.Materials.Any(m => TextureTarget(m, inputs.Users[m])))
             { report.Note("重点贴图保护：没有匹配的材质或共享使用者未全部选中"); return; }
             if (settings.BakeLayers) BakeLayers(inputs);
+            if (settings.LayoutUv) LayoutIslands(renderers, inputs);
             if (!settings.TransformUv) return;
             TransformProfileTextures(renderers, inputs);
             // This deliberately small support matrix needs no shader decoder and no lossy re-encoding.
@@ -37,6 +38,7 @@ namespace AvatarTools.Obfuscation.Editor
             {
                 var mesh = group.Key;
                 var materials = group.SelectMany(renderers.Materials).Distinct().ToArray();
+                if (laidOutMaterials != null && materials.Any(laidOutMaterials.Contains)) continue;
                 if (settings.LimitTextures && materials.Any(m => m == null || !TextureTarget(m, inputs.Users[m]))) continue;
                 bool simpleNonToon = materials.Length == 1 && group.All(r => renderers.Materials(r).Length == 1) &&
                     mesh.subMeshCount == 1 && SimpleNonToonMaterial(materials[0]);
@@ -158,12 +160,17 @@ namespace AvatarTools.Obfuscation.Editor
         private static Mesh RenderMesh(Renderer renderer) => renderer is SkinnedMeshRenderer skin ? skin.sharedMesh :
             renderer is MeshRenderer && renderer.TryGetComponent<MeshFilter>(out var filter) ? filter.sharedMesh : null;
 
-        private bool UvMaterial(Material material)
+        private bool BuiltinUnlit(Material material)
         {
             if (material == null || !owned.Contains(material) || material.shader == null ||
                 !(material.shader.name == "Unlit/Texture" || material.shader.name == "Unlit/Transparent" || material.shader.name == "Unlit/Transparent Cutout")) return false;
             string path = AssetDatabase.GetAssetPath(material.shader);
-            if (path != "Resources/unity_builtin_extra" && path != "Library/unity default resources") return false;
+            return path == "Resources/unity_builtin_extra" || path == "Library/unity default resources";
+        }
+
+        private bool UvMaterial(Material material)
+        {
+            if (!BuiltinUnlit(material)) return false;
             var texture = material.mainTexture as Texture2D;
             if (texture == null || !texture.isReadable || BytesPerPixel(texture.format) == 0 ||
                 texture.wrapModeU == TextureWrapMode.MirrorOnce || texture.wrapModeV == TextureWrapMode.MirrorOnce) return false;

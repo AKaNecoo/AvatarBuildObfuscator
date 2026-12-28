@@ -20,10 +20,10 @@ namespace AvatarTools.Obfuscation.Editor
             TextureRenderers = new HashSet<Renderer>((component.textureProtectionRenderers ?? new Renderer[0])
                 .Where(r => r != null && r.transform.IsChildOf(component.transform)));
             TextureMaterials = new HashSet<Material>((component.textureProtectionMaterials ?? new Material[0]).Where(m => m != null));
-            if ((TransformUv || BakeLayers) && TextureRenderers.Count == 0 && TextureMaterials.Count == 0)
+            if ((TransformUv || LayoutUv || BakeLayers) && TextureRenderers.Count == 0 && TextureMaterials.Count == 0)
             {
                 EmptyTextureScope = true;
-                TransformUv = BakeLayers = false;
+                TransformUv = LayoutUv = BakeLayers = false;
             }
         }
     }

@@ -24,22 +24,31 @@ namespace AvatarTools.Obfuscation.Editor
         private List<BakedLayer> baked;
         private readonly Dictionary<Shader, HashSet<string>> layerFeatures = new Dictionary<Shader, HashSet<string>>();
 
+        private bool StandardLilPass(Shader shader, out string source)
+        {
+            var originalShader = shader;
+            source = null;
+            foreach (var pair in sharedAssets)
+                if (pair.Value == shader && pair.Key is Shader original) { originalShader = original; break; }
+            if (originalShader == null || !originalShader.isSupported) return false;
+            var path = AssetDatabase.GetAssetPath(originalShader);
+            var package = UnityEditor.PackageManager.PackageInfo.FindForAssetPath(path);
+            if (package == null || package.name != "jp.lilxyzw.liltoon" || package.version != "2.4.1") return false;
+            string pass = originalShader.name == "lilToon" ? "opaque" :
+                originalShader.name == "Hidden/lilToonCutout" ? "cutout" :
+                originalShader.name == "Hidden/lilToonTransparent" ? "transparent" : null;
+            string file = pass == "opaque" ? "lts" : pass == "cutout" ? "lts_cutout" : "lts_trans";
+            if (pass == null || path != "Packages/jp.lilxyzw.liltoon/Shader/" + file + ".shader") return false;
+            source = Path.Combine(package.resolvedPath, "Shader", "ltspass_" + pass + ".shader");
+            return true;
+        }
+
         private bool HasLayerPass(Shader shader, string layer)
         {
-            foreach (var pair in sharedAssets)
-                if (pair.Value == shader && pair.Key is Shader original) { shader = original; break; }
-            if (shader == null || !shader.isSupported) return false;
+            if (shader == null) return false;
             if (!layerFeatures.TryGetValue(shader, out var flags))
             {
-                var path = AssetDatabase.GetAssetPath(shader);
-                var package = UnityEditor.PackageManager.PackageInfo.FindForAssetPath(path);
-                if (package == null || package.name != "jp.lilxyzw.liltoon" || package.version != "2.4.1") return false;
-                string pass = shader.name == "lilToon" ? "opaque" :
-                    shader.name == "Hidden/lilToonCutout" ? "cutout" :
-                    shader.name == "Hidden/lilToonTransparent" ? "transparent" : null;
-                string file = pass == "opaque" ? "lts" : pass == "cutout" ? "lts_cutout" : "lts_trans";
-                if (pass == null || path != "Packages/jp.lilxyzw.liltoon/Shader/" + file + ".shader") return false;
-                string source = Path.Combine(package.resolvedPath, "Shader", "ltspass_" + pass + ".shader");
+                if (!StandardLilPass(shader, out string source)) return false;
                 flags = new HashSet<string>(File.ReadLines(source).Select(s => s.Trim()), StringComparer.Ordinal);
                 layerFeatures.Add(shader, flags);
             }

@@ -28,7 +28,7 @@ namespace AvatarTools.Obfuscation.Editor
         {
             if (GraphicsSettings.currentRenderPipeline != null || unknownDriver && !settings.HasSubtreeOverrides && settings.Mode == ProtectionMode.Conservative)
             { report.Note("实验 UV：Shader适配仅支持内置渲染管线；保守模式保留未知驱动"); return; }
-            long bytes = 0;
+            long bytes = report.UvTextureBytes;
             var rotated = new Dictionary<Texture2D, Texture2D>();
             // Share only measured quality rejections in this synchronous pass. Temporary
             // readback, format or residency failures must be retried by the next user.
@@ -36,7 +36,7 @@ namespace AvatarTools.Obfuscation.Editor
             var meshes = new HashSet<Mesh>();
             foreach (var material in inputs.Materials)
             {
-                if (!owned.Contains(material)) continue;
+                if (!owned.Contains(material) || laidOutMaterials != null && laidOutMaterials.Contains(material)) continue;
                 var users = inputs.Users[material];
                 if (!TextureTarget(material, users)) continue;
                 if (unknownDriver && users.Any(r => settings.ModeFor(r) == ProtectionMode.Conservative))
@@ -66,7 +66,7 @@ namespace AvatarTools.Obfuscation.Editor
                 report.Note("实验 UV：已转换" + family + "材质采样及关联贴图；未修改网格UV、未添加运行时解密");
             }
             report.TransformedUvMeshes += meshes.Count;
-            report.UvTextureBytes += bytes;
+            report.UvTextureBytes = bytes;
         }
 
         // All slots driven by the same transformed coordinates must commit together.
@@ -353,13 +353,13 @@ namespace AvatarTools.Obfuscation.Editor
                     inputs.HasMaterialCurves = true;
                     string path = MapPath(binding.path, site.Root);
                     var target = path.Length == 0 ? site.Root : site.Root.Find(path);
-                    if (settings.BakeLayers && (target == null || AmbiguousShapePath(target)))
+                    if ((settings.BakeLayers || settings.LayoutUv) && (target == null || AmbiguousShapePath(target)))
                         inputs.UnresolvedMaterialCurve = true;
                     if (objectCurve && property.StartsWith("m_Materials.Array.data[", StringComparison.Ordinal) &&
                         property.EndsWith("]", StringComparison.Ordinal))
                     {
                         var keys = AnimationUtility.GetObjectReferenceCurve(site.Clip, binding);
-                        if (settings.BakeLayers)
+                        if (settings.BakeLayers || settings.LayoutUv)
                         {
                             inputs.Swaps.Add(target);
                             foreach (var key in keys)
