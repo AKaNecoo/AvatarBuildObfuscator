@@ -996,7 +996,7 @@ namespace AvatarTools.Obfuscation.Editor
             bool rewriteExpressions = parameterNames.Count != 0 &&
                 (original is VRCExpressionsMenu || original is VRCExpressionParameters);
             if (!settings.RenameAssets && !animationObject && !rewriteExpressions &&
-                !((settings.ReorderVertices || settings.TransformUv || settings.LayoutUv || settings.ReorderBonePalette && original is Mesh skinned && skinned.isReadable && skinned.bindposes.Length > 1) && original is Mesh) &&
+                !((settings.ReorderVertices || settings.TransformUv || settings.LayoutUv || settings.ReorderBonePalette && original is Mesh skinned && skinned.isReadable && skinned.bindposeCount >= 3) && original is Mesh) &&
                 !((settings.EmbedNotice || settings.EmbedFingerprint || settings.TransformUv || settings.LayoutUv || settings.BakeLayers) && original is Material)) return original;
             if (original is Texture2D texture && (!texture.isReadable || IsCrunch(texture)))
             {

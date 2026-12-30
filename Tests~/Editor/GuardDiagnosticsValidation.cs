@@ -18,6 +18,8 @@ namespace AvatarTools.Obfuscation.Validation
         {
             results = new Results();
             Run("Bone palettes preserve several posed meshes and source data", () => BonePalette("ordinary"));
+            Run("Two-bone palettes keep the padding slot and skip the remap", () => BonePalettePadding(2));
+            Run("Sparse influences retain their original padding bone", () => BonePalettePadding(5));
             Run("Bone palettes work independently of resource renaming", () => BonePalette("no-renaming"));
             Run("Shared mesh palettes update every renderer", () => BonePalette("sharing"));
             Run("One manual exclusion preserves the shared palette", () => BonePalette("manual"));
@@ -381,6 +383,62 @@ namespace AvatarTools.Obfuscation.Validation
                 "Original Avatar fallback lost human, skinning or manual protection reasons");
         }
 
+        private static void BonePalettePadding(int count)
+        {
+            var root = Root();
+            var marker = root.GetComponent<AvatarBuildObfuscator>();
+            marker.renameAssets = marker.renameGameObjects = false;
+            var mesh = Mesh();
+            var renderer = Renderer(root, "Skin", mesh);
+            var bones = Enumerable.Range(0, count).Select(i =>
+            {
+                var bone = new GameObject("Joint" + i).transform;
+                bone.SetParent(root.transform, false);
+                bone.localPosition = Vector3.up * i;
+                return bone;
+            }).ToArray();
+            renderer.bones = bones;
+            renderer.rootBone = bones[1];
+            var poses = bones.Select(b => b.worldToLocalMatrix).ToArray();
+            mesh.bindposes = poses;
+            mesh.boneWeights = new[] {
+                new BoneWeight { boneIndex0 = 0, weight0 = 1 },
+                new BoneWeight { boneIndex0 = count - 1, weight0 = 1 },
+                new BoneWeight { boneIndex0 = 0, weight0 = .75f, boneIndex1 = 1, weight1 = .25f }
+            };
+            var report = Process(root, ProtectionMode.Aggressive);
+            var mapped = renderer.bones;
+            Check(mapped[0] == bones[0] && renderer.rootBone == bones[1], "Moved the padding slot or changed the root bone");
+            Check(renderer.sharedMesh.bindposes.SequenceEqual(mapped.Select(b => poses[Array.IndexOf(bones, b)])), "Misaligned bind poses");
+            var weights = renderer.sharedMesh.boneWeights;
+            Check(mapped[weights[1].boneIndex0] == bones[count - 1] && mapped[weights[2].boneIndex1] == bones[1], "Wrong weighted bones");
+            Check(weights.All(w => w.weight3 == 0 && mapped[w.boneIndex3] == bones[0]), "Changed an implicit zero-weight influence");
+            Check(report.ReorderedBonePalettes == (count == 2 ? 0 : 1) &&
+                report.RemappedBoneEntries == mapped.Where((b, i) => b != bones[i]).Count(), "Incorrect reorder counts");
+            if (count == 2) Check(renderer.sharedMesh == mesh, "Unnecessary copy for a fixed two-bone palette");
+            else Check(!mapped.SequenceEqual(bones), "Eligible bones were not shuffled");
+
+            // Vertex 1 uses the hidden bone. Vertex 0 references only the padding bone.
+            var clip = Track(new AnimationClip());
+            var path = AnimationUtility.CalculateTransformPath(bones[count - 1], root.transform);
+            var bindings = new[] { "x", "y", "z" }.Select(axis =>
+                EditorCurveBinding.FloatCurve(path, typeof(Transform), "m_LocalScale." + axis)).ToArray();
+            var curves = bindings.Select(_ =>
+            {
+                var curve = new AnimationCurve();
+                curve.AddKey(new Keyframe(0, float.NaN));
+                return curve;
+            }).ToArray();
+            AnimationUtility.SetEditorCurves(clip, bindings, curves);
+            clip.SampleAnimation(root, 0);
+            // Evaluate all four lanes. BakeMesh would also compute bounds over intentionally
+            // non-finite vertices, which triggers unrelated native AABB errors.
+            float Scale(BoneWeight w) =>
+                w.weight0 * mapped[w.boneIndex0].localScale.x + w.weight1 * mapped[w.boneIndex1].localScale.x +
+                w.weight2 * mapped[w.boneIndex2].localScale.x + w.weight3 * mapped[w.boneIndex3].localScale.x;
+            Check(float.IsNaN(Scale(weights[1])) && Scale(weights[0]) == 1f, "Unexpected hide mask on sparse weights");
+        }
+
         private static void BonePalette(string scenario)
         {
             var root = Root(); var marker = root.GetComponent<AvatarBuildObfuscator>(); marker.renameGameObjects = false;
@@ -418,6 +476,7 @@ namespace AvatarTools.Obfuscation.Validation
             else
             {
                 Check(!renderer.bones.SequenceEqual(bones) && renderer.sharedMesh != mesh, "No independent palette remap");
+                Check(renderer.bones[0] == bones[0], "Changed the implicit padding bone");
                 int i = 0;
                 foreach (var angle in new[] { 0f, 11f, -23f })
                 { bones[1].localRotation = Quaternion.Euler(0, 0, angle); Check(Difference(expected[i++], Baked(renderer).vertices) < 1e-6f, "Posed geometry changed"); }

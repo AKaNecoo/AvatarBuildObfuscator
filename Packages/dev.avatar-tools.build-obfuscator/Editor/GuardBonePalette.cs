@@ -25,7 +25,7 @@ namespace AvatarTools.Obfuscation.Editor
                 if (!owned.Contains(mesh) || !mesh.isReadable) continue;
                 var bindposes = mesh.bindposes;
                 int count = bindposes.Length;
-                if (count < 2) continue;
+                if (count < 3) continue;
                 if (group.Any(r => settings.PreserveBonePalette.Contains(r) || meshSwaps.Contains(r) || r.GetComponent<Cloth>() != null ||
                     r.bones.Length != count || r.bones.Any(b => b == null)) ||
                     index.ByMesh[mesh].Any(r => !(r is SkinnedMeshRenderer)))
@@ -43,8 +43,10 @@ namespace AvatarTools.Obfuscation.Editor
                 if (perVertex.Length != mesh.vertexCount || weights.Length == 0 || perVertex.Sum(v => (int)v) != weights.Length ||
                     weights.Any(w => w.boneIndex < 0 || w.boneIndex >= count || float.IsNaN(w.weight) || float.IsInfinity(w.weight) || w.weight < 0))
                 { report.Note("骨骼索引表：蒙皮权重不完整或索引无效"); continue; }
-                var order = ShuffledIndices(count);
-                if (order.Select((old, index) => old == index).All(x => x)) order = order.Skip(1).Concat(order.Take(1)).ToArray();
+                // Unity pads unused skinning influences with index 0. A bone animated to
+                // NaN for partial mesh hiding still contributes NaN at zero weight.
+                // Preserve the original padding bone for every user of this mesh.
+                var order = ShuffledIndices(count - 1).Select(i => i + 1).Prepend(0).ToArray();
                 var inverse = new int[count];
                 for (int i = 0; i < count; i++) inverse[order[i]] = i;
                 for (int i = 0; i < weights.Length; i++) weights[i].boneIndex = inverse[weights[i].boneIndex];
