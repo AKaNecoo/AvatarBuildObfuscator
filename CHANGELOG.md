@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.0-beta.11 — 2026-12-30
+
+- Keep bone index 0 fixed when reordering skinning bones. Skip unnecessary mesh copies for palettes with fewer than three entries.
+
 ## 0.9.0-beta.10 — 2026-12-28
 
 - Preview saved presets and five built-in profiles before applying. Warn when protection is reduced or MMD compatibility is at risk.
