@@ -144,6 +144,8 @@ The tool hashes the selected avatar's existing saved dependencies and compares s
 
 Palette permutation updates copied mesh bind poses and all weight indices together with every sharing renderer's bones array. Parentage, rootBone and Humanoid mappings remain intact. Unreadable meshes, Cloth, mesh swaps, incomplete palettes and explicit exclusions retain their palette. Conservative also preserves unknown drivers and unaudited shader index contracts; Aggressive permits unknown shader risk. Remapping can require a mesh copy even when asset renaming is off, but non-skinned meshes do not incur that copy solely for this option.
 
+Unity can fill unused skinning influences with index 0 and a weight of zero. A non-finite bone transform can still affect the result at zero weight. ABO keeps index 0 fixed, shuffles indices 1 and above, and uses the same permutation for bind poses and every renderer sharing the mesh. Palettes with fewer than three entries require no permutation.
+
 Per-renderer preservation lists independently cover vertex order, bone palettes and UV processing. A shared mesh is retained if any relevant user requests preservation. Presets store mode and a whitelist of operation booleans; usernames, declared ownership/contact/terms, language and object-reference lists are not captured or replaced.
 
 ### Per-build randomness and audit

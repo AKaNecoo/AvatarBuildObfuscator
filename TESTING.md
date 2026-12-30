@@ -1,5 +1,9 @@
 # Testing and validation
 
+## 0.9.0-beta.11
+
+Windows x64, Unity 6000.0.67f1, Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. The unpacked VPM package passed 723 cases across 27 suites in each of Gamma and Linear. The same Unity TextCore font atlas assertion as in beta.10 appeared once in each pre-suite UI check. The new checks cover two-bone meshes, sparse weights, animated bone scales and the mapping of shared bone palettes. A separate 24-case animation check verified that only the selected vertices received non-finite transforms.
+
 ## 0.9.0-beta.10
 
 Windows x64, Unity 6000.0.67f1, Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. The unpacked VPM package passed 721 cases across 27 suites in each of Gamma and Linear, including 46 new cases. A separate pre-suite check of the older accessory panel logged one Unity TextCore font atlas assertion per process while switching languages.
