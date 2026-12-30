@@ -67,7 +67,10 @@ jobs:
     concurrency:
       group: abo-vpm-pages
       cancel-in-progress: false
+    env:
+      PAGES_ARTIFACT: github-pages-${{ github.run_id }}-${{ github.run_attempt }}
     permissions:
+      actions: read
       contents: read
       pages: write
       id-token: write
@@ -85,8 +88,17 @@ jobs:
         run: python Tools/vpm_listing.py --output VpmSite --previous
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v4
+        id: upload
         with:
+          name: ${{ env.PAGES_ARTIFACT }}
           path: VpmSite
+      - name: Wait for the current Pages upload to be visible
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PAGES_ARTIFACT_ID: ${{ steps.upload.outputs.artifact_id }}
+        run: python Tools/wait_pages.py
       - name: Publish ALCOM / VCC / VCL repository
         id: deployment
         uses: actions/deploy-pages@v4
+        with:
+          artifact_name: ${{ env.PAGES_ARTIFACT }}

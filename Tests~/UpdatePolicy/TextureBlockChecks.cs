@@ -50,6 +50,37 @@ internal static class TextureBlockChecks
         check(badFormat, "Reject unknown compressed block format");
     }
 
+    internal static void Islands(Action<bool, string> check)
+    {
+        var rng = new Random(907);
+        foreach (TextureBlockFormat format in Enum.GetValues(typeof(TextureBlockFormat)))
+        foreach (int width in new[] { 1, 2, 4, 8, 16 })
+        foreach (int height in new[] { 1, 2, 4, 8, 16 })
+        foreach (int axes in new[] { 1, 2, 3 })
+        foreach (int band in new[] { -1, 0, 1 })
+        {
+            if (band >= 0 && (axes == 3 || (axes == 1 ? height : width) < 8)) continue;
+            int stride = format == TextureBlockFormat.Dxt1 || format == TextureBlockFormat.Bc4 ? 8 : 16;
+            var input = new byte[(width + 3) / 4 * ((height + 3) / 4) * stride];
+            rng.NextBytes(input);
+            var original = (byte[])input.Clone();
+            var moved = IslandMipLayout.Move(input, width, height, 0, format, axes, band);
+            bool same = true;
+            for (int y = 0; y < height; y++)
+            for (int x = 0; x < width; x++)
+            {
+                bool shift = band < 0 || (axes == 1 ? y * 2 / height : x * 2 / width) == band;
+                int u = shift && axes != 2 ? (x + width / 2) % width : x;
+                int v = shift && axes != 1 ? (y + height / 2) % height : y;
+                same &= Texel(original, width, x, y, format) == Texel(moved, width, u, v, format);
+            }
+            string label = format + " " + width + "x" + height + " axes " + axes + " band " + band;
+            check(same && original.SequenceEqual(input), "Original texels: " + label);
+            check(original.SequenceEqual(IslandMipLayout.Move(moved, width, height, 0, format, axes, band)),
+                "All bytes including palette and padding: " + label);
+        }
+    }
+
     private static string Texel(byte[] data, int width, int x, int y, TextureBlockFormat format)
     {
         int stride = format == TextureBlockFormat.Dxt1 || format == TextureBlockFormat.Bc4 ? 8 : 16;

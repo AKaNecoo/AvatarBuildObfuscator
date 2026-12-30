@@ -1,5 +1,191 @@
 # Testing and validation
 
+## 0.9.0
+
+The stable package uses the same code, defaults and Unity asset GUIDs as 0.9.0-beta.11. Only the package version and release URLs changed.
+
+The published beta.11 VPM archive was also tested in a separate copy of a Unity 6000.0.67f1 project on Windows x64 with Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4.
+
+- Eight SDK test builds across six avatar configurations completed preprocessing, local AssetBundle creation and reload. The primary configuration was tested with ABO disabled, in Conservative mode and in Aggressive mode. Five additional configurations used Aggressive mode.
+- Each build sampled FX playback, gesture and viseme parameters, 12 menu toggles and a remote-view parameter setting. All 280 camera samples contained visible geometry. The primary comparison retained the same active renderer counts at each step.
+- All eight builds had the same 33 unresolved animation bindings. Two texture slots were absent after reload in all three primary builds, including the control. No additional missing slots were found in the five other builds. These pre-existing differences remain outside the compatibility guarantee.
+
+These local checks do not establish visual identity, live tracking, network synchronization or behavior in every VRChat world. The two MMD obfuscation options remained off.
+
+## 0.9.0-beta.11
+
+Windows x64, Unity 6000.0.67f1, Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. The unpacked VPM package passed 723 cases across 27 suites in each of Gamma and Linear. The same Unity TextCore font atlas assertion as in beta.10 appeared once in each pre-suite UI check. The new checks cover two-bone meshes, sparse weights, animated bone scales and the mapping of shared bone palettes. A separate 24-case animation check verified that only the selected vertices received non-finite transforms.
+
+## 0.9.0-beta.10
+
+Windows x64, Unity 6000.0.67f1, Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. The unpacked VPM package passed 721 cases across 27 suites in each of Gamma and Linear, including 46 new cases. A separate pre-suite check of the older accessory panel logged one Unity TextCore font atlas assertion per process while switching languages.
+
+- `GuardValidation.RunProfiles(outputJsonPath)` covers preview, apply, undo and redo, localization, selection limits and settings that must remain local. It checks both values of delivery watermark consent.
+- `GuardValidation.RunBindingPaths(outputJsonPath)` compares paths in Conservative and Aggressive modes. Cases cover duplicate paths, nested Animators, inactive objects, preserved subtrees and late lookups after a move, rename or deletion.
+- `GuardValidation.RunRepeatBundle(outputJsonPath)` builds a synthetic Avatar through NDMF and the SDK completion callback, writes three LZ4 bundles and reloads them. It checks source references and data, MMD slots and paths, a baked clothing adjustment, local watermark exclusion and independent build fingerprints.
+
+Separate batch Editor processes rendered the profile panel in Simplified Chinese, English and Japanese and applied Quick test via simulated clicks. All three applied the expected switches. The Chinese and Japanese checks each logged a TextCore atlas assertion. Plain IMGUI help boxes drawing the same text without calling ABO reproduced it in both languages. Interactive desktop use remains unverified.
+
+### What survives a repeated build?
+
+The fixture has four input textures. With a 1 MiB budget, the unselected control and a large texture match their sources directly. At 256 MiB, only the control matches directly. Reversing a 180° rotation restores the large texture. The remaining two inputs form a single composite. The independent layer slot is empty. The separate layer bundle test also checks the serialized payload for the original layer signature.
+
+Across the two 256 MiB builds, the sampled object and shape names and the fingerprint changed. **All three output texture payloads could still be matched byte for byte between builds without the source.** These are results for this fixture. Random naming alone does not prevent pixel matching.
+
+### Binding path timings
+
+An isolated comparison replayed a previously built hierarchy with 1,702 transforms. The two implementations produced identical results for every original path. After warm-up, six alternating pairs measured construction and lookup, with five iterations per trial.
+
+| Paths requested | Previous median (range), ms | On demand median (range), ms |
+| --- | ---: | ---: |
+| 72 renderer paths | 8.15 (7.99–9.11) | 1.95 (1.94–2.06) |
+| All 1,702 paths | 10.25 (9.37–11.14) | 4.12 (3.94–4.18) |
+
+The table isolates path handling. Quick test also skips work, so comparing it with Everyday cannot establish an equivalent-output speedup. This run excludes VRChat uploads, in-client behavior, mobile targets and Unity 2022.3.
+
+### Repeating a local build
+
+Five alternating pairs after two warm-up builds used the synthetic repeat fixture. Each build used a separate copy, a fresh random seed and a 256 MiB budget. One member of each pair moved the clothing transform. The local process included NDMF, ABO's SDK completion callback, prefab saving and Windows LZ4 packaging. All 12 bundles reloaded. The times below exclude reload, cleanup and network activity.
+
+| Measurement | Unchanged input, median (range), s | Clothing moved, median (range), s |
+| --- | ---: | ---: |
+| Local process | 7.23 (6.99–7.78) | 7.29 (7.05–7.66) |
+| NDMF including the main ABO pass | 2.03 (1.95–2.27) | 2.04 (1.96–2.14) |
+| ABO SDK completion | 1.86 (1.79–1.92) | 1.84 (1.81–1.90) |
+| LZ4 packaging | 3.33 (3.05–3.47) | 3.20 (3.09–3.59) |
+
+Saving generated resources during SDK completion took a median 1.46 s across the ten measured runs. This small fixture does not predict a full Avatar's build or upload time.
+
+## 0.9.0-beta.9
+
+The unpacked VPM package passed 675 Editor cases in each of Gamma and Linear on Windows x64 with Unity 6000.0.67f1, Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. The 24 suites include 47 new cases and the existing shader suite.
+
+- `GuardValidation.RunTextureBudget(outputJsonPath)` covers 46 cases. Six check streaming input isolation, the number of textures passed to the asset saver and source request preservation. Inputs include a texture shared across shader and mesh paths, distinct textures with the same name, exclusions, asymmetric sampling settings, compressed blocks and a budget filled exactly to its limit. Oversized groups must leave the original sampling intact and allow a smaller group to proceed. A forced UV write failure after two material writes checks restoration of both references and transforms. Packed and multi-stream meshes retain every byte outside UV0. Mesh swap tests include known and unresolved targets.
+- `GuardValidation.RunRotationBundle(outputJsonPath)` builds a synthetic Windows Avatar through NDMF and the SDK completion callback. A lilToon material and an Unlit material reference one rotated texture after the LZ4 bundle reload. Only the Unlit mesh changes UVs. The test checks the mip payload, streaming, format and original inputs.
+- `GuardValidation.RunShaders(outputJsonPath)` exercises the existing 66 shader checks. Installed versions for this run were lilToon 2.4.1, Poiyomi 10.0.27, NonToon 0.3.0 with Shader Core 0.3.0, and UnlitWF 2.14.0 with TexturePack 1.3.0.
+
+### Texture size checks
+
+A controlled 512×512 RGBA32 fixture with a full mip chain used one texture on both lilToon and built-in Unlit. The Windows LZ4 bundle reloaded two rotated textures on beta.8 and one on beta.9. Their combined mip payload fell from 2,796,200 to 1,398,100 bytes. The test bundle went from 3.33 to 2.00 MiB. This small synthetic case deliberately emphasizes sharing. Bundle bytes also vary between builds.
+
+An offline replay copied 62 historical material property sets onto stock lilToon materials with simple test geometry and asset renaming off. The generated texture byte count matched an independent sum over the new texture objects referenced after processing.
+
+| Budget | Materials transformed | Unique rotations | Reuses | Groups skipped for budget | Generated MiB |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 1 | 1 | 0 | 24 | 0.33 |
+| 16 | 5 | 10 | 0 | 22 | 15.67 |
+| 256 | 20 | 48 | 7 | 0 | 89.33 |
+
+At 1 MiB, staging streaming inputs on demand reduced the number of new texture objects referenced by these materials from 111 in an intermediate build to 1. The overall payload of the textures in use stayed at 202,043,128 bytes. These figures apply to the replay and do not measure peak memory, client VRAM or a complete avatar download.
+
+The separate multilingual Inspector check logged the known TextCore font-atlas assertion before the suites in both runs (see beta.5). The new tests reported no such assertion. This version was not tested in Unity 2022.3, on mobile targets or in the VRChat client.
+
+## 0.9.0-beta.8
+
+The unpacked VPM package passed 562 Editor cases in each of Gamma and Linear on Windows x64 with Unity 6000.0.67f1, Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. The 87 new cases cover shape processing and a bundle reload.
+- `GuardValidation.RunShapeFrames(outputJsonPath)` covers 86 cases including fixed weights at and between frames, position, normal and tangent deltas, animated shapes alongside baked ones, and synchronized multi-frame groups. Proportional cases exercise 2:1 and 4:1 drives, mixed groups, multiple clips, preview sampling and older presets. A single differing key, missing binding, unsafe cubic segment or unsupported driver must keep a proportional pair separate.
+- `GuardValidation.RunShapeFrameBundle(outputJsonPath)` processes a synthetic Avatar through NDMF and the SDK completion callback. A fixed three-frame shape and two animated shapes become one live shape. The test reloads a Windows AssetBundle and compares the initial pose and seven animation samples against the original. It also checks the source mesh and clip.
+- An earlier local Avatar build contained 299 standard single-frame shapes and no multi-frame ones. A separate replay used three of its meshes (34,380, 14,691 and 9,939 vertices) with **constructed frame weights and animation curves**. Across 54 pose comparisons the largest vertex deviation was below 0.000008 mesh units. Normals and tangents matched. This tests the transformation on existing geometry. It does not measure how many original drives qualify.
+
+The separate multilingual accessory Inspector check still triggers the Unity TextCore font-atlas assertion described under beta.5. It occurred before the test suites in both runs. Neither shape suite reported that assertion. Unity 2022.3, mobile targets, live external drivers and the VRChat client were not tested for this version.
+
+## 0.9.0-beta.7
+
+The unpacked VPM package passed 475 Editor cases in each of Gamma and Linear on Windows x64 with Unity 6000.0.67f1, Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. The tests use the built-in render pipeline and lilToon 2.4.1.
+
+- `GuardValidation.RunIslandLayout(outputJsonPath)` covers 61 cases. These include local swaps in both directions, full wraps, seams, conflicting mip tails, extra mesh consumers, shared materials, exclusions, swaps and property blocks. Eighteen GPU checks compare every texel at every level across six formats. Seven rendered comparisons cover cutout and transparent shaders, DXT5, a crossing triangle and distant sampling. The maximum permitted channel difference in the rendered tests is two 8-bit steps.
+- `GuardValidation.RunIslandBundle(outputJsonPath)` builds a synthetic Windows Avatar through NDMF and the SDK completion callback. It reloads a local AssetBundle and checks the UV stream, DXT5 payload, format, streaming flag and mip count. The test also checks that the source mesh, material and texture remain unchanged.
+- The .NET suite adds 920 checks for BC block permutations, including very small and rectangular mips, endpoint and selector identity, and byte-for-byte round trips.
+- An additional offline replay used meshes and material properties from an earlier local build on standard lilToon materials. **Two materials used whole-texture wraps. None qualified for a local swap.** The four affected renderers used five textures. The maximum channel difference was below 0.015/255 across 855,630 bilinear samples at triangle interiors over the mip chain. Their combined raw texture payload stayed at 9,087,752 bytes. This does not measure VRCA download size, final rendering in VRChat or typical coverage.
+
+The separate multilingual accessory Inspector check still hits the Unity TextCore font-atlas assertion documented under beta.5. The island suites reported no such assertion. Unity 2022.3, mobile targets and the VRChat client were not tested for this version.
+
+## 0.9.0-beta.6
+
+The unpacked VPM package passed 413 Editor cases in each of Gamma and Linear on Windows x64 with Unity 6000.0.67f1, Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. The new tests use lilToon 2.4.1 in the built-in render pipeline.
+
+- `GuardValidation.RunStaticLayers(outputJsonPath)` covers 48 cases including selection, shared materials, exclusions, animated colors, swaps, ambiguous paths, alpha edges, low mips, compressed inputs, a late reference and simultaneous UV rotation. Nine rendered comparisons require a visibly active layer in the control and a maximum output difference of three 8-bit steps.
+- `GuardValidation.RunLayerBundle(outputJsonPath)` builds a synthetic Windows Avatar with NDMF, runs the SDK completion callback and reloads an uncompressed AssetBundle. It checks the combined texture, disabled layer and cleared slot. It also looks for a 128-byte pixel sequence from the overlay and from the output. The composite sequence must exist and the separate overlay sequence must be absent. This fixture cannot establish absence of all possible transformed copies.
+- A local replay of 87 materials from an earlier build used ten populated layer slots. All ten had dimensions different from their bases. **None qualified for baking.** Other reasons included masks, a second active layer, decal settings, alternate UVs and multiply blending.
+
+Both runs also logged the known Unity TextCore assertion while drawing the accessory Inspector in the separate multilingual batch check (see beta.5 below). The layer suites had no native errors. These checks do not cover VRChat client behavior, Unity 2022.3 or mobile builds.
+
+## 0.9.0-beta.5
+
+The unpacked VPM ZIP passed 364 Editor cases in each of Gamma and Linear on Windows x64 with Unity 6000.0.67f1, Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4.
+
+`GuardValidation.RunCache(outputJsonPath)` adds 15 cases in private test folders. They cover changed and removed deltas, normals, tangents, multi-frame and protected shapes, fresh fingerprints, edits to the lowest mip, shader and importer changes, BC7 decisions, slot replacement, corrupt records, disabling and clearing. Target separation uses simulated cache keys. Android and iOS builds were not tested.
+
+A separate restart test used two Editor processes. After moving one delta, 13 current vertex hints and one BC7 rejection were reused. The changed shape was rescanned and the build fingerprint changed. The cache panel preserved component serialization in separate Chinese, English and Japanese sessions. Rendering all three languages in rapid succession in batch mode triggered a Unity TextCore font atlas assertion. A plain Editor window drawing the same strings reproduced it without calling ABO.
+
+### Processor timings
+
+Five workloads ran in one Linear Editor session. Each used two warm-ups and eight measured rounds, rotating the order of four configurations. Times cover ABO settings and processor execution with the audit off. Cold means an empty ABO cache in an already running Editor. Values are median milliseconds (minimum–maximum).
+
+| Workload | beta.4 | beta.5 disabled | beta.5 cold | beta.5 warm |
+| --- | ---: | ---: | ---: | ---: |
+| Sparse, 63 fixed | 35.88 (34.96–38.63) | 9.15 (8.66–10.88) | 10.85 (10.40–18.29) | 3.75 (3.16–14.30) |
+| One shape moved | 34.96 (34.04–35.77) | 8.91 (8.55–10.10) | 10.84 (10.07–23.98) | 4.42 (4.22–6.60) |
+| First vertex changed | 2.67 (2.55–2.89) | 2.32 (2.14–2.59) | 2.31 (2.09–10.06) | 2.30 (2.17–2.58) |
+| Sparse, 63 retained | 41.68 (40.68–52.50) | 15.21 (14.36–16.38) | 17.02 (16.25–27.87) | 9.40 (8.70–9.80) |
+| Ten lilToon slots | 193.76 (189.47–201.29) | 203.85 (193.51–350.22) | 209.60 (203.47–381.33) | 162.96 (149.16–169.18) |
+
+The mesh fixtures used 50,000 vertices, 64 synthetic shapes and one empty shape. Passing deltas by read-only reference also sped up the uncached scan. First-vertex changes required no cache lookup. The texture fixture replayed ten previously built layer inputs on lilToon 2.4.1 materials. Five slots rotated in every configuration. Two distinct rejected BC7 inputs avoided recompression on repeat builds. The first run incurred extra work, and cache hits still require reading the source mips.
+
+These measurements exclude NDMF orchestration, SDK packing, upload and VRChat client behavior. No Unity 2022.3 or in-game timing is inferred.
+
+## 0.9.0-beta.4
+
+The unpacked VPM ZIP passed 349 Editor cases in each of Gamma and Linear on Windows x64 with Unity 6000.0.67f1, Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4.
+
+- `GuardValidation.RunDelivery(outputJsonPath)` covers 20 cases including opt-in, no account access on skipped paths, creator selection, independent notice and fingerprint settings, an account switch, copied and retained materials, report and preset isolation, partial records, conflicts and all three UI languages.
+- `GuardValidation.RunBundleRoundTrip(outputJsonPath)` reloads three local Windows AssetBundles. Two ordinary local builds with delivery enabled contained no new account labels. A simulated publish pass using a synthetic display name preserved both hierarchy labels and material tags after reload.
+- A separate isolated check supplied method metadata from the installed SDK to the upload classifier. It checked single- and multi-platform upload frames, local calls with a stale Publish flag, execution context propagation across an await, one-time use and a change to Test. The preview was exercised in all three languages.
+
+These checks used synthetic identities and simulated upload context. No real avatar was uploaded. Live account switching, the full SDK publish path, actual multi-platform delivery, VRChat client behavior and Unity 2022.3 remain unverified. If a future SDK changes the upload call path, ABO may skip the mark.
+
+## 0.9.0-beta.3
+
+The unpacked VPM ZIP passed 328 Editor cases in each of Gamma and Linear on Windows x64 with Unity 6000.0.67f1, Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. The shader fixtures used lilToon 2.4.1 and the standard Poiyomi Toon 10.0.27 shader.
+
+Run `GuardValidation.RunBuildReuse(outputJsonPath)` with the shader fixtures below. Its 15 cases cover shared clips under different animator roots, edits between builds, repeated material slots, inactive users, overrides, swaps, exclusions and BC7 quality fallback. The material reference suite also checks two materials that share a shader but have different tags, render queues and mask offsets.
+
+### Timing comparison with beta.2
+
+Each row used two warm-up pairs and ten measured pairs in one Linear Editor session, alternating which version ran first. Times in milliseconds cover settings construction and the ABO processor on synthetic lilToon inputs. Each cell gives the median and the observed minimum–maximum. The two versions agreed on output counts and the source material stayed unchanged.
+
+| Input | beta.2 (ms) | beta.3 (ms) | Faster pairs |
+| --- | ---: | ---: | ---: |
+| 41 materials, 1 clip | 96.76 (93.47–101.44) | 84.32 (73.07–97.52) | 9/10 |
+| 41 materials, 1 clip, UV rotation | 38.21 (37.25–42.34) | 36.73 (34.44–55.29) | 6/10 |
+| 81 materials, 12 clips | 177.95 (157.69–207.61) | 113.86 (107.36–124.04) | 10/10 |
+| 81 materials, 12 clips, UV rotation | 205.61 (186.71–216.73) | 76.96 (73.18–100.45) | 10/10 |
+| 1 shared material, 1 clip, UV rotation | 5.94 (5.74–21.59) | 4.77 (4.39–5.94) | 10/10 |
+
+The single-clip inputs used 40 animated child renderers. The 12-clip inputs used 80, each with a material color curve in every clip. Auditing was off. Asset renaming was on for the two rows without rotation and off for the rotation rows. Compare versions within a row. The smaller rotation workload showed substantial overlap.
+
+These timings exclude the full NDMF pipeline, SDK packaging and upload. Peak memory, Unity 2022.3, mobile platforms, Thry upload locking and VRChat client behavior were not measured in this run.
+
+## 0.9.0-beta.2
+
+The unpacked VPM ZIP passed 313 Editor cases in each of Gamma and Linear on Windows x64 with Unity 6000.0.67f1, Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4.
+
+The 22 new sampling cases used lilToon 2.4.1 and the standard Poiyomi Toon 10.0.27 shader in the Built-in Render Pipeline. A textured emission mask kept lilToon's main sampling unchanged while the second or third layer rotated. Poiyomi detail and alpha slots could reuse one rotated texture despite stochastic sampling on the main texture. Checks covered every mip, texture scale and offset, source materials, shared references and rendered frames. Separate controls covered decals, animated coordinates, scrolling, non-default projections, property overrides and the optimizer lock flag.
+
+To reproduce the sampling checks, install both shaders and call `GuardValidation.RunSamplingGroups(outputJsonPath)` as described below. The lock flag test does not run the Thry upload callback. These results do not cover Unity 2022.3, mobile builds, a full avatar upload or the VRChat client.
+
+## 0.9.0-beta.1
+
+The unpacked VPM ZIP passed 291 synthetic Editor cases in each of Gamma and Linear on Unity 6000.0.67f1, Windows x64, Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4.
+
+Material checks caught missing `_ReflectionColorTex` and `_MatCapBlendMask` references even when a different material slot was removed. They distinguished an added slot, an empty slot, an added texture and shader or render queue changes. A shader copied and renamed by ABO retained its original identity for comparison.
+
+A separate test compared 87 materials from an earlier Windows bundle with their in-memory copies. The 343 populated texture slots produced no differences before injection. Removing one assigned texture from each of 77 copied materials produced 77 findings at the expected slots and properties. The original references were unchanged. This exercised the material checker independently of a full avatar build.
+
+A hidden renderer changed color while retaining its material references. The heatmap detected that difference, a per-slot property override and a missing material. Threshold tests covered equality, alpha-only changes, blank frames and exclusion of marker overlays. Window checks in all three languages exercised renderer selection, pose changes, the heatmap toggle, thresholds, issue selection and cleanup.
+
+Pixel comparisons are specific to a view and render time. These tests did not establish visual equivalence across shaders, viewpoints or platforms. Unity 2022.3, mobile builds, the complete source project and VRChat client behavior were not retested.
+
 ## 0.8.9
 
 A VRChat client smoke test of 0.8.9-beta.10 found no issues with the avatar functions tested while MMD obfuscation was disabled. This check did not cover configurations with MMD obfuscation enabled.

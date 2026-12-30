@@ -212,7 +212,7 @@ namespace AvatarTools.Obfuscation.Editor
         {
             copy.name = name;
             sharedAssets[source] = copy;
-            if (settings.AuditBuild && source is Texture input && copy is Texture output)
+            if ((settings.AuditBuild || settings.BakeLayers) && source is Texture input && copy is Texture output)
                 TrackTextureCopy(input, output, false);
             nadena.dev.ndmf.ObjectRegistry.TryRegisterReplacedObject(nadena.dev.ndmf.ObjectRegistry.GetReference(source), copy);
             Own(copy);
@@ -390,7 +390,16 @@ namespace AvatarTools.Obfuscation.Editor
         // do not run geometry, shape, UV or hierarchy transformations a second time.
         internal void FinishSdkBuild()
         {
-            if (settings.RenameAssets || settings.RenameAnimatorInternals || parameterNames.Count != 0)
+            bool publish = DeliveryBuildRequest.Take();
+            if (settings.EmbedDelivery && !publish && DeliveryBuildRequest.Publishing())
+                Debug.LogWarning("[Avatar Build Obfuscator] Delivery watermark skipped. SDK upload request could not be confirmed.");
+            FinishSdkPass(publish, DeliveryBuildRequest.DisplayName);
+        }
+
+        private void FinishSdkPass(bool publish, Func<string> displayName)
+        {
+            bool refresh = settings.RenameAssets || settings.RenameAnimatorInternals || parameterNames.Count != 0;
+            if (refresh)
             {
                 sdkResourceCompletion = true;
                 try
@@ -401,7 +410,6 @@ namespace AvatarTools.Obfuscation.Editor
                     TimeStage("sdk-asset-references", RewriteComponentAssets);
                     TimeStage("sdk-owned-references", RefreshOwnedReferences);
                     TimeStage("sdk-metadata", () => EmbedBuildMetadata(false));
-                    TimeStage("sdk-save", SaveDirtyAssets);
                 }
                 finally
                 {
@@ -409,7 +417,10 @@ namespace AvatarTools.Obfuscation.Editor
                     sdkResourceCompletion = false;
                 }
             }
+            bool delivered = EmbedDelivery(publish, displayName);
+            if (refresh || delivered) TimeStage("sdk-save", SaveDirtyAssets);
             if (settings.AuditBuild) AuditOutput("sdk-preprocess");
+            else if (report.BakedLayers > 0) CheckLayerReferences(BuildMetadataInspection.Dependencies(root));
         }
 
         private void RefreshOwnedReferences()
@@ -527,6 +538,13 @@ namespace AvatarTools.Obfuscation.Editor
         }
 
         private Shader CopyShader(Shader source, bool fileBacked = false)
+        {
+            var copy = CreateShaderCopy(source, fileBacked);
+            BuildComparison.RecordShaderCopy(source, copy);
+            return copy;
+        }
+
+        private Shader CreateShaderCopy(Shader source, bool fileBacked)
         {
             string path = AssetDatabase.GetAssetPath(source);
             if (!path.EndsWith(".shader", StringComparison.OrdinalIgnoreCase) || !File.Exists(path) ||

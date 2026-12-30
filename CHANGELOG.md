@@ -1,5 +1,70 @@
 # Changelog
 
+## 0.9.0 — 2026-12-30
+
+- Preview saved presets and five built-in profiles before applying them. Personal settings and local references stay in place.
+- Add an opt-in delivery watermark with the creator and the SDK account's public display name for upload builds. Local tests skip it.
+- Expand optional texture processing with renderer and material selection, static lilToon layers, UV island shifts and a shared memory budget.
+- Extend fixed BlendShape baking and synchronized shape merging. Keep the first bone index fixed during palette shuffling.
+- Reuse animation paths and selected analysis results. Add a bounded project cache and more detailed material comparisons.
+
+## 0.9.0-beta.11 — 2026-12-30
+
+- Keep bone index 0 fixed when reordering skinning bones. Skip unnecessary mesh copies for palettes with fewer than three entries.
+
+## 0.9.0-beta.10 — 2026-12-28
+
+- Preview saved presets and five built-in profiles before applying. Warn when protection is reduced or MMD compatibility is at risk.
+- Reuse the original path index and build renamed binding strings only on demand, including for late SDK rewrites.
+- Verify repeated Windows builds against the same source. Isolate VPM Pages uploads across workflow retries.
+
+## 0.9.0-beta.9 — 2026-12-28
+
+- Share the same rotated texture across compatible shaders and mesh UV transforms. With asset renaming off, stage streaming inputs only when required after eligibility and budget checks.
+- Add a shared texture budget of 1–256 MiB, including built-in Unlit, static layers and UV island shifts. Skip individual groups that exceed the remaining allowance.
+- Verify texture assignments, scale, offset and UV0 together. Restore a group on write failure, preserve packed vertex streams and protect meshes referenced by swaps.
+
+## 0.9.0-beta.8 — 2026-12-28
+
+- Bake eligible fixed BlendShapes between authored frames and merge synchronized shapes that share the same frame weights.
+- Add an opt-in experiment for standard single-frame shapes driven at exact 2:1 or 4:1 ratios. The comparison preview follows the surviving curve. The report counts baked and merged shapes by type.
+
+## 0.9.0-beta.7 — 2026-12-28
+
+- Add opt-in UV island shifts for eligible lilToon 2.4.1 and built-in Unlit materials on Windows D3D11. Move connected triangles and texture data together without enlarging the atlas or recompressing BC blocks.
+- Distinguish local swaps from whole-texture wraps in the report. Apply texture selection and exclusions before either operation.
+
+## 0.9.0-beta.6 — 2026-12-28
+
+- Limit experimental texture processing to selected renderers or materials. Shared users and exclusions are checked before processing.
+- Optionally bake one compatible, same-resolution lilToon 2.4.1 color layer on Windows D3D11. Check each mip and report remaining layer references.
+
+## 0.9.0-beta.5 — 2026-12-27
+
+- Speed up empty BlendShape checks on large meshes. Recheck previous nonzero vertices against the current frame on repeat builds.
+- Skip repeated BC7 recompression for identical inputs that previously exceeded the quality limit.
+- Add a bounded local build cache, enabled by default. Disable or clear it per project in the Inspector.
+
+## 0.9.0-beta.4 — 2026-12-23
+
+- Add an optional public creator and SDK display name watermark for confirmed avatar upload builds. It defaults off and skips Play and local tests.
+- Read delivery labels from a built hierarchy and copied materials. Flag incomplete and conflicting records.
+
+## 0.9.0-beta.3 — 2026-12-22
+
+- Reuse animation bindings and renderer lookups during a build. Materials that share a copied shader can start with that shader directly.
+- Avoid repeated BC7 recompression when the same texture already failed the 1/255 quality check during experimental rotation.
+
+## 0.9.0-beta.2 — 2026-12-22
+
+- Rotate eligible lilToon second and third layers and Poiyomi alpha and detail maps independently of the main texture.
+- Keep coupled masks together and reuse rotated textures across sampling groups. Experimental rotation remains off by default.
+
+## 0.9.0-beta.1 — 2026-12-22
+
+- Locate missing material slots and texture references, including masks, in build comparisons. Compare the remaining slots even when a slot is removed.
+- Select an individual renderer, including hidden clothing, and compare previews with an adjustable RGB heatmap. Preview markers are excluded from the measurement.
+
 ## 0.8.9 — 2026-12-22
 
 - Fix menu and Animator parameter links when asset renaming is off, protect parameters named with the `blendShape.` prefix, and handle accessories that share a Humanoid bone name.

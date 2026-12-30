@@ -1,17 +1,14 @@
 ## 中文
 
-- 修复部分菜单、Animator 参数和同名骨骼的绑定问题。
-- 激进模式可指定配件形变改名。构建对照支持姿势检查和形变回放。
-- 报告新增形变依赖、贴图显存估算和本地 .vrca 大小对比。
+- 新增五种快速配置、预设预览和可选交付水印。
+- 扩展贴图与形变处理，加入本地缓存和贴图预算。改善骨骼重排兼容性。
 
 ## English
 
-- Fix binding issues with menus, Animator parameters and duplicate bone names.
-- Select accessory BlendShapes to rename in Aggressive mode. Check poses and replay sampled shapes in build comparisons.
-- Inspect BlendShape dependencies, estimate texture memory and compare local .vrca file sizes.
+- Add five profiles, preset previews and optional delivery watermarks.
+- Expand texture and BlendShape processing, add local caching and texture budgets, and improve skinning compatibility.
 
 ## 日本語
 
-- メニュー、Animator パラメーター、同名ボーンの紐付けに関する不具合を修正しました。
-- 積極モードで名前を変更するアクセサリーのブレンドシェイプを選べます。ビルド比較ではポーズを確認し、サンプリングしたブレンドシェイプを再生できます。
-- レポートにブレンドシェイプの参照、テクスチャメモリの推定値、ローカルの .vrca ファイルのサイズ比較を追加しました。
+- 5 種類のクイック設定、プリセットのプレビュー、任意の納品用透かしを追加しました。
+- テクスチャと BlendShape の処理を拡張し、ローカルキャッシュとテクスチャの容量制限を追加しました。ボーン並べ替えの互換性を改善しました。

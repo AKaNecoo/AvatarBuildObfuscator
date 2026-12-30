@@ -14,8 +14,9 @@
 
 - Rename resources, objects, bones, local parameters, Animator internals and dynamic BlendShapes using your username followed by a random suffix made from Ì, Í, Î and Ï. Network-synced parameters keep their names.
 - Bake and remove supported fixed/unused BlendShapes and zero-delta shapes, while retaining required dynamic shapes.
-- Independently shuffle BlendShape, sibling GameObject, mesh vertex and skin bone-palette order, updating related references.
+- Shuffle BlendShapes, sibling GameObjects, mesh vertices and skinning bones independently. ABO updates references and keeps the first bone at index 0.
 - Randomize each build and write local processing reports; optionally embed multilingual authorization notices and build fingerprints.
+- Optionally embed creator and uploader names and check for conflicting marks in the hierarchy and materials.
 
 ## Install
 
@@ -63,22 +64,33 @@ Use `#beta` for test releases.
 
 **For MMD expressions, keep both Obfuscate MMD expressions and Rename MMD objects off.** Object renaming changes hierarchy paths and can break MMD expressions.
 
+**Quick settings and presets** shows changes before you apply them. **Quick test** skips some protection and reporting during iteration. Switch to **Everyday** or restore your own preset before uploading.
+
 <details>
 <summary>More settings and build checks</summary>
 
+- **MMD compatibility** only disables the two MMD options. **Selected textures** requires a limited selection. **Client delivery** keeps experimental options and leaves watermark consent to you. Built-in profiles keep the current mode, personal information, disclosure settings, budget and object selections.
 - The component supports Simplified Chinese, English and Japanese. Switch operations independently or use preservation lists to skip selected Renderer operations.
 - **Subtree mode overrides** let body, clothing and accessories use separate modes. Presets store only operation switches and mode. See the [implementation guide](ARCHITECTURE.md) for shared-resource and other detailed rules.
 - **Show latest build report** shows name coverage and stage timings. Filter objects, BlendShapes and resources without a matching rename, or check notices and fingerprints.
 - Open **BlendShape dependencies** in the report to search by input name, path or clip. Check SDK references, MMD name hints and processing results. External bindings can go undetected. Review the local report in the project Library before sharing it.
 - Open **Bundle size and texture memory** to check texture copies, shared references and UV rotations by stage. The estimate uses the Texture2D format and all mip levels. Select two local `.vrca` files built for the same avatar, platform and compression settings to compare file sizes.
 - **Test build and comparison** checks bindings, skinning and BlendShapes on temporary copies. Switch between the initial, torso, arm and leg views. Filter issues by category and select one to inspect matching parts. An orange ring marks the largest position or normal difference. Close the window to clear the copies. Test in VRChat as well.
+- Material issues identify the affected slot and texture property. Select a renderer to inspect hidden clothing. The heatmap shows per-pixel RGB differences from yellow to red and ignores differences up to 3/255 by default. Animated shaders can also cause differences. Use the heatmap for visual review.
 - **Rename accessory shapes** is experimental and requires Aggressive mode. Leave both MMD options off, add the accessory’s Skinned Mesh Renderer and select names kept because of their characters, such as Japanese kana or kanji. Avoid names used by external controls. Manual preservation takes priority.
-- Experimental **UV/texture rotation** and **synchronized-shape merging** default off. Merging can combine multiple single-frame shapes with identical initial weights and matching curves in every known clip. See the [compatibility matrix](ARCHITECTURE.md#exact-pruning-and-experimental-transforms) for supported configurations.
+- **Bake static layers** (experimental, off by default) can combine one eligible second or third lilToon 2.4.1 color layer with the base texture. Requires Windows D3D11, equal dimensions and normal blending. Animated, shared or incompatible inputs are kept.
+- **UV island shifts** (experimental, off by default) move UVs and textures together on supported lilToon 2.4.1 and built-in Unlit materials on Windows D3D11. If a local swap risks bleeding, ABO tries a whole-texture wrap. The report counts these separately. Atlas dimensions stay the same. Islands may still move together.
+- **Texture budget** is shared by the three texture experiments (1–256 MiB, default 256). Materials can reuse a rotation of the same input. Groups that exceed the remaining budget are skipped. The budget includes intermediate textures and all mip levels. Check download size and GPU memory separately.
+- **Limit texture processing** covers layer baking, UV island shifts and rotation. List a material or all renderers using it. Empty lists select nothing.
+- **Local build cache** is on by default. On repeat builds, ABO rechecks known nonzero vertices on large meshes and skips BC7 recompression when the same input previously failed the quality check. Disable or clear the cache for this project in the component.
+- Experimental **UV/texture rotation** and **synchronized-shape merging** default off. Eligible lilToon second and third layers and Poiyomi alpha masks and detail maps can rotate independently when the main texture is retained. See the [compatibility matrix](ARCHITECTURE.md#exact-pruning-and-experimental-transforms) for supported configurations.
+- Eligible fixed multi-frame shapes can be baked. Synchronized merging requires matching frame weights, initial weights and all known curves. Optionally enable **Include proportional shapes** for standard single-frame shapes that maintain a 2:1 or 4:1 ratio. Add externally driven shapes to the preserve list.
 
 </details>
 
 ## Notes
 
+- **Delivery watermark** is off by default. Enter the creator or reuse the rights holder, then check the SDK display name. A confirmed upload build makes both names public. Uploading for someone else records your account. Play and local tests skip the watermark. Use **Inspect a built avatar** on a build copy or imported model. Marks can be changed or removed and cannot prove identity or responsibility for a leak.
 - **Public prefix** — Up to 32 characters of your username appear in generated names and embedded material notices. New components default to the existing avatar ID. Enter a username if there is no ID or you prefer to keep it private.
 - **Download size** — Obfuscation may increase the avatar's download size, and experimental texture rotation may increase it further. Check the SDK build statistics before uploading.
 - **Protection limits** — Obfuscation does not guarantee protection against extraction. Texture pixels, final geometry and required dynamic BlendShapes remain extractable.

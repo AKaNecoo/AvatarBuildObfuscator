@@ -35,6 +35,12 @@ namespace AvatarTools.Obfuscation.Editor
             window.CreateGUI(); window.Show();
         }
 
+        internal static void OpenInspection(InspectorLanguage language)
+        {
+            Open(language);
+            GetWindow<BuildReportWindow>().rootVisualElement.Q<Foldout>("metadata-inspection").value = true;
+        }
+
         public void CreateGUI()
         {
             var root = rootVisualElement; root.Clear();
@@ -46,11 +52,12 @@ namespace AvatarTools.Obfuscation.Editor
             toolbar.Add(new ToolbarButton(RefreshHistory) { text = T("刷新报告", "Refresh reports", "レポートを更新") });
             toolbar.Add(new ToolbarButton(() => { if (File.Exists(selectedPath)) EditorUtility.RevealInFinder(selectedPath); }) { text = T("打开报告文件", "Reveal report file", "レポートファイルを表示") });
             body = new VisualElement(); body.style.flexGrow = 1; root.Add(body);
-            var inspection = new Foldout { text = T("声明与指纹核对", "Notice and fingerprint inspection", "声明と識別子の照合"), value = false }; root.Add(inspection);
-            var field = new ObjectField(T("构建副本／已导入模型", "Build copy / imported model", "ビルドコピー・導入済みモデル")) { objectType = typeof(GameObject), allowSceneObjects = true, value = metadataTarget };
-            field.RegisterValueChangedCallback(e => metadataTarget = e.newValue as GameObject); inspection.Add(field);
+            var inspection = new Foldout { name = "metadata-inspection", text = T("交付水印、声明与指纹核对", "Delivery, notice and fingerprint inspection", "納品情報・声明・識別子の照合"), value = false }; root.Add(inspection);
+            var field = new ObjectField(T("构建副本／已导入模型", "Build copy / imported model", "ビルドコピー・導入済みモデル")) { name = "delivery-target", objectType = typeof(GameObject), allowSceneObjects = true, value = metadataTarget };
+            field.RegisterValueChangedCallback(e => { metadataTarget = e.newValue as GameObject; metadataStatus.text = ""; }); inspection.Add(field);
             inspection.Add(new Button(InspectMetadata) { text = T("检查并匹配本地记录", "Inspect and match local records", "検査してローカル記録と照合") });
             metadataStatus = new Label(T("仅核对所选对象；缺失不证明原产物未写入，匹配也不证明所有权。", "Inspects the selected object. Missing metadata may have been stripped; a match does not prove ownership.", "選択対象のみ検査します。欠落は出力時の未記録を意味せず、一致も所有権の証明ではありません。"));
+            metadataStatus.enableRichText = false;
             metadataStatus.style.whiteSpace = WhiteSpace.Normal; inspection.Add(metadataStatus);
             RefreshHistory();
         }
@@ -145,6 +152,11 @@ namespace AvatarTools.Obfuscation.Editor
                     report.PrunedEmptyShapes + " / " + report.MergedShapePairs;
                 if (report.MergedShapeGroups > 0)
                     summary.text += "  (" + T("合并组数", "Merged groups", "統合グループ数") + ": " + report.MergedShapeGroups + ")";
+                if (report.ExtendedFrozenShapes + report.MultiFrameMerges + report.ProportionalMerges > 0)
+                    summary.text += "\n" + T("其中：非标准帧烘焙移除／多帧合并减少／等比例合并减少",
+                        "Of these: nonstandard frames baked away / multi-frame merges / proportional merges",
+                        "内訳：非標準フレームのベイク削除／複数フレームの統合削減／比例統合の削減") + ": " +
+                        report.ExtendedFrozenShapes + " / " + report.MultiFrameMerges + " / " + report.ProportionalMerges;
             }
             if (report.GeneratedCrunchCopies > 0)
                 summary.text += "\n" + T("NDMF Crunch 贴图独立副本", "Independent NDMF Crunch copies", "NDMF Crunch テクスチャの独立コピー") +
@@ -152,12 +164,30 @@ namespace AvatarTools.Obfuscation.Editor
             if (report.NativeTextureCopies > 0)
                 summary.text += "\n" + T("原生贴图副本／文件导入副本", "Native / file-imported texture copies", "ネイティブ・ファイル経由のテクスチャ複製") +
                     ": " + report.NativeTextureCopies + " / " + report.ImportedTextureCopies;
+            if (report.BakedLayers > 0)
+                summary.text += "\n" + T("静态图层合成／独立引用已移除", "Static layers baked / detached", "静的レイヤー統合・個別参照の解消") +
+                    ": " + report.BakedLayers + " / " + report.DetachedLayers;
+            if (report.ShapeHintHits + report.Bc7RejectionHits > 0)
+                summary.text += "\n" + T("缓存命中（形变／BC7）", "Cache hits (shapes / BC7)", "キャッシュヒット（シェイプ／BC7）") +
+                    ": " + report.ShapeHintHits + " / " + report.Bc7RejectionHits;
+            if (report.LocalIslandMaterials + report.WrappedIslandMaterials > 0)
+                summary.text += "\n" + T("UV 岛材质（局部换位／整图循环移位）", "UV materials (local swap / whole wrap)", "UV マテリアル（部分交換・全体の循環移動）") +
+                    ": " + report.LocalIslandMaterials + " / " + report.WrappedIslandMaterials;
+            if (report.TextureBudgetBytes > 0)
+            {
+                summary.text += "\n" + T("生成贴图／预算（含中间结果）", "Generated / budget (incl. intermediates)", "生成量・予算（中間出力を含む）") +
+                    ": " + ((report.UvTextureBytes + report.LayerTextureBytes) / (1024d * 1024)).ToString("F1") +
+                    " / " + report.TextureBudgetBytes / (1024 * 1024) + " MiB";
+                summary.text += "\n" + T("旋转结果复用次数／超预算跳过组数／回退组数",
+                    "Rotation reuses / over-budget groups / rotation rollbacks", "回転結果の再利用・予算超過・回転の復元") +
+                    ": " + report.ReusedUvTextures + " / " + report.TextureBudgetSkips + " / " + report.UvRollbacks;
+            }
             if (report.TransformedUvMaterials > 0)
             {
                 summary.text += "\n" + T("采样变换材质／贴图／GPU解码", "Sampling materials / textures / GPU decoded", "サンプリング変換マテリアル・テクスチャ・GPU読出し") + ": " +
                     report.TransformedUvMaterials + " / " + report.TransformedUvTextures + " / " + report.DecodedUvTextures +
                     "  (" + (report.UvTextureBytes / (1024d * 1024)).ToString("F1") + " MiB)";
-                summary.text += "\n" + T("无损压缩块旋转／BC7重压缩", "Lossless block rotation / BC7 re-encoded", "無損失ブロック回転・BC7再圧縮") + ": " +
+                summary.text += "\n" + T("无损压缩块变换／BC7重压缩", "Lossless block transforms / BC7 re-encoded", "無損失ブロック変換・BC7再圧縮") + ": " +
                     report.LosslessCompressedUvTextures + " / " + report.RecompressedUvTextures;
             }
             summary.text += "\n" + T("已启用：顶点／骨骼表／UV／形变合并", "Enabled: vertex / palette / UV / shape merge", "有効: 頂点・ボーン表・UV・形状統合") + ": " + report.VertexPermutationEnabled + " / " + report.BonePaletteEnabled + " / " + report.UvEnabled + " / " + report.ShapeMergeEnabled;
@@ -429,13 +459,31 @@ namespace AvatarTools.Obfuscation.Editor
             if (value != null) { Selection.activeObject = value; EditorGUIUtility.PingObject(value); }
         }
 
+        private string DeliveryText(DeliveryInspection data)
+        {
+            if (!data.Found) return T("未发现交付水印。", "No delivery watermark found.", "納品透かしは見つかりません。");
+            string Values(IEnumerable<string> names)
+            {
+                var values = names.Take(4).ToArray();
+                return values.Length == 0 ? "—" : string.Join(" / ", values.Take(3)) + (values.Length > 3 ? " …" : "");
+            }
+            string status = data.Conflict ? T("交付信息冲突", "Conflicting delivery information", "納品情報が一致しません") :
+                T("交付水印", "Delivery watermark", "納品透かし");
+            if (data.Incomplete) status += T("（有记录不完整）", " (incomplete record)", "（不完全な記録あり）");
+            return status + " · " + T("层级容器／材质", "Containers / materials", "階層グループ／マテリアル") +
+                " " + data.Containers + " / " + data.Materials +
+                "\n" + InspectorLocalization.Text("deliveryCreator", language) + " · " + Values(data.Creators) +
+                "\n" + InspectorLocalization.Text("deliveryAccount", language) + " · " + Values(data.Accounts) +
+                "\n" + T("信息可被修改，不能证明身份或泄露责任。", "Editable labels cannot prove identity or responsibility for a leak.", "情報は変更でき、本人や流出の責任を証明できません。");
+        }
+
         private void InspectMetadata()
         {
             if (metadataTarget == null) { metadataStatus.text = T("请先选择对象。", "Select an object first.", "対象を選択してください。"); return; }
             try
             {
                 var result = BuildMetadataInspection.Inspect(metadataTarget);
-                metadataStatus.text = T("材质：声明／指纹／总数", "Materials: notices / fingerprints / total", "マテリアル: 声明・識別子・合計") + " " + result.noticeMaterials + " / " + result.fingerprintMaterials + " / " + result.materials +
+                metadataStatus.text = DeliveryText(result.delivery) + "\n" + T("材质：声明／指纹／总数", "Materials: notices / fingerprints / total", "マテリアル: 声明・識別子・合計") + " " + result.noticeMaterials + " / " + result.fingerprintMaterials + " / " + result.materials +
                     "\n" + T("层级：声明／指纹", "Hierarchy: notices / fingerprints", "階層: 声明・識別子") + " " + result.hierarchyNotices + " / " + result.hierarchyFingerprints +
                     "\n" + string.Join("\n", result.fingerprints) + "\n" + T("匹配的本地报告／无效标识", "Matching local reports / invalid IDs", "一致する記録・無効な識別子") + ": " + result.matchingReports.Count + " / " + result.invalidFingerprints;
             }

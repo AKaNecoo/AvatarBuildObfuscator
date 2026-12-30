@@ -57,6 +57,9 @@ internal static class Program
         int beforeBlocks = passed;
         TextureBlockChecks.Run(Check);
         Console.WriteLine("Compressed texture blocks: " + (passed - beforeBlocks) + " PASS");
+        int beforeIslands = passed;
+        TextureBlockChecks.Islands(Check);
+        Console.WriteLine("Island mip moves: " + (passed - beforeIslands) + " PASS");
         Console.WriteLine("VPM installation policy: " + VpmChecks.Run() + " PASS");
     }
 }

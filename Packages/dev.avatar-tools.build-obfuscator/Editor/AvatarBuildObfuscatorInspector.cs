@@ -13,8 +13,15 @@ namespace AvatarTools.Obfuscation.Editor
         private readonly Dictionary<string, SerializedProperty> properties = new Dictionary<string, SerializedProperty>();
         private InspectorLanguage language;
         private bool showExperiments;
+        private bool showCache;
+        private string cacheStatus;
+        private bool showDelivery;
+        private double nextPreviewUpdate;
         private bool showSubtreeModes;
         private ObfuscationPreset preset;
+        private bool showProfiles;
+        private ObfuscationPreset.Profile profile;
+        private static readonly string[] ProfileKeys = { "Saved", "Quick", "Daily", "Mmd", "Focus", "Delivery" };
         private Texture2D wordmark;
         private GUIStyle titleStyle;
         private readonly PackageUpdatePanel updates = new PackageUpdatePanel();
@@ -25,8 +32,21 @@ namespace AvatarTools.Obfuscation.Editor
             wordmark = null;
             titleStyle = null;
             PackageUpdates.Changed += Repaint;
+            EditorApplication.update += RefreshDeliveryPreview;
         }
-        private void OnDisable() { PackageUpdates.Changed -= Repaint; }
+        private void OnDisable()
+        {
+            PackageUpdates.Changed -= Repaint;
+            EditorApplication.update -= RefreshDeliveryPreview;
+        }
+
+        private void RefreshDeliveryPreview()
+        {
+            if (!showDelivery || EditorApplication.timeSinceStartup < nextPreviewUpdate ||
+                !(target is AvatarBuildObfuscator marker) || !marker.embedDeliveryWatermark) return;
+            nextPreviewUpdate = EditorApplication.timeSinceStartup + 1;
+            Repaint();
+        }
         private SerializedProperty Property(string name)
         {
             if (!properties.TryGetValue(name, out var value)) properties[name] = value = serializedObject.FindProperty(name);
@@ -92,19 +112,109 @@ namespace AvatarTools.Obfuscation.Editor
                 new[] { InspectorLocalization.Text("conservative", language), InspectorLocalization.Text("aggressive", language) });
         }
 
+        private void DrawCache()
+        {
+            string Text(string key) => InspectorLocalization.Text(key, language);
+            showCache = EditorGUILayout.Foldout(showCache, Text("analysisCacheTitle"), true);
+            if (!showCache) return;
+            string folder = AnalysisCache.Folder;
+            bool enabled = AnalysisCache.Enabled(folder);
+            bool requested = EditorGUILayout.ToggleLeft(Text("analysisCacheEnabled"), enabled);
+            if (requested != enabled)
+                cacheStatus = AnalysisCache.SetEnabled(folder, requested) ? null : "analysisCacheError";
+            Help("analysisCacheHelp");
+            if (GUILayout.Button(Text("analysisCacheClear")))
+                cacheStatus = AnalysisCache.Clear(folder) ? "analysisCacheCleared" : "analysisCacheError";
+            if (cacheStatus != null)
+                Help(cacheStatus, cacheStatus == "analysisCacheError" ? MessageType.Warning : MessageType.Info);
+        }
+
+        private void DrawDelivery()
+        {
+            string Text(string key) => InspectorLocalization.Text(key, language);
+            showDelivery = EditorGUILayout.Foldout(showDelivery, Text("deliveryTitle"), true);
+            if (!showDelivery) return;
+            Field("embedDeliveryWatermark");
+            if (Property("embedDeliveryWatermark").boolValue)
+            {
+                Field("useRightsHolderForDelivery");
+                bool reuse = Property("useRightsHolderForDelivery").boolValue;
+                if (!reuse) Field("deliveryCreator");
+                else if (!Property("embedOwnershipNotice").boolValue) Field("rightsHolder");
+                var creator = DeliveryInspection.Clean(Property(reuse ? "rightsHolder" : "deliveryCreator").stringValue);
+                var account = DeliveryBuildRequest.DisplayName();
+                EditorGUILayout.LabelField(Text("deliveryPreview"), EditorStyles.boldLabel);
+                EditorGUILayout.LabelField(Text("deliveryCreator"), creator.Length > 0 ? creator : "—");
+                EditorGUILayout.LabelField(Text("deliveryAccount"), account.Length > 0 ? account : Text("deliveryUnavailable"));
+                if (creator.Length == 0 || account.Length == 0) Help("deliveryMissing", MessageType.Warning);
+                Help("deliveryHelp", MessageType.Info);
+            }
+            if (GUILayout.Button(Text("deliveryInspect"))) BuildReportWindow.OpenInspection(language);
+        }
+
+        private void DrawProfiles()
+        {
+            string Text(string key) => InspectorLocalization.Text(key, language);
+            showProfiles = EditorGUILayout.Foldout(showProfiles, Text("profiles"), true);
+            if (!showProfiles) return;
+
+            using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
+            {
+                var labels = System.Array.ConvertAll(ProfileKeys, key => Text("profile" + key));
+                profile = (ObfuscationPreset.Profile)EditorGUILayout.Popup(Text("profile"), (int)profile, labels);
+                if (profile == ObfuscationPreset.Profile.Saved)
+                {
+                    preset = (ObfuscationPreset)EditorGUILayout.ObjectField(Text("preset"), preset, typeof(ObfuscationPreset), false);
+                    if (GUILayout.Button(Text("savePreset")))
+                    {
+                        serializedObject.ApplyModifiedProperties();
+                        ObfuscationPreset.Save((AvatarBuildObfuscator)target);
+                    }
+                    if (!preset) return;
+                }
+
+                Help("profile" + ProfileKeys[(int)profile] + ".tip", MessageType.Info);
+                var plan = ObfuscationPreset.Preview(serializedObject, profile, preset);
+                if (plan.Error != null) { Help(plan.Error, MessageType.Warning); return; }
+                if (plan.Count == 0) Help("profileNoChanges");
+                else
+                {
+                    var lines = new List<string>();
+                    if (plan.Mode.HasValue)
+                        lines.Add(Text("mode") + " → " + Text(plan.Mode == ProtectionMode.Aggressive ? "aggressive" : "conservative"));
+                    string separator = language == InspectorLanguage.English ? ", " : "、";
+                    if (plan.Enable.Count > 0)
+                        lines.Add(Text("profileOn") + "  " + string.Join(separator, plan.Enable.ConvertAll(Text)));
+                    if (plan.Disable.Count > 0)
+                        lines.Add(Text("profileOff") + "  " + string.Join(separator, plan.Disable.ConvertAll(Text)));
+                    EditorGUILayout.HelpBox(string.Join("\n", lines), MessageType.None);
+                    if (plan.Enable.Contains("allowMmdObfuscation") || plan.Enable.Contains("renameMmdObjectNames"))
+                        Help("profileMmdRisk", MessageType.Warning);
+                    if (plan.Enable.Contains("embedOwnershipNotice")) Help("ownershipHelp", MessageType.Warning);
+                    if (GUILayout.Button(Text("applyPreset") + " (" + plan.Count + ")"))
+                    {
+                        plan.Apply(serializedObject);
+                        serializedObject.ApplyModifiedProperties();
+                        if (profile == ObfuscationPreset.Profile.Delivery) showDelivery = true;
+                        GUIUtility.ExitGUI();
+                    }
+                }
+                if (profile == ObfuscationPreset.Profile.Delivery)
+                {
+                    if (!Property("embedDeliveryWatermark").boolValue) Help("profileWatermarkOff", MessageType.Warning);
+                    if (GUILayout.Button(Text("profileReviewDelivery"))) showDelivery = true;
+                }
+            }
+        }
+
         private void DrawOptions()
         {
             var mode = Property("mode");
             DrawSubtreeModes();
-            preset = (ObfuscationPreset)EditorGUILayout.ObjectField(InspectorLocalization.Text("preset", language), preset, typeof(ObfuscationPreset), false);
-            using (new EditorGUILayout.HorizontalScope())
-            {
-                if (GUILayout.Button(InspectorLocalization.Text("savePreset", language)))
-                { serializedObject.ApplyModifiedProperties(); ObfuscationPreset.Save((AvatarBuildObfuscator)target); }
-                using (new EditorGUI.DisabledScope(preset == null))
-                    if (GUILayout.Button(InspectorLocalization.Text("applyPreset", language)))
-                    { serializedObject.ApplyModifiedProperties(); preset.Apply((AvatarBuildObfuscator)target); serializedObject.Update(); }
-            }
+            DrawProfiles();
+            if (!Property("renameAssets").boolValue && !Property("renameDynamicBlendShapes").boolValue &&
+                !Property("auditBuild").boolValue)
+                Help("profileLimited", MessageType.Warning);
             Help("naming");
             if (string.IsNullOrWhiteSpace(Property("userName").stringValue)) Help("usernameRequired", MessageType.Warning);
             Field("randomizeEachBuild");
@@ -128,6 +238,9 @@ namespace AvatarTools.Obfuscation.Editor
             Field("allowMmdObfuscation");
             using (new EditorGUI.DisabledScope(!Property("renameGameObjects").boolValue || Property("allowMmdObfuscation").boolValue))
                 Field("renameMmdObjectNames");
+            if (Property("allowMmdObfuscation").boolValue ||
+                (Property("renameGameObjects").boolValue && Property("renameMmdObjectNames").boolValue))
+                Help("profileMmdRisk", MessageType.Warning);
             EditorGUILayout.Space(4f);
             Field("reorderMeshVertices");
             Field("reorderBonePalette");
@@ -141,11 +254,37 @@ namespace AvatarTools.Obfuscation.Editor
                 Field("usageRestrictions");
                 Help("ownershipHelp");
             }
+            DrawDelivery();
+            DrawCache();
             showExperiments = EditorGUILayout.Foldout(showExperiments, InspectorLocalization.Text("experiments", language), true);
             if (showExperiments)
             {
                 Field("experimentalUvTransform");
+                Field("experimentalIslandLayout");
+                if (Property("experimentalIslandLayout").boolValue) Help("islandHelp", MessageType.Info);
+                Field("bakeStaticLayers");
+                if (Property("bakeStaticLayers").boolValue) Help("staticLayerHelp", MessageType.Info);
+                if (Property("experimentalUvTransform").boolValue || Property("experimentalIslandLayout").boolValue ||
+                    Property("bakeStaticLayers").boolValue)
+                {
+                    Field("textureBudgetMiB");
+                    Help("textureBudgetHelp", MessageType.Info);
+                }
+                Field("limitTextureProtection");
+                if (Property("limitTextureProtection").boolValue)
+                {
+                    Field("textureProtectionRenderers", true);
+                    Field("textureProtectionMaterials", true);
+                    Help("textureScopeHelp", MessageType.Info);
+                }
                 Field("mergeSynchronizedBlendShapes");
+                if (Property("mergeSynchronizedBlendShapes").boolValue)
+                {
+                    EditorGUI.indentLevel++;
+                    try { Field("mergeProportionalBlendShapes"); }
+                    finally { EditorGUI.indentLevel--; }
+                    if (Property("mergeProportionalBlendShapes").boolValue) Help("proportionalHelp", MessageType.Warning);
+                }
                 DrawAccessoryShapes();
                 Help("experimentsHelp", MessageType.Warning);
             }

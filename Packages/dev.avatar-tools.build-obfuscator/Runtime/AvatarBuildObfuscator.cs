@@ -45,8 +45,18 @@ namespace AvatarTools.Obfuscation
         public string rightsContact = "";
         [TextArea(2, 5)] public string usageRestrictions = "";
         public bool embedBuildFingerprint = true;
+        public bool embedDeliveryWatermark;
+        public bool useRightsHolderForDelivery;
+        public string deliveryCreator = "";
         public bool experimentalUvTransform;
+        public bool experimentalIslandLayout;
+        public bool bakeStaticLayers;
+        [Range(1, 256)] public int textureBudgetMiB = 256;
+        public bool limitTextureProtection;
+        public Renderer[] textureProtectionRenderers = new Renderer[0];
+        public Material[] textureProtectionMaterials = new Material[0];
         public bool mergeSynchronizedBlendShapes;
+        public bool mergeProportionalBlendShapes;
         public AccessoryShapeSelection[] accessoryShapeSelections = new AccessoryShapeSelection[0];
         public bool renameAssets = true;
         public bool freezeUnusedBlendShapes = true;

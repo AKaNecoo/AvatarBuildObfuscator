@@ -19,74 +19,63 @@ namespace AvatarTools.Obfuscation.Editor
     {
         private readonly Dictionary<Shader, bool> reviewedNonToonSources = new Dictionary<Shader, bool>();
 
-        private void TransformUvTextures()
+        // A swapped mesh can also be the ordinary input to an unrelated renderer.
+        // Keep both sides of that dependency in their original UV coordinate space.
+        private readonly HashSet<Transform> uvMeshTargets = new HashSet<Transform>();
+        private readonly HashSet<Mesh> uvMeshInputs = new HashSet<Mesh>();
+        private bool unknownUvMeshTarget;
+
+        private void TransformUvTextures(RendererIndex renderers)
         {
-            var renderers = root.GetComponentsInChildren<Renderer>(true);
-            TransformProfileTextures(renderers);
+            report.TextureBudgetBytes = settings.TextureBudgetBytes;
+            var inputs = new UvInputs(renderers);
+            if (inputs.Materials.Count == 0) return;
+            IndexMaterialCurves(inputs);
+            if (settings.LimitTextures && !inputs.Materials.Any(m => TextureTarget(m, inputs.Users[m])))
+            { report.Note("重点贴图保护：没有匹配的材质或共享使用者未全部选中"); return; }
+            if (settings.BakeLayers) BakeLayers(inputs);
+            if (settings.LayoutUv) LayoutIslands(renderers, inputs);
+            if (!settings.TransformUv) return;
+            var cache = new RotationCache();
+            TransformProfileTextures(renderers, inputs, cache);
             // This deliberately small support matrix needs no shader decoder and no lossy re-encoding.
-            if (unknownDriver || root.GetComponentsInChildren<ParticleSystemRenderer>(true).Length != 0 || MaterialUvAnimated())
+            if (unknownDriver || inputs.HasMaterialCurves || renderers.All.Any(r => r is ParticleSystemRenderer))
             { report.Note("实验 UV：内置 Unlit 网格路线因未知驱动、粒子或材质动画保留；Shader适配结果另列"); return; }
-            var rotated = new Dictionary<Texture2D, Texture2D>();
-            foreach (var group in renderers.Where(r => RenderMesh(r) != null).GroupBy(RenderMesh))
+            if (unknownUvMeshTarget)
+            { report.Note("实验 UV：网格动画目标不明确，保留网格 UV"); return; }
+            var protectedMeshes = new HashSet<Mesh>();
+            foreach (var input in uvMeshInputs)
+            {
+                protectedMeshes.Add(input);
+                if (sharedAssets.TryGetValue(input, out var mapped) && mapped is Mesh copy) protectedMeshes.Add(copy);
+            }
+            foreach (var r in renderers.All.OfType<MeshRenderer>())
+                if (r.additionalVertexStreams != null) protectedMeshes.Add(r.additionalVertexStreams);
+            foreach (var group in renderers.ByMesh.Where(g => g.Key != null))
             {
                 var mesh = group.Key;
-                var materials = group.SelectMany(r => r.sharedMaterials).Distinct().ToArray();
-                bool simpleNonToon = materials.Length == 1 && group.All(r => r.sharedMaterials.Length == 1) &&
+                if (protectedMeshes.Contains(mesh) || group.Any(r => uvMeshTargets.Contains(r.transform)))
+                { report.Note("实验 UV：保留动画替换或额外顶点流引用的网格"); continue; }
+                var materials = group.SelectMany(renderers.Materials).Distinct().ToArray();
+                if (laidOutMaterials != null && materials.Any(laidOutMaterials.Contains)) continue;
+                if (settings.LimitTextures && materials.Any(m => m == null || !TextureTarget(m, inputs.Users[m]))) continue;
+                bool simpleNonToon = materials.Length == 1 && group.All(r => renderers.Materials(r).Length == 1) &&
                     mesh.subMeshCount == 1 && SimpleNonToonMaterial(materials[0]);
                 if (!owned.Contains(mesh) || !mesh.isReadable || !mesh.HasVertexAttribute(VertexAttribute.TexCoord0) || mesh.GetVertexAttributeDimension(VertexAttribute.TexCoord0) != 2 ||
                     mesh.GetVertexAttributeFormat(VertexAttribute.TexCoord0) != VertexAttributeFormat.Float32 ||
-                    group.Any(r => settings.ExcludeUv.Contains(r) || r.HasPropertyBlock() || r.GetComponent<Cloth>() != null || r is MeshRenderer mr && mr.additionalVertexStreams != null) ||
+                    group.Any(r => settings.ExcludeUv.Contains(r) || r is SkinnedMeshRenderer skin && settings.Exclusions.Contains(skin) ||
+                        r.HasPropertyBlock() || r.GetComponent<Cloth>() != null || r is MeshRenderer mr && mr.additionalVertexStreams != null) ||
                     materials.Length == 0 || !simpleNonToon && materials.Any(m => !UvMaterial(m)) ||
-                    renderers.Any(r => RenderMesh(r) != mesh && r.sharedMaterials.Any(materials.Contains)))
+                    materials.Any(m => inputs.Users[m].Any(r => RenderMesh(r) != mesh)))
                 { report.Note("实验 UV：仅支持独立可读 UV0 网格、独立材质、内置 Unlit 或默认单贴图 NonToon；手动排除或其他契约保留"); continue; }
-                var uv = mesh.uv;
-                if (uv.Length != mesh.vertexCount || uv.Any(v => !Finite(new Vector3(v.x, v.y, 0)))) continue;
-                var replacementUv = uv.Select(v => Vector2.one - v).ToArray();
-                if (replacementUv.Any(v => !Finite(new Vector3(v.x, v.y, 0)))) continue;
-                if (simpleNonToon && materials.Select(m => (Texture2D)m.mainTexture).Where(t => !rotated.ContainsKey(t))
-                    .Distinct().Sum(TexturePayloadBytes) > 256L * 1024 * 1024 - report.UvTextureBytes)
-                { report.Note("实验 UV：NonToon新增纹理数据达到256 MiB上限，保留网格"); continue; }
-                var pending = new Dictionary<Texture2D, Texture2D>();
-                try
-                {
-                    foreach (var material in materials)
-                    {
-                        var texture = (Texture2D)material.mainTexture;
-                        if (!rotated.ContainsKey(texture) && !pending.ContainsKey(texture))
-                            pending[texture] = simpleNonToon ? RotateProfileTexture(texture) : RotateTexture(texture);
-                    }
-                }
-                catch (Exception e)
-                {
-                    foreach (var texture in pending.Values) Object.DestroyImmediate(texture);
-                    report.Note("实验 UV：无法无损转换贴图，保留该网格：" + e.GetType().Name); continue;
-                }
-                foreach (var pair in pending)
-                {
-                    Own(pair.Value); rotated[pair.Key] = pair.Value;
-                    if (settings.AuditBuild) TrackTextureCopy(pair.Key, pair.Value, true);
-                }
-                mesh.uv = replacementUv;
+                var plan = new List<UvSlot>();
                 foreach (var material in materials)
-                {
-                    var texture = (Texture2D)material.mainTexture;
-                    var scale = material.mainTextureScale; var offset = material.mainTextureOffset;
-                    material.mainTexture = rotated[texture];
-                    if (!simpleNonToon) material.mainTextureOffset = Vector2.one - scale - offset;
-                }
+                    AddSlot(plan, material, simpleNonToon ? "_BaseTexture" : "_MainTex",
+                        simpleNonToon ? UvCompensation.None : UvCompensation.Nested);
+                if (!TryRotateGroup(simpleNonToon ? "NonToon" : "Unlit", plan, cache, mesh)) continue;
                 report.TransformedUvMeshes++;
-                if (simpleNonToon)
-                {
-                    report.TransformedUvMaterials++;
-                    report.TransformedUvTextures += pending.Count;
-                    report.UvTextureBytes += pending.Keys.Sum(TexturePayloadBytes);
-                    foreach (var original in pending.Keys)
-                    {
-                        if (TryBlockFormat(original.format, out var block)) report.LosslessCompressedUvTextures++;
-                        if (original.format == TextureFormat.BC7) report.RecompressedUvTextures++;
-                    }
-                    report.Note("实验 UV：默认单贴图 NonToon 网格 UV0 与基础贴图已同步旋转");
-                }
+                report.TransformedUvMaterials += materials.Length;
+                if (simpleNonToon) report.Note("实验 UV：默认单贴图 NonToon 网格 UV0 与基础贴图已同步旋转");
             }
         }
 
@@ -149,32 +138,25 @@ namespace AvatarTools.Obfuscation.Editor
         }
 
         private static Mesh RenderMesh(Renderer renderer) => renderer is SkinnedMeshRenderer skin ? skin.sharedMesh :
-            renderer is MeshRenderer && renderer.GetComponent<MeshFilter>() != null ? renderer.GetComponent<MeshFilter>().sharedMesh : null;
+            renderer is MeshRenderer && renderer.TryGetComponent<MeshFilter>(out var filter) ? filter.sharedMesh : null;
 
-        private bool UvMaterial(Material material)
+        private bool BuiltinUnlit(Material material)
         {
             if (material == null || !owned.Contains(material) || material.shader == null ||
                 !(material.shader.name == "Unlit/Texture" || material.shader.name == "Unlit/Transparent" || material.shader.name == "Unlit/Transparent Cutout")) return false;
             string path = AssetDatabase.GetAssetPath(material.shader);
-            if (path != "Resources/unity_builtin_extra" && path != "Library/unity default resources") return false;
+            return path == "Resources/unity_builtin_extra" || path == "Library/unity default resources";
+        }
+
+        private bool UvMaterial(Material material)
+        {
+            if (!BuiltinUnlit(material)) return false;
             var texture = material.mainTexture as Texture2D;
             if (texture == null || !texture.isReadable || BytesPerPixel(texture.format) == 0 ||
                 texture.wrapModeU == TextureWrapMode.MirrorOnce || texture.wrapModeV == TextureWrapMode.MirrorOnce) return false;
             var scale = material.mainTextureScale; var offset = material.mainTextureOffset;
             return Finite(new Vector3(scale.x, scale.y, 0)) && Finite(new Vector3(offset.x, offset.y, 0)) &&
                 Finite(new Vector3(1 - scale.x - offset.x, 1 - scale.y - offset.y, 0));
-        }
-
-        private bool MaterialUvAnimated()
-        {
-            foreach (var site in clips)
-            {
-                if (AnimationUtility.GetCurveBindings(site.Clip).Any(b => b.propertyName.StartsWith("material.", StringComparison.Ordinal) ||
-                    b.propertyName.StartsWith("m_Materials", StringComparison.Ordinal))) return true;
-                if (AnimationUtility.GetObjectReferenceCurveBindings(site.Clip).Any(b => b.propertyName.StartsWith("m_Materials", StringComparison.Ordinal) ||
-                    b.propertyName.StartsWith("material.", StringComparison.Ordinal))) return true;
-            }
-            return false;
         }
 
         private static int BytesPerPixel(TextureFormat format)

@@ -102,7 +102,7 @@ namespace AvatarTools.Obfuscation.Validation
             Run("Constant animation curves remain dynamic", ConstantCurve);
             Run("Manual preserve and renderer exclusion", ManualPreserve);
             Run("Animated mesh swaps retain shapes and copy object curves", MeshSwap);
-            Run("Special frames and extrapolated weights are kept", SpecialFrames);
+            Run("Explicit zero frames and extrapolated weights are kept", SpecialFrames);
             Run("SDK proxy animation identity is retained", ProxyIdentity);
             Run("Conservative preserves unknown drivers", UnknownComponent);
             Run("Renaming disabled still isolates and rewrites shape animation", RenameAssetsDisabled);
@@ -789,7 +789,7 @@ namespace AvatarTools.Obfuscation.Validation
         private static void SpecialFrames()
         {
             var root = Root(); var mesh = Mesh("Extrapolated");
-            mesh.AddBlendShapeFrame("InBetween", 50, new Vector3[3], new Vector3[3], new Vector3[3]);
+            mesh.AddBlendShapeFrame("InBetween", 0, new Vector3[3], new Vector3[3], new Vector3[3]);
             mesh.AddBlendShapeFrame("InBetween", 100, new Vector3[3], new Vector3[3], new Vector3[3]);
             var r = Renderer(root, "Body", mesh); r.SetBlendShapeWeight(0, -20);
             var report = Process(root, ProtectionMode.Aggressive);

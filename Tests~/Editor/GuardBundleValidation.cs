@@ -26,13 +26,15 @@ namespace AvatarTools.Obfuscation.Validation
             results = new Results();
             foreach (ProtectionMode mode in Enum.GetValues(typeof(ProtectionMode)))
                 Run("Serialized shape animation, audio, menu and mask references: " + mode, () => BundleRoundTrip(mode));
+            Run("Delivery metadata round-trips in a local bundle with a synthetic account",
+                () => BundleRoundTrip(ProtectionMode.Conservative, true));
             Directory.CreateDirectory(Path.GetDirectoryName(output));
             var json = JsonUtility.ToJson(results, true);
             File.WriteAllText(output, json);
             return json;
         }
 
-        private static void BundleRoundTrip(ProtectionMode mode)
+        private static void BundleRoundTrip(ProtectionMode mode, bool simulateDelivery = false)
         {
             // Reserve room for NDMF's nested generated directories on Windows.
             string folder = AssetDatabase.GenerateUniqueAssetPath(Folder + "/Fixtures/Bundle");
@@ -43,6 +45,8 @@ namespace AvatarTools.Obfuscation.Validation
             var marker = root.GetComponent<AvatarBuildObfuscator>();
             marker.mode = mode;
             marker.embedOwnershipNotice = true;
+            marker.embedDeliveryWatermark = true;
+            marker.deliveryCreator = "Creator / 制作者";
             marker.userName = "avtr_12345678-1234-1234-1234-123456789abc";
             var descriptor = root.AddComponent<VRCAvatarDescriptor>();
             var menu = Track(ScriptableObject.CreateInstance<VRCExpressionsMenu>());
@@ -94,7 +98,9 @@ namespace AvatarTools.Obfuscation.Validation
             if (crunch != null)
                 Check(AssetDatabase.IsSubAsset(crunch) && AssetDatabase.GetAssetPath(crunch).Contains("/_assets/"),
                     "NDMF did not persist the generated texture");
-            Check(new BuildAuditCompletion().OnPreprocessAvatar(root), "SDK completion failed");
+            Check(!BuildMetadataInspection.Inspect(root).delivery.Found, "Manual NDMF wrote delivery metadata");
+            if (simulateDelivery) SimulateSdkFinish(root, true, () => "Fixture_User");
+            else Check(new BuildAuditCompletion().OnPreprocessAvatar(root), "SDK completion failed");
             if (crunch != null) CheckCrunchOutput(crunch, root.GetComponent<MeshRenderer>().sharedMaterial.GetTexture("_MainTex") as Texture2D);
             Check(root.GetComponent<AvatarBuildObfuscator>() == null, "Build marker remained on prefab");
             string prefabPath = folder + "/Avatar.prefab";
@@ -130,6 +136,12 @@ namespace AvatarTools.Obfuscation.Validation
                 var prefab = bundle.LoadAsset<GameObject>(prefabPath);
                 Check(prefab != null, "Missing avatar prefab");
                 instance = Object.Instantiate(prefab);
+                var delivery = BuildMetadataInspection.Inspect(instance).delivery;
+                if (simulateDelivery)
+                    Check(!delivery.Incomplete && !delivery.Conflict && delivery.Containers == 1 && delivery.Materials > 0 &&
+                        delivery.Creators.Single() == "Creator / 制作者" && delivery.Accounts.Single() == "Fixture_User",
+                        "Delivery metadata changed in the bundle");
+                else Check(!delivery.Found, "Local build leaked a delivery name");
                 var loadedMenu = instance.GetComponent<VRCAvatarDescriptor>().expressionsMenu;
                 var button = loadedMenu.controls.Single();
                 Check(button.name == "Outfit" && button.icon != null && button.icon.width == 16,
