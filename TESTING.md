@@ -1,5 +1,17 @@
 # Testing and validation
 
+## 0.9.0
+
+The stable package uses the same code, defaults and Unity asset GUIDs as 0.9.0-beta.11. Only the package version and release URLs changed.
+
+The published beta.11 VPM archive was also tested in a separate copy of a Unity 6000.0.67f1 project on Windows x64 with Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4.
+
+- Eight SDK test builds across six avatar configurations completed preprocessing, local AssetBundle creation and reload. The primary configuration was tested with ABO disabled, in Conservative mode and in Aggressive mode. Five additional configurations used Aggressive mode.
+- Each build sampled FX playback, gesture and viseme parameters, 12 menu toggles and a remote-view parameter setting. All 280 camera samples contained visible geometry. The primary comparison retained the same active renderer counts at each step.
+- All eight builds had the same 33 unresolved animation bindings. Two texture slots were absent after reload in all three primary builds, including the control. No additional missing slots were found in the five other builds. These pre-existing differences remain outside the compatibility guarantee.
+
+These local checks do not establish visual identity, live tracking, network synchronization or behavior in every VRChat world. The two MMD obfuscation options remained off.
+
 ## 0.9.0-beta.11
 
 Windows x64, Unity 6000.0.67f1, Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. The unpacked VPM package passed 723 cases across 27 suites in each of Gamma and Linear. The same Unity TextCore font atlas assertion as in beta.10 appeared once in each pre-suite UI check. The new checks cover two-bone meshes, sparse weights, animated bone scales and the mapping of shared bone palettes. A separate 24-case animation check verified that only the selected vertices received non-finite transforms.

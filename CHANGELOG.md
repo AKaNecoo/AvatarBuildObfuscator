@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.0 — 2026-12-30
+
+- Preview saved presets and five built-in profiles before applying them. Personal settings and local references stay in place.
+- Add an opt-in delivery watermark with the creator and the SDK account's public display name for upload builds. Local tests skip it.
+- Expand optional texture processing with renderer and material selection, static lilToon layers, UV island shifts and a shared memory budget.
+- Extend fixed BlendShape baking and synchronized shape merging. Keep the first bone index fixed during palette shuffling.
+- Reuse animation paths and selected analysis results. Add a bounded project cache and more detailed material comparisons.
+
 ## 0.9.0-beta.11 — 2026-12-30
 
 - Keep bone index 0 fixed when reordering skinning bones. Skip unnecessary mesh copies for palettes with fewer than three entries.
