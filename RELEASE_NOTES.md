@@ -1,14 +1,11 @@
 ## 中文
 
-- 同时开启两项 UV 实验时，部分 lilToon 贴图可在旋转时随机平移半幅。
-- 修正描边贴图对齐，保留依赖顶点编号的遮罩和毛发效果。
+- 实验静态图层合成支持部分宽高相差一倍的底图和图层，保留较大尺寸。
 
 ## English
 
-- Enable both UV experiments to add seeded half-tile shifts to eligible lilToon rotations.
-- Align outline maps and protect vertex-dependent masks and fur.
+- Experimental static baking now supports eligible 2× size differences in either direction.
 
 ## 日本語
 
-- UV 実験機能を両方有効にすると、対応する lilToon 画像を回転時にランダムな方向へ半タイルずらします。
-- 輪郭線のマップのずれを修正し、頂点番号を使うマスクとファーを保護します。
+- 実験的な静的レイヤー統合で、縦横がともに2倍の画像にも条件付きで対応しました。

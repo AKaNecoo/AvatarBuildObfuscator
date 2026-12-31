@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.1-beta.2 — 2026-12-31
+
+- Bake eligible lilToon static layers at the larger resolution when both dimensions differ by a factor of two. Check the top-level sampling grid, corresponding lower mips, compressed results and texture budget before replacing either slot.
+
 ## 0.9.1-beta.1 — 2026-12-31
 
 - Combine rotation with seeded half-tile shifts on eligible repeating lilToon main maps and masks when both UV experiments are enabled. Shared sampling groups agree on one result.
