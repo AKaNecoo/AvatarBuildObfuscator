@@ -116,7 +116,7 @@ namespace AvatarTools.Obfuscation.Editor
         public bool Randomized;
         public int ShapeHintHits, Bc7RejectionHits;
         public int BakedLayers, DetachedLayers;
-        public int LocalIslandMaterials, WrappedIslandMaterials;
+        public int LocalIslandMaterials, WrappedIslandMaterials, ShiftedRotationGroups, ShiftedRotationTextures;
         public int ResourceSnapshotVersion;
         public List<ResourceSnapshot> ResourceSnapshots = new List<ResourceSnapshot>();
         public int ShapeTraceVersion;

@@ -25,11 +25,12 @@ namespace AvatarTools.Obfuscation.Editor
             return false;
         }
 
-        // Only identical inputs in this synchronous pass share a 180-degree rotation.
+        // Every consumer of a cached rotation uses the same preplanned shift.
         // Island moves and composites are different operations. The shader-specific
         // coordinate compensation stays with the slot, never with the cached pixels.
         private sealed class RotationCache
         {
+            public RotationShifts Shifts;
             public readonly Dictionary<Texture2D, Texture2D> Outputs = new Dictionary<Texture2D, Texture2D>();
             public readonly Dictionary<Texture2D, uint> Rejected = new Dictionary<Texture2D, uint>();
         }
@@ -48,6 +49,15 @@ namespace AvatarTools.Obfuscation.Editor
                 if (!cache.Outputs.ContainsKey(texture) && cache.Rejected.TryGetValue(texture, out var version) && version == texture.updateCount)
                 { report.Note("实验 UV：" + label + "共享贴图已检查，保留该采样组：" + qualityReason); return false; }
 
+            int shift = mesh == null && cache.Shifts != null ? cache.Shifts.Choose(textures[0], names) : 0;
+            if (shift != 0)
+            {
+                // Repeat sampling makes -1/2 and +1/2 equivalent. Subtract to
+                // keep the offset inside [0,1] and avoid changing derivatives.
+                var delta = new Vector2((shift & 1) != 0 ? .5f : 0f, (shift & 2) != 0 ? .5f : 0f);
+                foreach (var slot in plan)
+                    if (slot.Compensation == UvCompensation.Primary) slot.Offset -= delta;
+            }
             Vector2[] original = null, replacement = null;
             var pending = new Dictionary<Texture2D, Texture2D>();
             try
@@ -63,7 +73,7 @@ namespace AvatarTools.Obfuscation.Editor
                 {
                     if (cache.Outputs.ContainsKey(texture)) continue;
                     uint before = texture.updateCount;
-                    try { pending[texture] = RotateProfileInput(texture, mesh == null ? plan[0].Material.shader : null); }
+                    try { pending[texture] = RotateProfileInput(texture, mesh == null ? plan[0].Material.shader : null, shift); }
                     catch (Bc7QualityException)
                     {
                         // Only remember a measured quality rejection, never transient readback failures.
@@ -106,6 +116,11 @@ namespace AvatarTools.Obfuscation.Editor
                 if (TryBlockFormat(pair.Key.format, out _)) report.LosslessCompressedUvTextures++;
                 else if (!pair.Key.isReadable || BytesPerPixel(pair.Key.format) == 0) report.DecodedUvTextures++;
                 if (pair.Key.format == TextureFormat.BC7) report.RecompressedUvTextures++;
+            }
+            if (shift != 0)
+            {
+                report.ShiftedRotationGroups++;
+                report.ShiftedRotationTextures += pending.Count;
             }
             report.ReusedUvTextures += textures.Length - pending.Count;
             report.UvTextureBytes += additional;

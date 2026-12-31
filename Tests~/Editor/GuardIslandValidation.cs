@@ -15,6 +15,7 @@ namespace AvatarTools.Obfuscation.Validation
         public static string RunIslandLayout(string output)
         {
             results = new Results();
+            RotationShiftCases();
             foreach (var test in new[] { "local", "tail", "vertical", "horizontal", "flat", "no-mips", "collider", "linked", "custom-uv", "global", "negative-bias", "seam", "unlit", "rotate", "off", "empty",
                 "selected", "shared", "partial", "excluded", "animated", "swap", "outside", "block", "clamp", "alias",
                 "reused", "layer", "one", "udim", "udim-pixel", "uv-id", "offset", "unreadable", "extra", "multi", "unknown", "normal", "blend" })

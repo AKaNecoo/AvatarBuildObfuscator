@@ -29,7 +29,7 @@ namespace AvatarTools.Obfuscation.Validation
                 copy.Apply(false, false);
                 var verify = typeof(GuardProcessor).GetMethod("VerifyRotatedMips",
                     System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
-                try { verify.Invoke(null, new object[] { original, copy }); }
+                try { verify.Invoke(null, new object[] { original, copy, 0 }); }
                 catch (System.Reflection.TargetInvocationException e) when (e.InnerException is InvalidOperationException &&
                     e.InnerException.Message.Contains("GPU samples differ")) { return; }
                 throw new InvalidOperationException("Accepted a damaged mip");

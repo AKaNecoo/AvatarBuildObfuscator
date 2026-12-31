@@ -33,6 +33,37 @@ internal static class TextureBlockChecks
                         pixels &= Texel(source, width, x, y, format) == Texel(rotated, width, width - 1 - x, height - 1 - y, format);
                 check(pixels, "Decoded endpoint/selector identity: " + label);
             }
+        // Decode each texel independently of the packed address calculation.
+        foreach (TextureBlockFormat format in Enum.GetValues(typeof(TextureBlockFormat)))
+        foreach (int w in new[] { 1, 2, 4, 8, 16, 32 })
+        foreach (int h in new[] { 1, 2, 4, 8, 16, 32 })
+        foreach (int axes in new[] { 1, 2, 3 })
+        {
+            int stride = format == TextureBlockFormat.Dxt1 || format == TextureBlockFormat.Bc4 ? 8 : 16;
+            var source = new byte[(w + 3) / 4 * ((h + 3) / 4) * stride];
+            new Random(911 + w * 47 + h * 13 + axes).NextBytes(source);
+            var input = (byte[])source.Clone();
+            var result = TextureBlockRotation.RotateMip(source, w, h, format, axes);
+            string label = format + " " + w + "x" + h + " axes=" + axes;
+            check(input.SequenceEqual(source), "Shift preserves input: " + label);
+            bool same = true;
+            for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++)
+            {
+                int u = (w - 1 - x + ((axes & 1) != 0 ? w / 2 : 0)) % w;
+                int v = (h - 1 - y + ((axes & 2) != 0 ? h / 2 : 0)) % h;
+                same &= Texel(input, w, x, y, format) == Texel(result, w, u, v, format);
+            }
+            check(same, "Shifted color and alpha: " + label);
+            check(TextureBlockRotation.RotateMip(result, w, h, format, axes).SequenceEqual(input), "Shift preserves padding: " + label);
+        }
+        foreach (int axes in new[] { -1, 1, 4 })
+        {
+            bool rejected = false;
+            try { TextureBlockRotation.RotateMip(new byte[axes == 1 ? 24 : 16], axes == 1 ? 12 : 8, 4, TextureBlockFormat.Dxt1, axes); }
+            catch (ArgumentException) { rejected = true; }
+            check(rejected, "Reject invalid shift axes or dimensions");
+        }
         foreach (var size in new[] { new[] { 0, 4 }, new[] { -1, 4 }, new[] { 6, 4 }, new[] { 8, 5 } })
         {
             bool rejected = false;

@@ -32,6 +32,9 @@ namespace AvatarTools.Obfuscation.Editor
             if (GraphicsSettings.currentRenderPipeline != null || unknownDriver && !settings.HasSubtreeOverrides && settings.Mode == ProtectionMode.Conservative)
             { report.Note("实验 UV：Shader适配仅支持内置渲染管线；保守模式保留未知驱动"); return; }
             var meshes = new HashSet<Mesh>();
+            var deferred = CanShiftProfiles(inputs)
+                ? new List<(string family, List<List<UvSlot>> groups, List<Renderer> users)>() : null;
+            if (deferred != null) cache.Shifts = new RotationShifts(this, inputs);
             foreach (var material in inputs.Materials)
             {
                 if (!owned.Contains(material) || laidOutMaterials != null && laidOutMaterials.Contains(material)) continue;
@@ -55,15 +58,34 @@ namespace AvatarTools.Obfuscation.Editor
                     r is ParticleSystemRenderer || r.GetComponent<Cloth>() != null || ProfilePropertyBlock(r, material, family, renderers) ||
                     MaterialAnimated(inputs, r, material, family)))
                 { report.Note("实验 UV：" + family + "材质存在排除、属性块、Cloth、粒子或材质动画，保留所有共享使用者"); continue; }
+                if (deferred == null) ApplyProfile(family, groups, users);
+                else
+                {
+                    // The on-mesh island pass has priority. Only the supported
+                    // lilToon main sampling group can receive a material-side shift.
+                    bool allow = family == "lilToon" && !inputs.SwapMaterials.Contains(material) &&
+                        !users.Any(r => inputs.Swaps.Contains(r.transform) || r.HasPropertyBlock() ||
+                            inputs.Animated.TryGetValue(r.transform, out var curves) && curves.Any(ChangesShiftContract)) &&
+                        !Active(material, ShiftControls);
+                    foreach (var group in groups)
+                        cache.Shifts.Include(group, allow && group[0].Property == "_MainTex" && group[0].Texture != null);
+                    deferred.Add((family, groups, users));
+                }
+            }
+            if (deferred != null)
+                foreach (var item in deferred) ApplyProfile(item.family, item.groups, item.users);
+            report.TransformedUvMeshes += meshes.Count;
+
+            void ApplyProfile(string family, List<List<UvSlot>> groups, List<Renderer> users)
+            {
                 bool changed = false;
                 foreach (var group in groups)
                     changed |= TryRotateGroup(family + " " + group[0].Property, group, cache);
-                if (!changed) continue;
+                if (!changed) return;
                 report.TransformedUvMaterials++;
                 foreach (var renderer in users) { var mesh = RenderMesh(renderer); if (mesh != null) meshes.Add(mesh); }
                 report.Note("实验 UV：已转换" + family + "材质采样及关联贴图；未修改网格UV、未添加运行时解密");
             }
-            report.TransformedUvMeshes += meshes.Count;
         }
 
         private static void IndependentSlot(List<List<UvSlot>> groups, Material material, string property)

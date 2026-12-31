@@ -106,9 +106,9 @@ namespace AvatarTools.Obfuscation.Editor
                 "実験的なテクスチャ処理は、指定したマテリアルまたは使用する全 Renderer を選んだマテリアルに限ります。空欄では処理せず、除外を優先します。" } },
             { "experimentalIslandLayout", new[] { "UV 岛换位（实验）", "UV island shifts (experimental)", "UV アイランドの移動（実験）" } },
             { "islandHelp", new[] {
-                "在兼容的 lilToon 和内置 Unlit 材质上同步移动 UV 与贴图。局部换位不安全时尝试整图循环移位。成功后跳过旋转。建议先限定范围并检查远景和接缝。",
-                "Move UVs and textures together on supported lilToon and built-in Unlit materials. If a local swap is unsafe, try a whole-texture wrap. Successful moves skip rotation. Limit the scope and check seams and distant views.",
-                "対応する lilToon と組み込み Unlit の UV と画像を同時に移動します。部分的な入れ替えが難しい場合は全体の循環移動を試し、成功時は回転を省きます。対象を絞り、継ぎ目と遠景を確認してください。" } },
+                "优先同步移动网格 UV 和贴图。若无法换位且同时开启旋转，部分 lilToon 平铺贴图可在旋转时再平移半幅，通过材质补偿。请检查远景和接缝。",
+                "Move mesh UVs and textures together first. If that fails and rotation is also enabled, eligible repeating lilToon maps can rotate with a half-tile shift compensated in the material. Check seams and distant views.",
+                "まずメッシュの UV と画像を同時に移動します。移動できず回転も有効な場合、対応する lilToon の繰り返し画像を回転しながら半タイルずらし、マテリアル側で補正します。継ぎ目と遠景を確認してください。" } },
             { "experimentalUvTransform", new[] { "UV 与贴图旋转（实验）", "UV / texture rotation (experimental)", "UV・テクスチャ回転（実験）" } },
             { "mergeSynchronizedBlendShapes", new[] { "合并完全同步的动态形变（实验）", "Merge identically driven shapes", "完全に同期した動的形状を統合" } },
             { "mergeProportionalBlendShapes", new[] { "同时合并等比例形变（实验）", "Include proportional shapes", "比例する形状も統合" } },
