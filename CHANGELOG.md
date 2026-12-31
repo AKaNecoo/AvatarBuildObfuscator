@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.1-beta.5 — 2026-12-31
+
+- Extend optional half-tile shifts to independent lilToon second and third color maps. Keep one result for shared inputs and fall back to rotation alone when their transforms conflict.
+- Skip shaders without an asset path during texture processing instead of passing an empty path to the Unity package manager.
+
 ## 0.9.1-beta.4 — 2026-12-31
 
 - Rotate eligible static emission maps and masks independently on lilToon 2.4.1 and unlocked Poiyomi Toon 10.0.27. Reuse compatible shared outputs and respect the sampler used by each slot.
