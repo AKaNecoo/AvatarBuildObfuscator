@@ -108,7 +108,7 @@ namespace AvatarTools.Obfuscation.Editor
                 report.TransformedUvTextures += staged.Count;
                 report.TransformedUvMaterials++;
                 report.TransformedUvMeshes += meshes.Length;
-                if (move.Band < 0) report.WrappedIslandMaterials++;
+                if (!move.Band.Local) report.WrappedIslandMaterials++;
                 else report.LocalIslandMaterials++;
             }
             if (laidOutMaterials == null) report.Note("UV 岛：未找到可换位的独立岛组或符合条件的材质");
@@ -169,10 +169,19 @@ namespace AvatarTools.Obfuscation.Editor
 
         private sealed class IslandMove
         {
-            internal int Axes, Band = -1;
+            internal int Axes;
+            internal IslandBand Band;
             internal float Gap;
-            internal bool UseWholeMip(int w, int h) => Band < 0 || Gap * (Axes == 1 ? h : w) < 16;
+            internal bool UseWholeMip(int w, int h) => !Band.Local || Gap * (Axes == 1 ? h : w) < 16;
         }
+
+        // Prefer the original split on either axis. Only if neither works, try
+        // moving the central half or an edge quarter around a blocked midline.
+        private static readonly IslandBand[][] IslandBands =
+        {
+            new[] { IslandBand.LowHalf, IslandBand.HighHalf },
+            new[] { IslandBand.Middle, IslandBand.LowEdge, IslandBand.HighEdge }
+        };
 
         private IslandMove ChooseIslandMove(IslandMeshLayout[] layouts, Texture2D[] textures)
         {
@@ -180,28 +189,54 @@ namespace AvatarTools.Obfuscation.Editor
             if (islands.Length < 2) return null;
             var rng = new System.Random(names.NextSeed());
             int first = rng.Next(2) + 1, possible = 0;
-            foreach (int axis in new[] { first, 3 - first })
+            var axes = new[] { first, 3 - first };
+            foreach (int axis in axes)
             {
-                bool horizontal = axis == 1;
-                bool Low(Rect r) => (horizontal ? r.center.x : r.center.y) < .5f;
-                if (!islands.Any(Low) || islands.All(Low)) continue;
-                possible |= axis;
-                if (textures.Any(t => t.anisoLevel > 1 || t.mipMapBias < 0)) continue;
-                float gap = .25f;
-                int[] occupied = new int[2];
-                foreach (var r in islands)
-                {
-                    float min = horizontal ? r.yMin : r.xMin, max = horizontal ? r.yMax : r.xMax;
-                    int side = min >= .5f ? 1 : 0;
-                    gap = Mathf.Min(gap, Mathf.Min(min - side * .5f, (side + 1) * .5f - max));
-                    occupied[side] |= Low(r) ? 1 : 2;
-                }
-                if (gap <= 0 || occupied[0] == 0 || occupied[1] == 0 || (occupied[0] != 3 && occupied[1] != 3)) continue;
-                int band = occupied[0] == 3 && occupied[1] == 3 ? rng.Next(2) : occupied[0] == 3 ? 0 : 1;
-                var local = new IslandMove { Axes = axis, Band = band, Gap = gap };
-                if (textures.All(t => !local.UseWholeMip(t.width, t.height) && TailMatches(t, local))) return local;
+                bool Low(Rect r) => (axis == 1 ? r.center.x : r.center.y) < .5f;
+                if (islands.Any(Low) && !islands.All(Low)) possible |= axis;
             }
-            return possible == 0 ? null : new IslandMove { Axes = possible == 3 ? rng.Next(1, 4) : possible };
+            if (possible == 0) return null;
+            if (textures.All(t => t.anisoLevel <= 1 && t.mipMapBias >= 0))
+            {
+                var rejectedGap = new float[3];
+                foreach (var candidates in IslandBands)
+                foreach (int axis in axes)
+                {
+                    if ((possible & axis) == 0) continue;
+                    // A wider clearance requires fewer identical tail mips.
+                    // Smaller gaps on the same axis cannot rescue a failed tail.
+                    IslandMove best = null;
+                    int ties = 0;
+                    foreach (var band in candidates)
+                    {
+                        float gap = IslandGap(islands, axis, band);
+                        if (gap <= rejectedGap[axis] || best != null && gap < best.Gap) continue;
+                        if (best == null || gap > best.Gap) ties = 0;
+                        if (++ties == 1 || rng.Next(ties) == 1)
+                            best = new IslandMove { Axes = axis, Band = band, Gap = gap };
+                    }
+                    if (best == null) continue;
+                    if (textures.All(t => !best.UseWholeMip(t.width, t.height) && TailMatches(t, best))) return best;
+                    rejectedGap[axis] = best.Gap;
+                }
+            }
+            return new IslandMove { Axes = possible == 3 ? rng.Next(1, 4) : possible };
+        }
+
+        private static float IslandGap(Rect[] islands, int axis, IslandBand band)
+        {
+            float gap = .25f;
+            bool stationary = false;
+            int occupied = 0;
+            foreach (var r in islands)
+            {
+                float min = axis == 1 ? r.yMin : r.xMin, max = axis == 1 ? r.yMax : r.xMax;
+                gap = Mathf.Min(gap, band.Clearance(min, max));
+                if (gap <= 0) return 0;
+                if (!band.Contains(min)) stationary = true;
+                else occupied |= (axis == 1 ? r.center.x : r.center.y) < .5f ? 1 : 2;
+            }
+            return stationary && occupied == 3 ? gap : 0;
         }
 
         // At a seam the parent mip can be sampled by both bands. A local move
@@ -214,7 +249,7 @@ namespace AvatarTools.Obfuscation.Editor
                 int w = Math.Max(1, source.width >> i), h = Math.Max(1, source.height >> i);
                 if (!move.UseWholeMip(w, h)) break;
                 var data = source.GetPixelData<byte>(i).ToArray();
-                if (!data.AsSpan().SequenceEqual(IslandMipLayout.Move(data, w, h, BytesPerPixel(source.format), block, move.Axes, -1))) return false;
+                if (!data.AsSpan().SequenceEqual(IslandMipLayout.Move(data, w, h, BytesPerPixel(source.format), block, move.Axes))) return false;
             }
             return true;
         }
@@ -233,7 +268,7 @@ namespace AvatarTools.Obfuscation.Editor
                     int w = Math.Max(1, source.width >> mip), h = Math.Max(1, source.height >> mip);
                     var input = source.GetPixelData<byte>(mip).ToArray();
                     var output = IslandMipLayout.Move(input, w, h, BytesPerPixel(source.format), block,
-                        move.Axes, move.UseWholeMip(w, h) ? -1 : move.Band);
+                        move.Axes, move.UseWholeMip(w, h) ? default : move.Band);
                     if (!changed) changed = !input.AsSpan().SequenceEqual(output);
                     copy.SetPixelData(output, mip);
                 }

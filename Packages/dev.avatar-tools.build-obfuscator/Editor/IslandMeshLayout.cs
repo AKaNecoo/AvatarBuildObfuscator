@@ -81,14 +81,14 @@ namespace AvatarTools.Obfuscation.Editor
             mesh.SetVertexBufferData(bytes, 0, 0, bytes.Length, stream, MeshUpdateFlags.DontRecalculateBounds);
         }
 
-        internal Vector2[] Translate(int axes, int band)
+        internal Vector2[] Translate(int axes, IslandBand band)
         {
             var result = (Vector2[])Original.Clone();
             for (int i = 0; i < parent.Length; i++)
             {
                 if (parent[i] == -1) continue;
                 var center = bounds[parent[i]].center;
-                if (band >= 0 && ((axes == 1 ? center.y : center.x) < .5f ? 0 : 1) != band) continue;
+                if (!band.Contains(axes == 1 ? center.y : center.x)) continue;
                 if ((axes & 1) != 0) result[i].x += center.x < .5f ? .5f : -.5f;
                 if ((axes & 2) != 0) result[i].y += center.y < .5f ? .5f : -.5f;
             }

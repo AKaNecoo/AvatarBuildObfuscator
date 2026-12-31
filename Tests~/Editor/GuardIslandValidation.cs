@@ -17,6 +17,7 @@ namespace AvatarTools.Obfuscation.Validation
             results = new Results();
             RotationShiftCases();
             foreach (var test in new[] { "local", "tail", "vertical", "horizontal", "flat", "no-mips", "collider", "linked", "custom-uv", "global", "negative-bias", "seam", "unlit", "rotate", "off", "empty",
+                "middle-x", "middle-y", "middle-gap", "middle-mask", "edge-low", "edge-high", "edge-repeat", "edge-cross", "edge-tail",
                 "selected", "shared", "partial", "excluded", "animated", "swap", "outside", "block", "clamp", "alias",
                 "reused", "layer", "one", "udim", "udim-pixel", "uv-id", "offset", "unreadable", "extra", "multi", "unknown", "normal", "blend" })
                 Run("Island layout: " + test, () => IslandCase(test));
@@ -24,7 +25,8 @@ namespace AvatarTools.Obfuscation.Validation
                 TextureFormat.DXT5, TextureFormat.BC4, TextureFormat.BC5 })
             foreach (int axis in new[] { 1, 2, 3 })
                 Run("Island GPU mips: " + format + " " + axis, () => IslandMips(format, axis));
-            foreach (var test in new[] { "local", "global", "cutout", "transparent", "compressed", "seam", "distant" })
+            foreach (var test in new[] { "local", "global", "cutout", "transparent", "compressed", "seam", "distant",
+                "middle-x", "middle-y", "edge-compressed" })
                 Run("Rendered islands: " + test, () => IslandImage(test));
             Directory.CreateDirectory(Path.GetDirectoryName(output));
             var json = JsonUtility.ToJson(results, true);
@@ -51,6 +53,8 @@ namespace AvatarTools.Obfuscation.Validation
             if (mode == "outside") uv[0].x = -.5f;
             if (mode == "horizontal") uv[1].x = .045f;
             if (mode == "vertical") uv[2].y = .045f;
+            if (mode.StartsWith("middle-", StringComparison.Ordinal) || mode.StartsWith("edge-", StringComparison.Ordinal))
+                OffsetBandUv(uv, mode);
             mesh.vertices = verts;
             mesh.triangles = Enumerable.Range(0, mode == "one" ? 3 : 12).ToArray();
             mesh.uv = uv; mesh.uv2 = uv;
@@ -61,12 +65,46 @@ namespace AvatarTools.Obfuscation.Validation
             return mesh;
         }
 
+        // Both atlas midlines are blocked by connected triangles. Only the
+        // first two panels may trade places, leaving both wide panels still.
+        private static void OffsetBandUv(Vector2[] uv, string mode)
+        {
+            void Panel(int i, float x, float y, float width, float height)
+            {
+                int k = 3 * i;
+                uv[k] = new Vector2(x, y);
+                uv[k + 1] = new Vector2(x + width, y);
+                uv[k + 2] = new Vector2(x, y + height);
+            }
+            if (mode.StartsWith("edge-", StringComparison.Ordinal))
+            {
+                Panel(0, .16f, .09f, .18f, .07f);
+                Panel(1, .66f, .09f, .18f, .07f);
+                Panel(2, .10f, .40f, .80f, .50f);
+                Panel(3, .15f, .44f, .70f, .37f);
+            }
+            else
+            {
+                Panel(0, .16f, .40f, .18f, .20f);
+                Panel(1, .66f, .40f, .18f, .20f);
+                Panel(2, .10f, .04f, .80f, .06f);
+                Panel(3, .10f, .90f, .80f, .06f);
+            }
+            if (mode == "middle-gap") uv[8].y = .21f;
+            if (mode == "edge-repeat") uv[8].y = .99f;
+            if (mode == "edge-cross") uv[2].y = .26f;
+            if (mode == "edge-high") for (int i = 0; i < uv.Length; i++) uv[i].y = 1 - uv[i].y;
+            if (mode == "middle-y" || mode == "edge-high")
+                for (int i = 0; i < uv.Length; i++) uv[i] = new Vector2(uv[i].y, uv[i].x);
+        }
+
         private static Texture2D IslandImageInput(string test)
         {
-            var t = Track(new Texture2D(256, 256, TextureFormat.RGBA32, test != "no-mips"));
+            var t = Track(new Texture2D(256, 256, TextureFormat.RGBA32, test != "no-mips" && test != "edge-compressed"));
             t.wrapMode = TextureWrapMode.Repeat;
             t.filterMode = FilterMode.Trilinear;
             t.anisoLevel = test == "global" || test == "seam" || test == "distant" ? 2 : 1;
+            int detailed = test.StartsWith("edge-", StringComparison.Ordinal) && test != "edge-tail" ? 0 : 1;
             for (int mip = 0; mip < t.mipmapCount; mip++)
             {
                 int size = t.width >> mip;
@@ -74,14 +112,14 @@ namespace AvatarTools.Obfuscation.Validation
                 for (int i = 0; i < data.Length; i++)
                 {
                     int x = i % size, y = i / size;
-                    data[i] = test == "flat" || mip > 1 && test != "tail" && test != "distant" ? new Color32(52, 67, 128, 255) :
+                    data[i] = test == "flat" || mip > detailed && test != "tail" && test != "distant" ? new Color32(52, 67, 128, 255) :
                         new Color32((byte)(x * 205 / size), (byte)(y * 175 / size), (byte)(x < size / 2 ? 220 : 80),
                             (byte)(x * 255 / size));
                 }
                 t.SetPixels32(data, mip);
             }
             t.Apply(false, false);
-            if (test == "compressed") { EditorUtility.CompressTexture(t, TextureFormat.DXT5, TextureCompressionQuality.Normal); t.Apply(false, false); }
+            if (test == "compressed" || test == "edge-compressed") { EditorUtility.CompressTexture(t, TextureFormat.DXT5, TextureCompressionQuality.Normal); t.Apply(false, false); }
             if (test == "negative-bias") t.mipMapBias = -1;
             if (test == "distant") t.mipMapBias = 4;
             if (test == "unreadable") t.Apply(false, true);
@@ -120,7 +158,7 @@ namespace AvatarTools.Obfuscation.Validation
             if (test == "uv-id") m.SetFloat("_IDMaskFrom", 0);
             if (test == "extra") m.SetTexture("_EmissionMap", t);
             if (test == "normal") m.SetTexture("_BumpMap", IslandImageInput("global"));
-            if (test == "blend") m.SetTexture("_MatCapBlendMask", IslandImageInput("tail"));
+            if (test == "blend" || test == "middle-mask") m.SetTexture("_MatCapBlendMask", IslandImageInput("tail"));
             if (test == "offset") m.mainTextureOffset = new Vector2(.1f, .1f);
             if (test == "animated" || test == "swap")
             {
@@ -134,8 +172,10 @@ namespace AvatarTools.Obfuscation.Validation
             }
             string source = EditorJsonUtility.ToJson(m); var original = mesh.uv;
             var report = Process(root);
-            bool wrapped = new[] { "global", "negative-bias", "tail", "seam", "normal", "blend" }.Contains(test);
-            bool local = new[] { "local", "unlit", "rotate", "alias", "shared", "selected", "vertical", "horizontal", "no-mips" }.Contains(test);
+            bool wrapped = new[] { "global", "negative-bias", "tail", "seam", "normal", "blend", "middle-gap",
+                "middle-mask", "edge-repeat", "edge-cross", "edge-tail" }.Contains(test);
+            bool offsetBand = new[] { "middle-x", "middle-y", "edge-low", "edge-high" }.Contains(test);
+            bool local = offsetBand || new[] { "local", "unlit", "rotate", "alias", "shared", "selected", "vertical", "horizontal", "no-mips" }.Contains(test);
             Check(report.LocalIslandMaterials == (local ? 1 : 0) && report.WrappedIslandMaterials == (wrapped ? 1 : 0),
                 "Unexpected local/global " + report.LocalIslandMaterials + "/" + report.WrappedIslandMaterials + " " + string.Join(", ", report.Notes));
             var copy = skin.sharedMesh;
@@ -151,10 +191,17 @@ namespace AvatarTools.Obfuscation.Validation
                 skin.sharedMaterial.GetTexture("_BaseColorMap") == result, "Alias missing");
             int moved = 0;
             var coords = copy.uv;
+            bool alongY = test == "middle-y" || test == "edge-high";
+            if (offsetBand) CheckOffsetBandPixels(t, result, test, alongY);
             for (int i = 0; i < original.Length; i += 3)
             {
                 var delta = coords[i] - original[i];
                 if (delta.magnitude > .1f) moved++;
+                if (offsetBand)
+                {
+                    float shift = i == 0 ? .5f : i == 3 ? -.5f : 0;
+                    Check((delta - (alongY ? Vector2.up : Vector2.right) * shift).magnitude < 1e-6f, "Moved the wrong band");
+                }
                 if (test == "horizontal") Check(delta.y == 0, "Unexpected vertical motion");
                 if (test == "vertical") Check(delta.x == 0, "Unexpected horizontal motion");
                 for (int mip = 0; mip < result.mipmapCount; mip++)
@@ -168,6 +215,24 @@ namespace AvatarTools.Obfuscation.Validation
                     Check((coords[j] - original[j] - delta).magnitude < 1e-6f, "Split a triangle at the seam");
             }
             Check(moved == (local ? 2 : 4), "Wrong number of moved islands");
+        }
+
+        private static void CheckOffsetBandPixels(Texture2D source, Texture2D result, string test, bool alongY)
+        {
+            for (int mip = 0; mip < source.mipmapCount; mip++)
+            {
+                int size = source.width >> mip;
+                var a = source.GetPixels32(mip); var b = result.GetPixels32(mip);
+                for (int i = 0; i < a.Length; i++)
+                {
+                    int x = i % size, y = i / size;
+                    int q = (alongY ? x : y) * 4 / size;
+                    bool move = test == "edge-low" ? q == 0 : test == "edge-high" ? q == 3 : q == 1 || q == 2;
+                    if (move && alongY) y = (y + size / 2) % size;
+                    if (move && !alongY) x = (x + size / 2) % size;
+                    Check(a[i].Equals(b[y * size + x]), "Unexpected pixel inside or outside moved band");
+                }
+            }
         }
 
         private static void IslandMips(TextureFormat format, int axes)
@@ -207,6 +272,8 @@ namespace AvatarTools.Obfuscation.Validation
             m.mainTexture = IslandImageInput(test);
             var before = UvPixels(root);
             var report = Process(root); var after = UvPixels(root);
+            if (test == "middle-x" || test == "middle-y" || test == "edge-compressed")
+                Check(report.LocalIslandMaterials == 1, "Expected a local band, got a whole-atlas fallback");
             Check(report.LocalIslandMaterials + report.WrappedIslandMaterials == 1 && before.Any(c => c.b > 12) &&
                 PixelDifference(before, after) <= 2, "Invisible or incompatible layout, delta=" + PixelDifference(before, after) + " " + string.Join(" ", report.Notes));
         }

@@ -88,9 +88,11 @@ internal static class TextureBlockChecks
         foreach (int width in new[] { 1, 2, 4, 8, 16 })
         foreach (int height in new[] { 1, 2, 4, 8, 16 })
         foreach (int axes in new[] { 1, 2, 3 })
-        foreach (int band in new[] { -1, 0, 1 })
+        foreach (var (band, first, end) in new[] { (default(IslandBand), 0, 4), (IslandBand.LowHalf, 0, 2),
+            (IslandBand.HighHalf, 2, 4), (IslandBand.Middle, 1, 3), (IslandBand.LowEdge, 0, 1), (IslandBand.HighEdge, 3, 4) })
         {
-            if (band >= 0 && (axes == 3 || (axes == 1 ? height : width) < 8)) continue;
+            int extent = axes == 1 ? height : width;
+            if (end - first < 4 && (axes == 3 || extent < (first % 2 == 0 && end % 2 == 0 ? 8 : 16))) continue;
             int stride = format == TextureBlockFormat.Dxt1 || format == TextureBlockFormat.Bc4 ? 8 : 16;
             var input = new byte[(width + 3) / 4 * ((height + 3) / 4) * stride];
             rng.NextBytes(input);
@@ -100,15 +102,25 @@ internal static class TextureBlockChecks
             for (int y = 0; y < height; y++)
             for (int x = 0; x < width; x++)
             {
-                bool shift = band < 0 || (axes == 1 ? y * 2 / height : x * 2 / width) == band;
+                int q = (axes == 1 ? y : x) * 4 / extent;
+                bool shift = q >= first && q < end;
                 int u = shift && axes != 2 ? (x + width / 2) % width : x;
                 int v = shift && axes != 1 ? (y + height / 2) % height : y;
                 same &= Texel(original, width, x, y, format) == Texel(moved, width, u, v, format);
             }
-            string label = format + " " + width + "x" + height + " axes " + axes + " band " + band;
+            string label = format + " " + width + "x" + height + " axes " + axes + " quarters [" + first + "," + end + ")";
             check(same && original.SequenceEqual(input), "Original texels: " + label);
             check(original.SequenceEqual(IslandMipLayout.Move(moved, width, height, 0, format, axes, band)),
                 "All bytes including palette and padding: " + label);
+        }
+        foreach (var band in new[] { IslandBand.Middle, IslandBand.LowEdge, IslandBand.HighEdge })
+        foreach (int axes in new[] { 1, 2, 3 })
+        {
+            bool rejected = false;
+            int w = axes == 2 ? 8 : 16, h = axes == 1 ? 8 : 16;
+            try { IslandMipLayout.Move(new byte[w * h], w, h, 0, TextureBlockFormat.Dxt5, axes, band); }
+            catch (ArgumentException) { rejected = true; }
+            check(rejected, "Reject local moves through a BC block or along both axes");
         }
     }
 
