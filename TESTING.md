@@ -1,5 +1,11 @@
 # Testing and validation
 
+## 0.9.1-beta.3
+
+The unpacked VPM candidate passed 231 cases in 6 suites per color space (Gamma and Linear) on Windows x64, Unity 6000.0.67f1, Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4.
+
+Local UV checks use controlled meshes with islands that obstruct both original half splits. New cases exercise a central band and two outer quarters, unchanged regions, repeat seams, source meshes, mismatched coarse mips and shared masks. The independent block decoder checks compressed selectors and verifies that applying a valid swap twice restores the original data. A fallback that moves the whole atlas counts separately. Coverage on other models depends on their UV layouts. VRChat client behavior remains unverified.
+
 ## 0.9.1-beta.2
 
 The unpacked VPM candidate passed 153 cases in 5 suites per color space (Gamma and Linear) on Windows x64, Unity 6000.0.67f1, Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4.
