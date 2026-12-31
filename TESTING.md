@@ -1,5 +1,11 @@
 # Testing and validation
 
+## 0.9.1-beta.2
+
+The unpacked VPM candidate passed 153 cases in 5 suites per color space (Gamma and Linear) on Windows x64, Unity 6000.0.67f1, Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4.
+
+The Windows D3D11 package checks cover both directions of a 2× layer size difference, point, bilinear and trilinear filtering, DXT5, mismatched mip chains, repeat edges, varying base alpha, low-opacity layer edges and the no-mip path. The bundle checks search for the original layer bytes, load the saved material and compare it with the original source. These controlled lilToon 2.4.1 fixtures do not measure how many layers will qualify on a given avatar. VRChat client behavior is unverified.
+
 ## 0.9.1-beta.1
 
 Windows x64, Unity 6000.0.67f1, Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. The unpacked VPM package passed 781 cases across 27 suites in each of Gamma and Linear. The pre-suite inspector check logged the known Unity TextCore font atlas assertion once per color space. Tests cover per-mip GPU samples, shared textures, shader transforms, outline maps, ID masks, fur and a local AssetBundle round trip. VRChat client behavior remains unverified for this release.

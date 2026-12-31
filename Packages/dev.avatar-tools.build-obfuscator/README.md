@@ -36,7 +36,7 @@ VRChat Avatar 构建时混淆工具，自动处理 NDMF 构建副本，不覆盖
 
 **形变处理** 支持烘焙符合条件的固定多帧形态键。同步合并要求帧权重、初始权重和所有已知曲线一致。另可勾选“同时合并等比例形变”，处理初始权重与全部已知动画始终保持 2:1 或 4:1 的标准单帧形态键。两项合并默认关闭。请手动保留外部驱动的形态键。
 
-**合成静态图层**（实验，默认关闭）可将符合条件的 lilToon 2.4.1 第二或第三主色图层合入底图。首次支持 Windows D3D11、同分辨率、普通混合的单个静态图层。动画、共享贴图或采样不兼容时保留原图。
+**合成静态图层**（实验，默认关闭）可将符合条件的 lilToon 2.4.1 第二或第三主色图层合入底图。仅限 Windows D3D11 的普通混合。支持同分辨率，也可尝试宽高都相差一倍的图层。通过检查后按较大尺寸合成。动画、共享贴图或采样不兼容时保留原图。
 
 **UV 岛换位**和**UV 与贴图旋转**均为实验功能，默认关闭。Windows D3D11 下优先移动兼容的 lilToon 2.4.1 或内置 Unlit 网格 UV 和贴图。两项同时开启时，未能换位的部分 lilToon 平铺贴图会在旋转时再水平、垂直或双向平移半幅。报告会列出实际处理数量。
 
@@ -92,7 +92,7 @@ Supports per-build randomization, zero-delta pruning, local audits, authorizatio
 
 **BlendShapes** can be baked at a fixed pose even with multiple frames. Synchronized merging requires matching frame weights, initial weights and all known curves. Enable **Include proportional shapes** for standard single-frame shapes that maintain a 2:1 or 4:1 ratio at rest and across all known clips. Both merge options default off. Preserve externally driven shapes manually.
 
-**Bake static layers** (experimental, off by default) can combine one eligible second or third lilToon 2.4.1 color layer with the base texture. Requires Windows D3D11, equal dimensions and normal blending. Animated, shared or incompatible inputs are kept.
+**Bake static layers** (experimental, off by default) can combine one eligible second or third lilToon 2.4.1 color layer with the base texture. Requires Windows D3D11 and normal blending. Matching sizes and eligible 2× differences on both axes are supported. The larger grid is kept. Animated, shared or incompatible inputs are kept.
 
 **UV island shifts** and **UV / texture rotation** are experimental and off by default. On Windows D3D11, ABO first tries moving mesh UVs and textures together on supported lilToon 2.4.1 and built-in Unlit materials. With both options enabled, eligible repeating lilToon textures that did not move can rotate with a half-tile shift along U, V or both. See the build report for counts.
 
@@ -148,7 +148,7 @@ VRChat アバターのビルド時難読化ツールです。NDMF がコピー�
 
 **BlendShape の処理** では、条件を満たす固定の複数フレーム形状もベイクできます。同期統合には各フレームのウェイト、初期ウェイト、既知の全カーブの一致が必要です。さらに「比例する形状も統合」を有効にすると、初期状態と既知の全クリップで比率が 2:1 または 4:1 の標準の単一フレーム形状も対象になります。統合はどちらも既定で無効です。外部から制御する形状は保持リストに追加してください。
 
-**静的レイヤーを統合**（実験、既定で無効）は lilToon 2.4.1 のメインカラー第2層または第3層のうち、条件を満たす1層をベース画像に統合します。Windows D3D11、同じ解像度、通常合成が必要です。アニメーション、共有画像、非対応の設定では元の画像を保持します。
+**静的レイヤーを統合**（実験、既定で無効）は lilToon 2.4.1 のメインカラー第2層または第3層のうち、条件を満たす1層をベース画像に統合します。Windows D3D11 の通常合成に対応します。同じ解像度のほか、幅と高さがともに2倍の場合も、検証に通れば大きい方の解像度で統合します。アニメーション、共有画像、非対応の設定では元の画像を保持します。
 
 **UV アイランドの移動**と**UV・テクスチャ回転**は実験機能で、初期設定では無効です。Windows D3D11 では、対応する lilToon 2.4.1 と組み込み Unlit のメッシュ UV と画像を先に移動します。両方を有効にすると、移動できなかった一部の lilToon の繰り返し画像を、回転時に縦・横または両方向に半タイルずらします。処理件数はビルドレポートで確認できます。
 
