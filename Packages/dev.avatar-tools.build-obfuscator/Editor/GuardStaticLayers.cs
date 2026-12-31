@@ -32,6 +32,7 @@ namespace AvatarTools.Obfuscation.Editor
                 if (pair.Value == shader && pair.Key is Shader original) { originalShader = original; break; }
             if (originalShader == null || !originalShader.isSupported) return false;
             var path = AssetDatabase.GetAssetPath(originalShader);
+            if (string.IsNullOrEmpty(path)) return false;
             var package = UnityEditor.PackageManager.PackageInfo.FindForAssetPath(path);
             if (package == null || package.name != "jp.lilxyzw.liltoon" || package.version != "2.4.1") return false;
             string pass = originalShader.name == "lilToon" ? "opaque" :

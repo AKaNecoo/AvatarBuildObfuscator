@@ -165,6 +165,7 @@ namespace AvatarTools.Obfuscation.Editor
                 if (pair.Value == shader && pair.Key is Shader original) { shader = original; break; }
             if (shader == null) return null;
             string path = AssetDatabase.GetAssetPath(shader);
+            if (string.IsNullOrEmpty(path)) return null;
             var package = UnityEditor.PackageManager.PackageInfo.FindForAssetPath(path);
             if (package == null) return null;
             var plan = new List<UvSlot>();

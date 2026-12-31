@@ -50,6 +50,7 @@ namespace AvatarTools.Obfuscation.Validation
             Run("Shared BC7 quality checks do not leak across builds or sampling groups", SharedBc7Quality);
             Run("A shared animated user protects the entire material", SharedAnimatedUser);
             Run("The mesh route still rejects a shared material on separate meshes", SeparateMeshes);
+            Run("A pathless shader does not block other materials", PathlessShader);
             Run("Material swap blocks mesh UV but allows shader compensation", ProfileMaterialSwap);
             Run("Unrelated object and particles do not block a profile", ProfileUnrelated);
             Run("Color-only property animation still allows compensation", ProfileColorAnimation);
@@ -814,6 +815,26 @@ namespace AvatarTools.Obfuscation.Validation
             AnimationUtility.SetEditorCurve(clip, EditorCurveBinding.FloatCurve("Body", typeof(SkinnedMeshRenderer), "material._Color.r"),
                 AnimationCurve.Linear(0, 0, 1, 1)); Controller(f.Item1, clip);
             Check(Process(f.Item1).TransformedUvMaterials == 1, "Color-only curves incorrectly block coordinate compensation");
+        }
+
+        private static void PathlessShader()
+        {
+            var f = ProfileFixture("lilToon", "_MainTex");
+            var marker = f.Item1.GetComponent<AvatarBuildObfuscator>();
+            marker.experimentalIslandLayout = marker.bakeStaticLayers = true;
+            var shader = Track(Object.Instantiate(Shader.Find("lilToon")));
+            Check(string.IsNullOrEmpty(AssetDatabase.GetAssetPath(shader)), "Fixture shader must not have a path");
+            var m = Track(new Material(shader));
+            var t = LayerPixels(true, "second");
+            m.mainTexture = t;
+            m.SetFloat("_UseMain2ndTex", 1);
+            m.SetTexture("_Main2ndTex", f.Item4);
+            var other = Renderer(f.Item1, "Pathless", Mesh());
+            other.sharedMaterial = m;
+            var report = Process(f.Item1);
+            Check(report.BakedLayers == 0 && f.Item2.sharedMaterial.mainTexture != f.Item4 &&
+                other.sharedMaterial.mainTexture == t && other.sharedMaterial.GetTexture("_Main2ndTex") == f.Item4 &&
+                m.shader == shader && f.Item3.mainTexture == f.Item4, "Pathless material was changed or blocked its neighbor");
         }
 
         private static void ProfileMaterialSwap()
