@@ -24,6 +24,8 @@ namespace AvatarTools.Obfuscation.Validation
             foreach (var scenario in new[] { "shared", "clamp", "mixed", "mixed-reverse", "nested", "offset", "excluded",
                          "non-power", "mirror", "point", "animated", "linked", "only-rotation", "only-layout", "unlit", "alias", "islands" })
                 Run("Rotation shift " + scenario, () => ShiftGroup(scenario));
+            foreach (var mode in new[] { "second", "third", "shared", "conflict", "clamp", "offset", "rotate-only", "decal", "scroll", "projection" })
+                Run("Shifted color layer " + mode, () => ShiftColorLayer(mode));
             Run("Seeded layouts differ and deterministic builds repeat", ShiftRepeat);
         }
 
@@ -174,6 +176,74 @@ namespace AvatarTools.Obfuscation.Validation
             if (test == "islands") Check(report.WrappedIslandMaterials == 1, "Double transform");
             if (test == "alias") Check(f.Item2.sharedMaterial.GetTextureOffset("_BaseMap") == f.Item2.sharedMaterial.mainTextureOffset &&
                 f.Item2.sharedMaterial.GetTexture("_BaseColorMap") == f.Item2.sharedMaterial.mainTexture, "Alias mismatch");
+        }
+
+        private static void ShiftColorLayer(string mode)
+        {
+            var f = ProfileFixture("lilToon", "_MainTex");
+            var settings = f.Item1.GetComponent<AvatarBuildObfuscator>();
+            settings.experimentalIslandLayout = mode != "rotate-only";
+            var m = f.Item3;
+            string layer = mode == "third" ? "3rd" : "2nd", slot = "_Main" + layer + "Tex";
+            var art = Track(UnityEngine.Object.Instantiate(f.Item4));
+            m.SetFloat("_UseMain" + layer + "Tex", 1);
+            m.SetTexture(slot, art);
+            // Keep the primary group fixed. This mask always samples the original main UV.
+            m.SetTexture("_EmissionBlendMask", f.Item4);
+            if (mode == "clamp") art.wrapModeU = TextureWrapMode.Clamp;
+            if (mode == "offset") m.SetTextureOffset(slot, new Vector2(.1f, .3f));
+            if (mode == "decal") m.SetFloat(slot + "IsDecal", 1);
+            if (mode == "scroll") m.SetVector(slot + "_ScrollRotate", new Vector4(.0001f, 0, 0, 0));
+            if (mode == "projection") m.SetFloat(slot + "_UVMode", 1);
+            if (mode == "shared" || mode == "conflict")
+            {
+                m.SetFloat("_UseMain3rdTex", 1);
+                m.SetTexture("_Main3rdTex", art);
+                if (mode == "conflict") m.SetTextureOffset("_Main3rdTex", new Vector2(.2f, .1f));
+            }
+            var initial = art.GetRawTextureData<byte>().ToArray();
+            var source = EditorJsonUtility.ToJson(m);
+            var before = UvPixels(f.Item1);
+            bool shift = mode == "second" || mode == "third" || mode == "shared";
+            if (mode == "second" || mode == "third")
+            {
+                m.SetTexture(slot, Texture2D.blackTexture);
+                var muted = UvPixels(f.Item1);
+                m.SetTexture(slot, art);
+                Check(PixelDifference(before, muted) > 10, "Missing color layer");
+            }
+            var result = Process(f.Item1);
+            var copy = f.Item2.sharedMaterial;
+            Check(result.ShiftedRotationGroups == (mode == "shared" ? 2 : shift ? 1 : 0) &&
+                result.ShiftedRotationTextures == (shift ? 1 : 0) && copy.mainTexture == f.Item4,
+                "Unexpected layer coverage " + result.ShiftedRotationGroups + " " + string.Join(" ", result.Notes));
+            Check(source == EditorJsonUtility.ToJson(m) && initial.SequenceEqual(art.GetRawTextureData<byte>().ToArray()),
+                "Source layer changed");
+            if (mode == "shared" || mode == "conflict")
+                Check(copy.GetTexture(slot) == copy.GetTexture("_Main3rdTex") && result.ReusedUvTextures == 1,
+                    "Shared layer duplicated");
+            if (!shift)
+            {
+                VerifyGroupSlot(m, copy, slot, mode != "decal" && mode != "scroll" && mode != "projection");
+                return;
+            }
+            var output = (Texture2D)copy.GetTexture(slot);
+            var delta = Vector2.one - copy.GetTextureOffset(slot);
+            Check(copy.GetTextureScale(slot) == -Vector2.one && delta != Vector2.zero &&
+                (delta.x == 0 || delta.x == .5f) && (delta.y == 0 || delta.y == .5f), "Layer transform");
+            for (int mip = 0; mip < output.mipmapCount; mip++)
+            {
+                var a = art.GetPixels32(mip);
+                var b = output.GetPixels32(mip);
+                int w = Math.Max(1, art.width >> mip), h = Math.Max(1, art.height >> mip);
+                for (int i = 0; i < a.Length; i++)
+                {
+                    int x = (w - 1 - i % w + (int)(delta.x * w)) % w;
+                    int y = (h - 1 - i / w + (int)(delta.y * h)) % h;
+                    Check(a[i].Equals(b[y * w + x]), "Layer mip " + mip);
+                }
+            }
+            Check(PixelDifference(before, UvPixels(f.Item1)) <= 3, "Layer rendered differently");
         }
 
         private static void ShiftRepeat()

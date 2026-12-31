@@ -64,14 +64,19 @@ namespace AvatarTools.Obfuscation.Editor
                 if (deferred == null) ApplyProfile(family, groups, users);
                 else
                 {
-                    // The on-mesh island pass has priority. Only the supported
-                    // lilToon main sampling group can receive a material-side shift.
+                    // The on-mesh island pass has priority. Static color layers
+                    // have their own final ST and sampler, independent of uvMain.
+                    // Layer masks stay attached to the main sampling group.
                     bool allow = family == "lilToon" && !inputs.SwapMaterials.Contains(material) &&
                         !users.Any(r => inputs.Swaps.Contains(r.transform) || r.HasPropertyBlock() ||
                             inputs.Animated.TryGetValue(r.transform, out var curves) && curves.Any(ChangesShiftContract)) &&
                         !Active(material, ShiftControls);
                     foreach (var group in groups)
-                        cache.Shifts.Include(group, allow && group[0].Property == "_MainTex" && group[0].Texture != null);
+                    {
+                        string property = group[0].Property;
+                        bool color = property == "_MainTex" || property == "_Main2ndTex" || property == "_Main3rdTex";
+                        cache.Shifts.Include(group, allow && color && group[0].Texture != null);
+                    }
                     deferred.Add((family, groups, users));
                 }
             }
