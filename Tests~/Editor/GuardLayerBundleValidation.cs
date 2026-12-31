@@ -17,14 +17,15 @@ namespace AvatarTools.Obfuscation.Validation
         public static string RunLayerBundle(string output)
         {
             results = new Results();
-            Run("Static layer is absent from the serialized Windows bundle", LayerBundle);
+            Run("Static layer is absent from the serialized Windows bundle", () => LayerBundle(false));
+            Run("Mixed resolution layer removed from Windows bundle", () => LayerBundle(true));
             Directory.CreateDirectory(Path.GetDirectoryName(output));
             var json = JsonUtility.ToJson(results, true);
             File.WriteAllText(output, json);
             return json;
         }
 
-        private static void LayerBundle()
+        private static void LayerBundle(bool half)
         {
             if (EditorUserBuildSettings.activeBuildTarget != BuildTarget.StandaloneWindows64)
                 throw new InvalidOperationException("Requires Windows Standalone x64");
@@ -49,10 +50,12 @@ namespace AvatarTools.Obfuscation.Validation
                 AssetDatabase.CreateAsset(mesh, folder + "/SourceMesh.asset");
                 root.AddComponent<MeshFilter>().sharedMesh = mesh;
                 var basis = LayerPixels(false, "second");
-                var layer = LayerPixels(true, "second");
-                layer.SetPixels32(Enumerable.Range(0, 256).Select(i => new Color32((byte)(i * 13),
+                var layer = half ? Track(new Texture2D(8, 8, TextureFormat.RGBA32, true, false)) : LayerPixels(true, "second");
+                layer.filterMode = basis.filterMode;
+                layer.anisoLevel = basis.anisoLevel;
+                layer.SetPixels32(Enumerable.Range(0, half ? 64 : 256).Select(i => new Color32((byte)(i * 13),
                     (byte)(i * 17 + 21), (byte)(i * 7), 149)).ToArray());
-                layer.Apply(false);
+                layer.Apply(half);
                 var original = layer.GetRawTextureData<byte>().Take(128).ToArray();
                 var material = Track(new Material(Shader.Find("lilToon")));
                 AssetDatabase.CreateAsset(basis, folder + "/Base.asset");

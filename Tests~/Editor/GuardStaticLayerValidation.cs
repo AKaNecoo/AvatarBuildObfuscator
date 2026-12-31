@@ -23,6 +23,9 @@ namespace AvatarTools.Obfuscation.Validation
                 Run("Rendered layer: " + mode, () => LayerRender(mode));
             foreach (string mode in new[] { "material", "renderer", "shared", "empty", "excluded", "renamed" })
                 Run("Texture selection: " + mode, () => LayerScope(mode));
+            foreach (string mode in new[] { "base-point", "layer-point", "base-smooth", "layer-smooth", "trilinear", "no-mips",
+                "dxt5", "edge", "base-alpha", "low-alpha", "aspect", "ratio", "chain", "aniso" })
+                Run("Mixed resolution: " + mode, () => MixedLayer(mode));
             Directory.CreateDirectory(Path.GetDirectoryName(output));
             var json = JsonUtility.ToJson(results, true);
             File.WriteAllText(output, json);
@@ -45,6 +48,88 @@ namespace AvatarTools.Obfuscation.Validation
             var report = Process(f.Item1);
             Check(report.TransformedUvMaterials == count && f.Item2.sharedMaterial.mainTextureScale == (count == 1 ? -scale : scale) &&
                 other.sharedMaterial.mainTextureScale == scale && f.Item3.mainTextureScale == scale, "UV scope leaked");
+        }
+
+        private static void MixedLayer(string mode)
+        {
+            var f = UvFixture();
+            var marker = f.Item1.GetComponent<AvatarBuildObfuscator>();
+            marker.bakeStaticLayers = true;
+            marker.experimentalUvTransform = mode == "base-point";
+            bool smallBase = mode.StartsWith("base-", StringComparison.Ordinal);
+            bool point = mode.EndsWith("-point", StringComparison.Ordinal) || mode == "dxt5";
+            bool accept = point || mode == "base-smooth" || mode == "layer-smooth" || mode == "trilinear" || mode == "no-mips";
+            Texture2D Input(bool overlay)
+            {
+                bool small = smallBase != overlay;
+                int w = small ? (mode == "ratio" ? 4 : 8) : 16;
+                int h = mode == "aspect" ? 16 : w;
+                var t = Track(new Texture2D(w, h, TextureFormat.RGBA32, mode != "no-mips" && mode != "low-alpha" && !(small && mode == "chain"), false));
+                t.filterMode = point ? FilterMode.Point : mode == "trilinear" ? FilterMode.Trilinear : FilterMode.Bilinear;
+                t.anisoLevel = mode == "aniso" ? 4 : 1;
+                t.wrapMode = mode == "base-smooth" ? TextureWrapMode.Clamp : TextureWrapMode.Repeat;
+                for (int mip = 0; mip < t.mipmapCount; mip++)
+                {
+                    int width = Math.Max(1, w >> mip);
+                    var pixels = new Color32[width * Math.Max(1, h >> mip)];
+                    for (int i = 0; i < pixels.Length; i++)
+                    {
+                        int x = i % width;
+                        byte value = (byte)(mode == "edge" ? x * 30 : point ? (i % 2) * 64 : Math.Min(x, width - x));
+                        pixels[i] = overlay ? new Color32(218, (byte)(70 + value), (byte)(40 + mip * 20), 128) :
+                            new Color32(20, (byte)(70 + value), 190, (byte)(mode == "base-alpha" && i == 0 ? 0 : 255));
+                        if (mode == "low-alpha") pixels[i] = overlay ?
+                            new Color32(255, 255, 255, (byte)((x & 1) + (i / width & 1))) : new Color32(0, 0, 0, 255);
+                        if (mode == "dxt5") pixels[i] = overlay ? new Color32(255,0,0,255) : new Color32(0,0,255,255);
+                    }
+                    t.SetPixels32(pixels, mip);
+                }
+                t.Apply(false);
+                if (mode == "dxt5") EditorUtility.CompressTexture(t, TextureFormat.DXT5, TextureCompressionQuality.Best);
+                return t;
+            }
+            var basis = Input(false);
+            var layer = Input(true);
+            var m = Track(new Material(Shader.Find("lilToon")));
+            f.Item2.sharedMaterial = m;
+            m.SetFloat("_Cull", 0);
+            m.SetFloat("_AsUnlit", 1);
+            m.SetTexture("_MainTex", basis);
+            m.SetTexture("_Main2ndTex", layer);
+            m.SetFloat("_UseMain2ndTex", 1);
+            string original = EditorJsonUtility.ToJson(m);
+            var before = UvPixels(f.Item1);
+            var report = Process(f.Item1);
+            var actual = f.Item2.sharedMaterial;
+            var result = (Texture2D)actual.GetTexture("_MainTex");
+            Check(report.BakedLayers == (accept ? 1 : 0) && report.DetachedLayers == report.BakedLayers &&
+                (actual.GetTexture("_Main2ndTex") == null) == accept, "Mixed layer " + string.Join(" | ", report.Notes));
+            Check(EditorJsonUtility.ToJson(m) == original && result.width == (accept ? 16 : basis.width) &&
+                result.format == basis.format && result.mipmapCount == (accept ? Math.Max(basis.mipmapCount, layer.mipmapCount) : basis.mipmapCount),
+                "Storage, source or grid mismatch");
+            int difference = PixelDifference(before, UvPixels(f.Item1));
+            Check(difference <= (accept ? 3 : 0), "Mixed layer render difference " + difference);
+            if (!accept) return;
+            Check(report.LayerTextureBytes == result.GetRawTextureData<byte>().Length, "Wrong budget size");
+            if (mode != "layer-point") return;
+            // Reference the same normalized pixel center, independently of the upsizer.
+            for (int mip = 0; mip < result.mipmapCount; mip++)
+            {
+                int side = 16 >> mip, coarse = Math.Max(0, mip - 1);
+                var art = layer.GetPixels32(coarse);
+                var low = basis.GetPixels32(mip);
+                var pixels = result.GetPixels32(mip);
+                for (int i = 0; i < pixels.Length; i++)
+                {
+                    var sample = art[mip == 0 ? (i / side / 2) * 8 + (i % side / 2) : i];
+                    Color a = low[i], b = sample;
+                    bool linear = QualitySettings.activeColorSpace == ColorSpace.Linear;
+                    Color expected = Color.Lerp(linear ? a.linear : a, linear ? b.linear : b, b.a);
+                    Color32 value = linear ? expected.gamma : expected;
+                    Check(Math.Abs(value.g - pixels[i].g) <= 1 && Math.Abs(value.b - pixels[i].b) <= 1 &&
+                        pixels[i].a == low[i].a, "Mixed mip " + mip + " pixel " + i + " got " + pixels[i] + " expected RGB " + value);
+                }
+            }
         }
 
         private static void LayerRender(string mode)
