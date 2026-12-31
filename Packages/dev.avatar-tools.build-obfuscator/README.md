@@ -38,7 +38,7 @@ VRChat Avatar 构建时混淆工具，自动处理 NDMF 构建副本，不覆盖
 
 **合成静态图层**（实验，默认关闭）可将符合条件的 lilToon 2.4.1 第二或第三主色图层合入底图。首次支持 Windows D3D11、同分辨率、普通混合的单个静态图层。动画、共享贴图或采样不兼容时保留原图。
 
-**UV 岛换位**（实验，默认关闭）在 Windows D3D11 上同步移动 UV 和贴图，支持部分 lilToon 2.4.1 与内置 Unlit 材质。局部换位可能串色时，尝试整图循环移位。两种结果在报告中分别计数。不会扩大图集，也不保证每个岛都能单独打乱。
+**UV 岛换位**和**UV 与贴图旋转**均为实验功能，默认关闭。Windows D3D11 下优先移动兼容的 lilToon 2.4.1 或内置 Unlit 网格 UV 和贴图。两项同时开启时，未能换位的部分 lilToon 平铺贴图会在旋转时再水平、垂直或双向平移半幅。报告会列出实际处理数量。
 
 **生成贴图预算** 由三项贴图实验共用，默认 256 MiB，可调至 1–256 MiB。相同输入的旋转结果可跨材质复用。超出预算时只跳过当前组。预算包含中间贴图及各级 Mip，实际下载大小和显存占用请另行检查。
 
@@ -94,7 +94,7 @@ Supports per-build randomization, zero-delta pruning, local audits, authorizatio
 
 **Bake static layers** (experimental, off by default) can combine one eligible second or third lilToon 2.4.1 color layer with the base texture. Requires Windows D3D11, equal dimensions and normal blending. Animated, shared or incompatible inputs are kept.
 
-**UV island shifts** (experimental, off by default) move UVs and textures together on supported lilToon 2.4.1 and built-in Unlit materials on Windows D3D11. If a local swap risks bleeding, ABO tries a whole-texture wrap. The report counts these separately. Atlas dimensions stay the same. Islands may still move together.
+**UV island shifts** and **UV / texture rotation** are experimental and off by default. On Windows D3D11, ABO first tries moving mesh UVs and textures together on supported lilToon 2.4.1 and built-in Unlit materials. With both options enabled, eligible repeating lilToon textures that did not move can rotate with a half-tile shift along U, V or both. See the build report for counts.
 
 **Texture budget** is shared by the three texture experiments (1–256 MiB, default 256). Materials can reuse a rotation of the same input. Groups that exceed the remaining budget are skipped. The budget includes intermediate textures and all mip levels. Check download size and GPU memory separately.
 
@@ -150,7 +150,7 @@ VRChat アバターのビルド時難読化ツールです。NDMF がコピー�
 
 **静的レイヤーを統合**（実験、既定で無効）は lilToon 2.4.1 のメインカラー第2層または第3層のうち、条件を満たす1層をベース画像に統合します。Windows D3D11、同じ解像度、通常合成が必要です。アニメーション、共有画像、非対応の設定では元の画像を保持します。
 
-**UV アイランドの移動**（実験、既定で無効）は Windows D3D11 で一部の lilToon 2.4.1 と組み込み Unlit の UV と画像を一緒に移動します。色にじみの恐れがあるときは画像全体の循環移動を試し、部分交換とは別に集計します。画像サイズは変えません。複数の島がまとまって移動する場合があります。
+**UV アイランドの移動**と**UV・テクスチャ回転**は実験機能で、初期設定では無効です。Windows D3D11 では、対応する lilToon 2.4.1 と組み込み Unlit のメッシュ UV と画像を先に移動します。両方を有効にすると、移動できなかった一部の lilToon の繰り返し画像を、回転時に縦・横または両方向に半タイルずらします。処理件数はビルドレポートで確認できます。
 
 **生成テクスチャ予算** は3つのテクスチャ実験で共有します（1～256 MiB、既定値 256）。同じ入力の回転結果はマテリアル間で再利用します。予算を超えたグループのみスキップします。中間出力と全ミップを含むため、ダウンロードサイズと実際の VRAM 使用量は別途ご確認ください。
 

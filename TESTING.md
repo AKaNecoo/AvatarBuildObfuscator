@@ -1,5 +1,13 @@
 # Testing and validation
 
+## 0.9.1-beta.1
+
+Windows x64, Unity 6000.0.67f1, Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. The unpacked VPM package passed 781 cases across 27 suites in each of Gamma and Linear. The pre-suite inspector check logged the known Unity TextCore font atlas assertion once per color space. Tests cover per-mip GPU samples, shared textures, shader transforms, outline maps, ID masks, fur and a local AssetBundle round trip. VRChat client behavior remains unverified for this release.
+
+- Seven new outline checks failed before the sampler fix and passed after it. They cover UV0 and alternate channels, animation, property overrides and three outline variants.
+- A local replay applied 62 historical material property sets to the stock lilToon shader on simple single-triangle meshes. With only rotation, 48 unique textures were transformed. With both experiments enabled, 42 of those also shifted. Both runs generated 93,673,656 bytes of texture payload, with seven reuses. This measures generated mip data, not download size or peak memory.
+- In that replay, 17 main texture slots qualified. None of their top-level pixel arrays matched rotation alone for the first tested seed. Three of the 17 matched between the first two shifted seeds. Each of three shifted runs checked 487,424 GPU sample locations across mip levels. These counts describe this fixture only. A shift can be undone, and the replay does not cover a full client session.
+
 ## 0.9.0
 
 The stable package uses the same code, defaults and Unity asset GUIDs as 0.9.0-beta.11. Only the package version and release URLs changed.
