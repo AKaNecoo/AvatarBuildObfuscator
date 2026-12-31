@@ -1,11 +1,14 @@
 ## 中文
 
-- UV 岛换位新增中间半幅和两侧四分之一区域，减少只能整图移动的情况。
+- 实验贴图旋转新增对部分 lilToon 和 Poiyomi 静态发光图与遮罩的支持。
+- 保护换装时跨槽使用的材质，避免动画覆盖贴图补偿。
 
 ## English
 
-- UV island shifts can now use the center half or an outer quarter of the texture.
+- Rotate eligible static emission maps and masks on lilToon and Poiyomi.
+- Keep sampling intact for materials swapped into another slot.
 
 ## 日本語
 
-- UV アイランドの局所移動に中央半分と両端の4分の1の領域を追加しました。
+- lilToon と Poiyomi の一部の静的な発光マップとマスクを個別に回転できるようになりました。
+- 着せ替えで別のスロットに入るマテリアルのサンプリングを保持します。

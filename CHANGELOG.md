@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.1-beta.4 — 2026-12-31
+
+- Rotate eligible static emission maps and masks independently on lilToon 2.4.1 and unlocked Poiyomi Toon 10.0.27. Reuse compatible shared outputs and respect the sampler used by each slot.
+- Preserve material sampling when animation can introduce another renderer or slot with its own overrides.
+
 ## 0.9.1-beta.3 — 2026-12-31
 
 - Try the center half and outer quarters for local UV island shifts when neither original half split is safe. Keep the same seam clearance, block alignment and coarse mip checks.
