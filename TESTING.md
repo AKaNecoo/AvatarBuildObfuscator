@@ -1,5 +1,11 @@
 # Testing and validation
 
+## 0.9.1-beta.4
+
+The unpacked VPM candidate passed 375 cases in 9 suites per color space (Gamma and Linear) on Windows x64, Unity 6000.0.67f1, Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4.
+
+The sampling-group suite covers static emission maps and masks on two lilToon 2.4.1 layers and four Poiyomi Toon 10.0.27 layers. Each positive fixture checks the visibility of both inputs before comparing the processed image, mip data, texture transforms and original material. Additional fixtures cover a shared mask, sampling exclusions, scope and animated inputs. This does not verify locked Poiyomi variants, custom forks or VRChat client rendering.
+
 ## 0.9.1-beta.3
 
 The unpacked VPM candidate passed 231 cases in 6 suites per color space (Gamma and Linear) on Windows x64, Unity 6000.0.67f1, Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4.

@@ -48,7 +48,7 @@ VRChat Avatar 构建时混淆工具，自动处理 NDMF 构建副本，不覆盖
 
 **原创溯源** 默认关闭。开启「嵌入交付水印」后，填写制作者或沿用权利人，上传前核对 SDK 昵称。确认上传构建后，两项名称会随模型公开，代传会记录你的账号。Play 和本地测试跳过。可用「读取模型中的交付信息」检查构建副本或已导入模型。水印可被修改或删除，无法证明身份或泄露责任。
 
-实验旋转支持部分 lilToon 2.4.1、Poiyomi 10.0.27、UnlitWF 2.14.0，以及已验证的 NonToon 0.3.0 默认单贴图配置。具体范围见仓库兼容说明。即使主贴图无法旋转，符合条件的 lilToon 第二、第三层贴图和 Poiyomi 透明遮罩、细节贴图也能独立处理。
+实验旋转支持部分 lilToon 2.4.1、Poiyomi 10.0.27、UnlitWF 2.14.0，以及已验证的 NonToon 0.3.0 默认单贴图配置。具体范围见仓库兼容说明。即使主贴图保留，符合条件的 lilToon 第二、第三层贴图和 Poiyomi 透明遮罩、细节贴图仍可独立旋转。两者的部分静态发光贴图和遮罩也支持独立旋转。
 
 混淆可能增加 Avatar 的下载大小，增幅因模型和选项而异；实验性贴图旋转可能进一步增大体积。上传前请查看 SDK 构建统计。
 
@@ -104,7 +104,7 @@ Supports per-build randomization, zero-delta pruning, local audits, authorizatio
 
 **Delivery watermark** is off by default. Enter the creator or reuse the rights holder, then check the SDK display name. A confirmed upload build makes both names public. Uploading for someone else records your account. Play and local tests skip the watermark. Use **Inspect a built avatar** on a build copy or imported model. Marks can be changed or removed and cannot prove identity or responsibility for a leak.
 
-Experimental rotation covers selected lilToon 2.4.1, Poiyomi 10.0.27 and UnlitWF 2.14.0 configurations, plus the reviewed NonToon 0.3.0 default single-texture setup; see the repository compatibility matrix. Eligible lilToon second and third layers and Poiyomi alpha masks and detail maps can rotate independently when the main texture is retained.
+Experimental rotation covers selected lilToon 2.4.1, Poiyomi 10.0.27 and UnlitWF 2.14.0 configurations, plus the reviewed NonToon 0.3.0 default single-texture setup; see the repository compatibility matrix. Eligible lilToon second and third layers, Poiyomi alpha masks and detail maps can rotate independently. Both shaders also support selected static emission maps and masks, even when the main texture stays unchanged.
 
 Obfuscation may increase the avatar's download size; the amount depends on the model and enabled options. Experimental texture rotation may increase it further. Check the SDK build statistics before uploading.
 
@@ -160,7 +160,7 @@ VRChat アバターのビルド時難読化ツールです。NDMF がコピー�
 
 **納品情報** は既定で無効です。制作者名を入力するか権利者名を使用し、SDK の表示名を確認してください。アップロード用ビルドと確認できた場合のみ両方の名前が公開されます。代理投稿では自分のアカウントが記録されます。Play とローカルテストは対象外です。**モデルの納品情報を確認** でビルドコピーや導入済みモデルを確認できます。透かしは改変・削除でき、本人や流出の責任を証明できません。
 
-実験的な回転は lilToon 2.4.1・Poiyomi 10.0.27・UnlitWF 2.14.0 の一部設定と、検証済みの NonToon 0.3.0 標準・単一テクスチャ設定に対応します。詳細はリポジトリの対応表をご確認ください。メインテクスチャを保持する場合も、条件を満たす lilToon の第 2・第 3 レイヤーや Poiyomi のアルファマスクとディテールマップは個別に回転できます。
+実験的な回転は lilToon 2.4.1・Poiyomi 10.0.27・UnlitWF 2.14.0 の一部設定と、検証済みの NonToon 0.3.0 標準・単一テクスチャ設定に対応します。詳細はリポジトリの対応表をご確認ください。メインテクスチャを保持する場合も、対象の lilToon 第2・第3レイヤーや Poiyomi のアルファマスクとディテールマップを個別に回転できます。両シェーダーの静的な発光マップとマスクも一部対応しています。
 
 難読化によりアバターのダウンロードサイズが増える場合があります。増加量はモデルや設定によって異なり、実験的なテクスチャ回転でさらに増える場合があります。アップロード前に SDK のビルド統計をご確認ください。
 
