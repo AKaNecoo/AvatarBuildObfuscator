@@ -30,7 +30,7 @@ namespace AvatarTools.Obfuscation.Editor
             report.TextureBudgetBytes = settings.TextureBudgetBytes;
             var inputs = new UvInputs(renderers);
             if (inputs.Materials.Count == 0) return;
-            IndexMaterialCurves(inputs);
+            IndexMaterialCurves(inputs, renderers);
             if (settings.LimitTextures && !inputs.Materials.Any(m => TextureTarget(m, inputs.Users[m])))
             { report.Note("重点贴图保护：没有匹配的材质或共享使用者未全部选中"); return; }
             if (settings.BakeLayers) BakeLayers(inputs);

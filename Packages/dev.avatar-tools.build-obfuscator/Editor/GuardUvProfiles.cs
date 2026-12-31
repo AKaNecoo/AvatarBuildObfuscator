@@ -40,6 +40,8 @@ namespace AvatarTools.Obfuscation.Editor
                 if (!owned.Contains(material) || laidOutMaterials != null && laidOutMaterials.Contains(material)) continue;
                 var users = inputs.Users[material];
                 if (!TextureTarget(material, users)) continue;
+                if (inputs.ExtraSwapUsers.Contains(material))
+                { report.Note("实验 UV：换入不同材质槽的共享材质保留，避免动画或属性块覆盖采样补偿"); continue; }
                 if (unknownDriver && users.Any(r => settings.ModeFor(r) == ProtectionMode.Conservative))
                 { report.Note("实验 UV：共享材质包含保守子树且存在未知驱动，保留"); continue; }
                 string family, reason;
@@ -334,6 +336,7 @@ namespace AvatarTools.Obfuscation.Editor
             internal bool HasMaterialCurves;
             internal readonly HashSet<Transform> Swaps = new HashSet<Transform>();
             internal readonly HashSet<Material> SwapMaterials = new HashSet<Material>();
+            internal readonly HashSet<Material> ExtraSwapUsers = new HashSet<Material>();
             internal bool UnresolvedMaterialCurve;
 
             internal UvInputs(RendererIndex renderers)
@@ -354,7 +357,7 @@ namespace AvatarTools.Obfuscation.Editor
             }
         }
 
-        private void IndexMaterialCurves(UvInputs inputs)
+        private void IndexMaterialCurves(UvInputs inputs, RendererIndex renderers)
         {
             foreach (var site in clips)
             {
@@ -372,22 +375,37 @@ namespace AvatarTools.Obfuscation.Editor
                     inputs.HasMaterialCurves = true;
                     string path = MapPath(binding.path, site.Root);
                     var target = path.Length == 0 ? site.Root : site.Root.Find(path);
-                    if ((settings.BakeLayers || settings.LayoutUv) && (target == null || AmbiguousShapePath(target)))
+                    bool unresolved = target == null || AmbiguousShapePath(target);
+                    if (unresolved)
                         inputs.UnresolvedMaterialCurve = true;
                     if (objectCurve && property.StartsWith("m_Materials.Array.data[", StringComparison.Ordinal) &&
                         property.EndsWith("]", StringComparison.Ordinal))
                     {
                         var keys = AnimationUtility.GetObjectReferenceCurve(site.Clip, binding);
-                        if (settings.BakeLayers || settings.LayoutUv)
+                        inputs.Swaps.Add(target);
+                        // A clip may introduce a new consumer after the initial renderer
+                        // snapshot. Its indexed overrides, exclusions and ST curves have
+                        // not been checked for the incoming material. Keep that material.
+                        Material initial = null;
+                        const string prefix = "m_Materials.Array.data[";
+                        if (!unresolved && int.TryParse(property.Substring(prefix.Length, property.Length - prefix.Length - 1), out int index))
                         {
-                            inputs.Swaps.Add(target);
-                            foreach (var key in keys)
-                                if (key.value is Material swap)
-                                {
-                                    inputs.SwapMaterials.Add(swap);
-                                    if (sharedAssets.TryGetValue(swap, out var mapped) && mapped is Material copy)
-                                        inputs.SwapMaterials.Add(copy);
-                                }
+                            var targets = target.GetComponents<Renderer>();
+                            if (targets.Length == 1)
+                            {
+                                var slots = renderers.Materials(targets[0]);
+                                if ((uint)index < (uint)slots.Length) initial = slots[index];
+                            }
+                        }
+                        foreach (var key in keys)
+                        {
+                            if (!(key.value is Material swap)) continue;
+                            inputs.SwapMaterials.Add(swap);
+                            var resolved = sharedAssets.TryGetValue(swap, out var mapped) && mapped is Material copy ? copy : swap;
+                            inputs.SwapMaterials.Add(resolved);
+                            if (initial == resolved) continue;
+                            inputs.ExtraSwapUsers.Add(swap);
+                            inputs.ExtraSwapUsers.Add(resolved);
                         }
                         if (keys.All(k => k.value == null || k.value is Material)) return;
                     }

@@ -184,6 +184,8 @@ namespace AvatarTools.Obfuscation.Validation
             Run("Locked Poiyomi retains both emission slots", () => EmissionGroup(false, "", "locked"));
             Run("lilToon animated emission projection retains both slots", () => EmissionGroup(true, "", "animated-uv"));
             Run("lilToon and Poiyomi share one rotated mask within scope", SharedEmissionMask);
+            Run("Swap adds an animated UV consumer", () => EmissionGroup(true, "", "swap-st"));
+            Run("Swap adds an indexed block consumer", () => EmissionGroup(false, "", "swap-block"));
             Run("lilToon standard layer sampling", () => ProfileRendering("lilToon", "_MainTex"));
             Run("Poiyomi standard sampling", () => ProfileRendering(".poiyomi/Poiyomi Toon", "_MainTex"));
             Run("lilToon unsupported compressed mip layout", ProfileCompressedLayout);
@@ -351,6 +353,25 @@ namespace AvatarTools.Obfuscation.Validation
                 other.sharedMaterial = m;
                 f.Item1.GetComponent<AvatarBuildObfuscator>().excludeUvRenderers = new Renderer[] { other };
             }
+            bool swap = mode == "swap-st" || mode == "swap-block";
+            if (swap)
+            {
+                var extra = Renderer(f.Item1, "Receiver", Mesh());
+                extra.sharedMaterial = Track(new Material(Shader.Find("Unlit/Texture")));
+                var clip = Track(new AnimationClip());
+                AnimationUtility.SetObjectReferenceCurve(clip, EditorCurveBinding.PPtrCurve("Receiver", typeof(SkinnedMeshRenderer),
+                    "m_Materials.Array.data[0]"), new[] { new ObjectReferenceKeyframe { time = 0, value = m } });
+                if (mode == "swap-st")
+                    AnimationUtility.SetEditorCurve(clip, EditorCurveBinding.FloatCurve("Receiver", typeof(SkinnedMeshRenderer),
+                        "material." + map + "_ST.x"), AnimationCurve.Constant(0, 1, .78f));
+                else
+                {
+                    var values = new MaterialPropertyBlock();
+                    values.SetVector(map + "_ST", Vector4.one);
+                    extra.SetPropertyBlock(values, 0);
+                }
+                Controller(f.Item1, clip);
+            }
             Color32[] before = null;
             if (mode == "visible")
             {
@@ -368,7 +389,13 @@ namespace AvatarTools.Obfuscation.Validation
             var uv = f.Item2.sharedMesh.uv;
             var report = Process(f.Item1);
             var copy = f.Item2.sharedMaterial;
-            bool blocked = mode == "animated" || mode == "animated-uv" || mode == "block" || mode == "locked" || mode == "excluded";
+            if (swap)
+            {
+                var clip = f.Item1.GetComponent<Animator>().runtimeAnimatorController.animationClips.Single();
+                var binding = AnimationUtility.GetObjectReferenceCurveBindings(clip).Single();
+                Check(AnimationUtility.GetObjectReferenceCurve(clip, binding).Single().value == copy, "Lost swapped material identity");
+            }
+            bool blocked = swap || mode == "animated" || mode == "animated-uv" || mode == "block" || mode == "locked" || mode == "excluded";
             bool rotateMap = !blocked && mode != "map-pan" && mode != "projection" && mode != "center" && (lil || mode != "mirror-once");
             bool rotateMask = !blocked && mode != "mask-pan" && mode != "mirror-once";
             VerifyGroupSlot(m, copy, "_MainTex", false);
