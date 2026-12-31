@@ -1,11 +1,11 @@
 ## 中文
 
-- 实验静态图层合成支持部分宽高相差一倍的底图和图层，保留较大尺寸。
+- UV 岛换位新增中间半幅和两侧四分之一区域，减少只能整图移动的情况。
 
 ## English
 
-- Experimental static baking now supports eligible 2× size differences in either direction.
+- UV island shifts can now use the center half or an outer quarter of the texture.
 
 ## 日本語
 
-- 実験的な静的レイヤー統合で、縦横がともに2倍の画像にも条件付きで対応しました。
+- UV アイランドの局所移動に中央半分と両端の4分の1の領域を追加しました。
