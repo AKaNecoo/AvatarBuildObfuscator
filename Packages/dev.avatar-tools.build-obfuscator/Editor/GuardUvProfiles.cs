@@ -120,6 +120,14 @@ namespace AvatarTools.Obfuscation.Editor
                 { reason = "发光遮罩坐标受lilToon全局编译优化切换影响"; return null; }
                 AddSlot(plan, material, "_MainTex", UvCompensation.Primary);
                 AddSlot(plan, material, "_OutlineTex", UvCompensation.Primary);
+                // The vertex pass reads the width mask from the main UV, not the
+                // outline color UV. The direction map can select UV1, UV2 or UV3.
+                if (name.EndsWith("Outline", StringComparison.Ordinal))
+                {
+                    AddSlot(plan, material, "_OutlineWidthMask", UvCompensation.None);
+                    if (!Active(material, "_OutlineVectorUVMode"))
+                        AddSlot(plan, material, "_OutlineVectorTex", UvCompensation.None);
+                }
                 foreach (string property in new[] { "_MainColorAdjustMask", "_Main2ndBlendMask", "_Main3rdBlendMask", "_ShadowStrengthMask",
                     "_ShadowBlurMask", "_ShadowBorderMask", "_ShadowColorTex", "_Shadow2ndColorTex", "_Shadow3rdColorTex", "_RimShadeMask" })
                     if (!(material.GetFloat("_ShadowColorType") == 1 && property.EndsWith("ColorTex", StringComparison.Ordinal)))
@@ -232,6 +240,8 @@ namespace AvatarTools.Obfuscation.Editor
         private static bool LilScalarSafe(Material material, string property, ShaderPropertyType type)
         {
             if (type != ShaderPropertyType.Float && type != ShaderPropertyType.Range && type != ShaderPropertyType.Int) return false;
+            if (property == "_OutlineVectorUVMode" && material.HasProperty("_OutlineVectorTex") &&
+                material.GetTexture("_OutlineVectorTex") != null) return false;
             if (property.StartsWith("_Main2ndTex", StringComparison.Ordinal) ||
                 property.StartsWith("_Main3rdTex", StringComparison.Ordinal)) return false;
             // These controls can invalidate the reviewed texture-coordinate/compile-branch

@@ -287,6 +287,8 @@ namespace AvatarTools.Obfuscation.Validation
         public static string RunShaders(string output)
         {
             results = new Results();
+            foreach (string scenario in new[] { "uv0", "uv1", "animated", "override" })
+                Run("Outline vertex maps " + scenario, () => OutlineMapCase(scenario));
             foreach (string name in new[] { "lilToon", "Hidden/lilToonOutline", "Hidden/lilToonCutout", "Hidden/lilToonTransparent",
                 "Hidden/lilToonCutoutOutline", "Hidden/lilToonTransparentOutline" })
             {
@@ -378,6 +380,53 @@ namespace AvatarTools.Obfuscation.Validation
             }
             if (shaderName.StartsWith("UnlitWF/")) { material.SetFloat("_TX2_Enable", 1); material.EnableKeyword("_TX2_ENABLE"); material.SetFloat("_CullMode", 0); }
             return Tuple.Create(fixture.Item1, fixture.Item2, material, fixture.Item4);
+        }
+
+        private static void OutlineMapCase(string scenario)
+        {
+            var f = UvFixture();
+            f.Item1.GetComponent<AvatarBuildObfuscator>().renameAssets = false;
+            var m = Track(new Material(Shader.Find("Hidden/lilToonOutline")));
+            var width = Track(UnityEngine.Object.Instantiate(f.Item4));
+            var vector = Track(UnityEngine.Object.Instantiate(f.Item4));
+            f.Item2.sharedMaterial = m;
+            m.mainTexture = f.Item4;
+            m.SetTexture("_OutlineWidthMask", width);
+            m.SetTexture("_OutlineVectorTex", vector);
+            m.SetFloat("_OutlineVectorUVMode", scenario == "uv1" ? 1 : 0);
+            if (scenario == "animated")
+            {
+                var clip = Track(new AnimationClip());
+                AnimationUtility.SetEditorCurve(clip,
+                    EditorCurveBinding.FloatCurve("Body", typeof(SkinnedMeshRenderer), "material._OutlineVectorUVMode"),
+                    AnimationCurve.Linear(0, 0, 1, 1));
+                Controller(f.Item1, clip);
+            }
+            if (scenario == "override")
+            {
+                var block = new MaterialPropertyBlock();
+                block.SetFloat("_OutlineVectorUVMode", 2);
+                f.Item2.SetPropertyBlock(block);
+            }
+            var original = EditorJsonUtility.ToJson(m);
+            var result = Process(f.Item1);
+            var copy = f.Item2.sharedMaterial;
+            Check(original == EditorJsonUtility.ToJson(m), "Mutated outline source");
+            if (scenario == "animated" || scenario == "override")
+            {
+                Check(result.TransformedUvTextures == 0 && copy.mainTexture == f.Item4, "Dynamic UV selection was ignored");
+                return;
+            }
+            Check(result.TransformedUvTextures == (scenario == "uv1" ? 2 : 3), "Wrong outline map count");
+            var moved = (Texture2D)copy.GetTexture("_OutlineWidthMask");
+            var mappedVector = (Texture2D)copy.GetTexture("_OutlineVectorTex");
+            Check(moved != width && (mappedVector == vector) == (scenario == "uv1"), "Wrong UV channel");
+            for (int mip = 0; mip < width.mipmapCount; mip++)
+            {
+                Check(moved.GetPixels32(mip).Reverse().SequenceEqual(width.GetPixels32(mip)), "Wrong outline width");
+                if (scenario == "uv0") Check(mappedVector.GetPixels32(mip).Reverse().SequenceEqual(vector.GetPixels32(mip)),
+                    "Wrong outline direction");
+            }
         }
 
         private static void ProfileRendering(string shader, string property, bool compressed = false)
