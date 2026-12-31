@@ -1,14 +1,14 @@
 ## 中文
 
-- 新增五种快速配置、预设预览和可选交付水印。
-- 扩展贴图与形变处理，加入本地缓存和贴图预算。改善骨骼重排兼容性。
+- 同时开启两项 UV 实验时，部分 lilToon 贴图可在旋转时随机平移半幅。
+- 修正描边贴图对齐，保留依赖顶点编号的遮罩和毛发效果。
 
 ## English
 
-- Add five profiles, preset previews and optional delivery watermarks.
-- Expand texture and BlendShape processing, add local caching and texture budgets, and improve skinning compatibility.
+- Enable both UV experiments to add seeded half-tile shifts to eligible lilToon rotations.
+- Align outline maps and protect vertex-dependent masks and fur.
 
 ## 日本語
 
-- 5 種類のクイック設定、プリセットのプレビュー、任意の納品用透かしを追加しました。
-- テクスチャと BlendShape の処理を拡張し、ローカルキャッシュとテクスチャの容量制限を追加しました。ボーン並べ替えの互換性を改善しました。
+- UV 実験機能を両方有効にすると、対応する lilToon 画像を回転時にランダムな方向へ半タイルずらします。
+- 輪郭線のマップのずれを修正し、頂点番号を使うマスクとファーを保護します。

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.1-beta.1 — 2026-12-31
+
+- Combine rotation with seeded half-tile shifts on eligible repeating lilToon main maps and masks when both UV experiments are enabled. Shared sampling groups agree on one result.
+- Keep outline width and direction maps aligned, preserve very slow scrolling, and protect UV0-based ID masks and UDIM discard.
+- Retain vertex order for recognized ID masks and randomized fur, including animated inputs, material overrides and shared meshes.
+
 ## 0.9.0 — 2026-12-30
 
 - Preview saved presets and five built-in profiles before applying them. Personal settings and local references stay in place.
