@@ -300,6 +300,7 @@ namespace AvatarTools.Obfuscation.Validation
             Run("NonToon compressed base texture preserves rendered sampling", () => NonToonSimpleRendering(true));
             Run("NonToon non-default texture remains unchanged", NonToonPreserved);
             Run("UnlitWF independent second layer", () => ProfileRendering("UnlitWF/WF_UnToon_Opaque", "_TX2_MainTex"));
+            Run("Retain very slow texture scrolling", () => ProfilePreserve("slow"));
             Run("lilToon unreadable compressed material renders identically", () => ProfileRendering("lilToon", "_MainTex", true));
             Run("Poiyomi unreadable compressed material renders identically", () => ProfileRendering(".poiyomi/Poiyomi Toon", "_MainTex", true));
             Run("Poiyomi locked material retains texture coordinates", () => PoiyomiPreserved("_ShaderOptimizerEnabled"));
@@ -554,6 +555,7 @@ namespace AvatarTools.Obfuscation.Validation
             if (reason == "excluded") f.Item1.GetComponent<AvatarBuildObfuscator>().excludeUvRenderers = new Renderer[] { f.Item2 };
             if (reason == "property-block") { var block = new MaterialPropertyBlock(); block.SetFloat("_UseParallax", 1); f.Item2.SetPropertyBlock(block); }
             if (reason == "mirror-once") f.Item4.wrapMode = TextureWrapMode.MirrorOnce;
+            if (reason == "slow") f.Item3.SetVector("_MainTex_ScrollRotate", new Vector4(.000005f, 0, 0, 0));
             if (reason == "scroll") f.Item3.SetVector("_MainTex_ScrollRotate", new Vector4(.1f, 0, 0, 0));
             if (reason == "parallax") f.Item3.SetFloat("_UseParallax", 1);
             if (reason == "emission-mask") f.Item3.SetTexture("_EmissionBlendMask", f.Item4);

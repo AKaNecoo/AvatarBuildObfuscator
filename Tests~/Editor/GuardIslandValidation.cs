@@ -17,7 +17,7 @@ namespace AvatarTools.Obfuscation.Validation
             results = new Results();
             foreach (var test in new[] { "local", "tail", "vertical", "horizontal", "flat", "no-mips", "collider", "linked", "custom-uv", "global", "negative-bias", "seam", "unlit", "rotate", "off", "empty",
                 "selected", "shared", "partial", "excluded", "animated", "swap", "outside", "block", "clamp", "alias",
-                "reused", "layer", "one", "offset", "unreadable", "extra", "multi", "unknown", "normal", "blend" })
+                "reused", "layer", "one", "udim", "udim-pixel", "uv-id", "offset", "unreadable", "extra", "multi", "unknown", "normal", "blend" })
                 Run("Island layout: " + test, () => IslandCase(test));
             foreach (var format in new[] { TextureFormat.RGBA32, TextureFormat.RGB24, TextureFormat.DXT1,
                 TextureFormat.DXT5, TextureFormat.BC4, TextureFormat.BC5 })
@@ -114,6 +114,9 @@ namespace AvatarTools.Obfuscation.Validation
             if (test == "block") { var b = new MaterialPropertyBlock(); b.SetFloat("_Foo", 1); skin.SetPropertyBlock(b); }
             if (test == "alias") { m.SetTexture("_BaseMap", t); m.SetTexture("_BaseColorMap", t); }
             if (test == "layer") m.SetFloat("_UseMain2ndTex", 1);
+            if (test == "udim") m.SetFloat("_UDIMDiscardCompile", 1);
+            if (test == "udim-pixel") m.SetFloat("_UDIMDiscardMode", 1);
+            if (test == "uv-id") m.SetFloat("_IDMaskFrom", 0);
             if (test == "extra") m.SetTexture("_EmissionMap", t);
             if (test == "normal") m.SetTexture("_BumpMap", IslandImageInput("global"));
             if (test == "blend") m.SetTexture("_MatCapBlendMask", IslandImageInput("tail"));

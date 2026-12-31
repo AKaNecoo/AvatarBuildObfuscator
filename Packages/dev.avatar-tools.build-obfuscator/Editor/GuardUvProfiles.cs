@@ -199,7 +199,7 @@ namespace AvatarTools.Obfuscation.Editor
         private static bool Active(Material material, params string[] properties)
             => properties.Any(p => material.HasProperty(p) && material.GetFloat(p) != 0);
         private static bool VectorActive(Material material, string property)
-            => material.HasProperty(property) && material.GetVector(property) != Vector4.zero;
+            => material.HasProperty(property) && !material.GetVector(property).Equals(Vector4.zero);
         private static bool VectorXActive(Material material, params string[] properties)
             => properties.Any(p => material.HasProperty(p) && material.GetVector(p).x != 0);
 

@@ -134,7 +134,8 @@ namespace AvatarTools.Obfuscation.Editor
                     !StandardLilPass(m.shader, out _) ||
                     Active(m, "_UseMain2ndTex", "_UseMain3rdTex", "_UseEmission", "_UseEmission2nd", "_UseBump2ndMap",
                         "_UseMatCapCustomNormal", "_UseMatCap2ndCustomNormal", "_UseBacklight", "_ShiftBackfaceUV",
-                        "_UseUDIMDiscard", "_UseDissolve", "_UseEncryption") ||
+                        "_UDIMDiscardCompile", "_UDIMDiscardMode", "_UseDissolve", "_UseEncryption") ||
+                    m.HasProperty("_IDMaskFrom") && m.GetFloat("_IDMaskFrom") == 0 ||
                     !m.GetVector("_MainTex_ScrollRotate").Equals(Vector4.zero)) return null;
             }
             var slots = new Dictionary<string, Texture2D>();
