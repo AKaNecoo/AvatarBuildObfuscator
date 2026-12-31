@@ -46,7 +46,8 @@ namespace AvatarTools.Obfuscation.Editor
                 var groups = new List<List<UvSlot>>();
                 try
                 {
-                    var primary = ProfilePlan(material, groups, out family, out reason);
+                    var primary = ProfilePlan(material, groups, out family, out reason,
+                        !unknownDriver && !inputs.UnresolvedMaterialCurve);
                     if (primary != null) groups.Insert(0, primary);
                 }
                 catch (InvalidOperationException)
@@ -111,7 +112,45 @@ namespace AvatarTools.Obfuscation.Editor
             IndependentSlot(groups, material, tex);
         }
 
-        private List<UvSlot> ProfilePlan(Material material, List<List<UvSlot>> groups, out string family, out string reason)
+        // Point samples at exact texel boundaries and asymmetric addressing do not
+        // commute with a half-turn. Check the actual sampler, not just the image.
+        private static bool EmissionSampler(Texture sampler) => sampler is Texture2D &&
+            sampler.filterMode != FilterMode.Point && sampler.wrapModeU != TextureWrapMode.MirrorOnce &&
+            sampler.wrapModeV != TextureWrapMode.MirrorOnce;
+
+        private static void LilEmission(List<List<UvSlot>> groups, Material material, string layer, bool keepMain)
+        {
+            if (!Active(material, "_UseEmission" + layer)) return;
+            string prefix = "_Emission" + layer;
+            string map = prefix + "Map", mask = prefix + "BlendMask";
+            var main = material.GetTexture("_MainTex");
+            var image = material.GetTexture(map);
+            // Do not generate a second copy of a texture that must stay on the main slot.
+            if ((!keepMain || image != main) && EmissionSampler(image) && !VectorActive(material, map + "_ScrollRotate") &&
+                !Active(material, map + "_UVMode", prefix + "ParallaxDepth"))
+                IndependentSlot(groups, material, map);
+
+            // LIL_FEATURE_ANIMATE_EMISSION_MASK_UV chooses uv0 or uvMain. Both
+            // branches apply the mask's own ST last when ScrollRotate is zero.
+            // The input is unchanged only because the main group is retained.
+            if (keepMain && EmissionSampler(main) && material.GetTexture(mask) != main &&
+                !VectorActive(material, mask + "_ScrollRotate"))
+                IndependentSlot(groups, material, mask);
+        }
+
+        private static void PoiyomiEmission(List<List<UvSlot>> groups, Material material, string layer)
+        {
+            if (!Active(material, "_EnableEmission" + layer)) return;
+            string map = "_EmissionMap" + layer, mask = "_EmissionMask" + layer;
+            // Center Out ignores the map offset. Its mask still uses ordinary poiUV.
+            if (!Active(material, "_EmissionCenterOutEnabled" + layer, map + "UV") && !VectorActive(material, map + "Pan"))
+                IndependentSlot(groups, material, map);
+            if (!Active(material, mask + "UV") && !VectorActive(material, mask + "Pan"))
+                IndependentSlot(groups, material, mask);
+        }
+
+        private List<UvSlot> ProfilePlan(Material material, List<List<UvSlot>> groups, out string family, out string reason,
+            bool allowEmission = false)
         {
             family = null; reason = null;
             var shader = material.shader;
@@ -134,11 +173,17 @@ namespace AvatarTools.Obfuscation.Editor
                 LilLayer(groups, material, "3rd");
                 if (VectorActive(material, "_MainTex_ScrollRotate") || VectorActive(material, "_OutlineTex_ScrollRotate") ||
                     Active(material, "_UseParallax", "_UsePOM", "_UseAudioLink", "_UseGlitter") ||
-                    VectorXActive(material, "_DissolveParams", "_Main2ndDissolveParams", "_Main3rdDissolveParams") ||
-                    VectorActive(material, "_EmissionBlendMask_ScrollRotate") || VectorActive(material, "_Emission2ndBlendMask_ScrollRotate"))
+                    VectorXActive(material, "_DissolveParams", "_Main2ndDissolveParams", "_Main3rdDissolveParams"))
                 { reason = "滚动/旋转、视差、AudioLink、Glitter或溶解契约"; return null; }
-                if (Active(material, "_UseEmission") && material.GetTexture("_EmissionBlendMask") != null ||
-                    Active(material, "_UseEmission2nd") && material.GetTexture("_Emission2ndBlendMask") != null)
+                bool keepMain = Active(material, "_UseEmission") && material.GetTexture("_EmissionBlendMask") != null ||
+                    Active(material, "_UseEmission2nd") && material.GetTexture("_Emission2ndBlendMask") != null ||
+                    VectorActive(material, "_EmissionBlendMask_ScrollRotate") || VectorActive(material, "_Emission2ndBlendMask_ScrollRotate");
+                if (allowEmission)
+                {
+                    LilEmission(groups, material, "", keepMain);
+                    LilEmission(groups, material, "2nd", keepMain);
+                }
+                if (keepMain)
                 { reason = "发光遮罩坐标受lilToon全局编译优化切换影响"; return null; }
                 AddSlot(plan, material, "_MainTex", UvCompensation.Primary);
                 AddSlot(plan, material, "_OutlineTex", UvCompensation.Primary);
@@ -183,6 +228,9 @@ namespace AvatarTools.Obfuscation.Editor
                         if (!VectorActive(material, property + "Pan") && !Active(material, property + "Stochastic", property + "UV"))
                             IndependentSlot(groups, material, property);
                 }
+                if (allowEmission && EmissionSampler(material.GetTexture("_MainTex")))
+                    foreach (string layer in new[] { "", "1", "2", "3" })
+                        PoiyomiEmission(groups, material, layer);
                 if (VectorActive(material, "_MainTexPan") || Active(material, "_MainTexStochastic", "_MainPixelMode", "_VideoEffectsEnable", "_ScreenSpaceMesh"))
                 { reason = "主贴图滚动、随机采样、像素化、视频或屏幕空间契约"; return null; }
                 AddSlot(plan, material, "_MainTex", UvCompensation.Primary);
@@ -270,7 +318,11 @@ namespace AvatarTools.Obfuscation.Editor
             // contract. Other scalar lighting/blending/feature controls use compensated samples.
             if (new[] { "_UseParallax", "_UsePOM", "_UseAudioLink", "_UseGlitter", "_ShadowColorType" }.Contains(property)) return false;
             if (property == "_UseEmission" && material.GetTexture("_EmissionBlendMask") != null ||
-                property == "_UseEmission2nd" && material.GetTexture("_Emission2ndBlendMask") != null) return false;
+                property == "_UseEmission2nd" && material.GetTexture("_Emission2ndBlendMask") != null ||
+                (property == "_UseEmission" || property == "_EmissionMap_UVMode" || property == "_EmissionParallaxDepth") &&
+                    material.GetTexture("_EmissionMap") != null ||
+                (property == "_UseEmission2nd" || property == "_Emission2ndMap_UVMode" || property == "_Emission2ndParallaxDepth") &&
+                    material.GetTexture("_Emission2ndMap") != null) return false;
             return true;
         }
 

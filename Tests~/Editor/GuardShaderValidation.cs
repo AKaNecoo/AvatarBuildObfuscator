@@ -171,10 +171,23 @@ namespace AvatarTools.Obfuscation.Validation
                 string captured = mode;
                 Run("Poiyomi grouped samplers " + mode, () => DetailGroup(captured));
             }
+            foreach (string layer in new[] { "", "2nd" })
+                Run("lilToon visible emission map and mask " + (layer == "" ? "1st" : layer), () => EmissionGroup(true, layer, "visible"));
+            foreach (string layer in new[] { "", "1", "2", "3" })
+                Run("Poiyomi visible emission map and mask " + (layer == "" ? "0" : layer), () => EmissionGroup(false, layer, "visible"));
+            foreach (string mode in new[] { "map-pan", "mask-pan", "projection", "animated", "block", "mirror-once", "excluded" })
+            {
+                Run("lilToon emission " + mode, () => EmissionGroup(true, "2nd", mode));
+                Run("Poiyomi emission " + mode, () => EmissionGroup(false, "3", mode));
+            }
+            Run("Poiyomi Center Out retains the map and rotates its mask", () => EmissionGroup(false, "1", "center"));
+            Run("Locked Poiyomi retains both emission slots", () => EmissionGroup(false, "", "locked"));
+            Run("lilToon animated emission projection retains both slots", () => EmissionGroup(true, "", "animated-uv"));
+            Run("lilToon and Poiyomi share one rotated mask within scope", SharedEmissionMask);
             Run("lilToon standard layer sampling", () => ProfileRendering("lilToon", "_MainTex"));
             Run("Poiyomi standard sampling", () => ProfileRendering(".poiyomi/Poiyomi Toon", "_MainTex"));
             Run("lilToon unsupported compressed mip layout", ProfileCompressedLayout);
-            Run("lilToon unverified emission stays untouched", () => ProfilePreserve("emission-mask"));
+            Run("lilToon emission mask aliasing retained main stays untouched", () => ProfilePreserve("emission-mask"));
             Run("Excluded shared material", () => ProfilePreserve("sharing-excluded"));
             Run("Locked Poiyomi", () => PoiyomiPreserved("_ShaderOptimizerEnabled"));
             Directory.CreateDirectory(Path.GetDirectoryName(output));
@@ -282,6 +295,129 @@ namespace AvatarTools.Obfuscation.Validation
             Check(copy.GetTexture("_AlphaMask") == copy.GetTexture("_DetailMask"), "Shared masks changed");
             Check(report.TransformedUvTextures == (blocked ? 0 : mode == "shared" ? 2 : 1), "Duplicate rotated texture");
             Check(PixelDifference(before, UvPixels(f.Item1)) <= 3, "Poiyomi render changed");
+        }
+
+        private static void EmissionGroup(bool lil, string layer, string mode)
+        {
+            var f = ProfileFixture(lil ? "lilToon" : ".poiyomi/Poiyomi Toon", "_MainTex");
+            var m = f.Item3;
+            string map = lil ? "_Emission" + layer + "Map" : "_EmissionMap" + layer;
+            string mask = lil ? "_Emission" + layer + "BlendMask" : "_EmissionMask" + layer;
+            m.SetColor("_Color", new Color(.06f, .06f, .06f, 1));
+            m.SetFloat("_Cull", 0);
+            if (lil)
+            {
+                m.SetFloat("_UseEmission", 0);
+                m.SetFloat("_UseEmission" + layer, 1);
+                m.SetColor("_Emission" + layer + "Color", Color.white);
+            }
+            else
+            {
+                m.SetFloat("_MainTexStochastic", 1);
+                m.SetFloat("_EnableEmission" + layer, 1);
+                m.SetFloat("_EmissionStrength" + layer, 1);
+                m.EnableKeyword(layer == "" ? "_EMISSION" : "POI_EMISSION_" + layer);
+            }
+            var image = Track(new Texture2D(8, 8, TextureFormat.RGBA32, true, true));
+            image.SetPixels32(Enumerable.Range(0, 64).Select(i =>
+                new Color32((byte)(50 + i * 3), (byte)(245 - i * 2), (byte)(30 + i % 8 * 30), 255)).ToArray());
+            image.Apply();
+            m.SetTexture(map, image); m.SetTexture(mask, image);
+            m.SetTextureScale(map, new Vector2(.78f, -.93f)); m.SetTextureOffset(map, new Vector2(.21f, .14f));
+            m.SetTextureScale(mask, new Vector2(-.66f, 1.19f)); m.SetTextureOffset(mask, new Vector2(.37f, -.23f));
+            if (mode == "map-pan" || mode == "mask-pan")
+                m.SetVector((mode == "map-pan" ? map : mask) + (lil ? "_ScrollRotate" : "Pan"), new Vector4(.000005f, 0, 0, 0));
+            if (mode == "projection") m.SetFloat(map + (lil ? "_UVMode" : "UV"), 1);
+            if (mode == "center") m.SetFloat("_EmissionCenterOutEnabled" + layer, 1);
+            if (mode == "locked") m.SetFloat("_ShaderOptimizerEnabled", 1);
+            if (mode == "mirror-once") f.Item4.wrapModeV = TextureWrapMode.MirrorOnce;
+            if (mode == "animated" || mode == "animated-uv")
+            {
+                var clip = Track(new AnimationClip());
+                string control = mode == "animated" ? mask + "_ST.x" : map + "_UVMode";
+                AnimationUtility.SetEditorCurve(clip, EditorCurveBinding.FloatCurve("Body", typeof(SkinnedMeshRenderer),
+                    "material." + control), AnimationCurve.Linear(0, 0, 1, 1));
+                Controller(f.Item1, clip);
+            }
+            if (mode == "block")
+            {
+                var block = new MaterialPropertyBlock();
+                block.SetVector(map + "_ST", Vector4.one);
+                f.Item2.SetPropertyBlock(block, 0);
+            }
+            if (mode == "excluded")
+            {
+                var other = Renderer(f.Item1, "Excluded", Mesh());
+                other.sharedMaterial = m;
+                f.Item1.GetComponent<AvatarBuildObfuscator>().excludeUvRenderers = new Renderer[] { other };
+            }
+            Color32[] before = null;
+            if (mode == "visible")
+            {
+                before = UvPixels(f.Item1);
+                foreach (string slot in new[] { map, mask })
+                {
+                    m.SetTexture(slot, Texture2D.blackTexture);
+                    var muted = UvPixels(f.Item1);
+                    m.SetTexture(slot, image);
+                    Check(PixelDifference(before, muted) > 10, slot + " did not affect rendered pixels");
+                }
+            }
+            string source = EditorJsonUtility.ToJson(m);
+            var pixels = image.GetRawTextureData<byte>().ToArray();
+            var uv = f.Item2.sharedMesh.uv;
+            var report = Process(f.Item1);
+            var copy = f.Item2.sharedMaterial;
+            bool blocked = mode == "animated" || mode == "animated-uv" || mode == "block" || mode == "locked" || mode == "excluded";
+            bool rotateMap = !blocked && mode != "map-pan" && mode != "projection" && mode != "center" && (lil || mode != "mirror-once");
+            bool rotateMask = !blocked && mode != "mask-pan" && mode != "mirror-once";
+            VerifyGroupSlot(m, copy, "_MainTex", false);
+            VerifyGroupSlot(m, copy, map, rotateMap);
+            VerifyGroupSlot(m, copy, mask, rotateMask);
+            Check(report.TransformedUvTextures == (rotateMap || rotateMask ? 1 : 0) &&
+                report.ReusedUvTextures == (rotateMap && rotateMask ? 1 : 0) &&
+                (copy.GetTexture(map) == copy.GetTexture(mask)) == (rotateMap == rotateMask), "Incorrect emission texture reuse");
+            Check(source == EditorJsonUtility.ToJson(m) && pixels.SequenceEqual(image.GetRawTextureData<byte>().ToArray()) &&
+                uv.SequenceEqual(f.Item2.sharedMesh.uv), "Source or mesh UV changed");
+            if (before != null) Check(PixelDifference(before, UvPixels(f.Item1)) <= 3, "Emission sampling changed");
+        }
+
+        private static void SharedEmissionMask()
+        {
+            var f = ProfileFixture("lilToon", "_MainTex");
+            var mask = Track(Object.Instantiate(f.Item4));
+            f.Item3.SetTexture("_EmissionBlendMask", mask);
+            f.Item3.SetFloat("_UseEmission2nd", 1);
+            f.Item3.SetTexture("_Emission2ndBlendMask", mask);
+            f.Item3.SetTextureOffset("_Emission2ndBlendMask", new Vector2(.13f, -.2f));
+            var poi = Track(new Material(Shader.Find(".poiyomi/Poiyomi Toon")));
+            poi.SetTexture("_MainTex", f.Item4);
+            poi.SetFloat("_MainTexStochastic", 1);
+            poi.SetFloat("_EnableEmission", 1);
+            poi.EnableKeyword("_EMISSION");
+            poi.SetTexture("_EmissionMask", mask);
+            poi.SetTextureScale("_EmissionMask", new Vector2(-.25f, 2));
+            poi.SetTexture("_AlphaMask", mask);
+            var selected = Renderer(f.Item1, "Selected", Mesh());
+            selected.sharedMaterial = poi;
+            var outside = Renderer(f.Item1, "Outside", Mesh());
+            outside.sharedMaterial = Track(new Material(poi));
+            var component = f.Item1.GetComponent<AvatarBuildObfuscator>();
+            component.limitTextureProtection = true;
+            component.textureProtectionMaterials = new[] { f.Item3, poi };
+            var report = Process(f.Item1);
+            var lil = f.Item2.sharedMaterial;
+            var rotated = lil.GetTexture("_EmissionBlendMask");
+            VerifyGroupSlot(f.Item3, lil, "_EmissionBlendMask", true);
+            VerifyGroupSlot(f.Item3, lil, "_Emission2ndBlendMask", true);
+            VerifyGroupSlot(poi, selected.sharedMaterial, "_EmissionMask", true);
+            VerifyGroupSlot(poi, selected.sharedMaterial, "_AlphaMask", true);
+            VerifyGroupSlot(poi, outside.sharedMaterial, "_EmissionMask", false);
+            Check(rotated != mask && rotated == lil.GetTexture("_Emission2ndBlendMask") &&
+                rotated == selected.sharedMaterial.GetTexture("_EmissionMask") && rotated == selected.sharedMaterial.GetTexture("_AlphaMask") &&
+                outside.sharedMaterial.GetTexture("_EmissionMask") == mask, "Shared output escaped its scope");
+            Check(report.TransformedUvMaterials == 2 && report.TransformedUvTextures == 1 && report.ReusedUvTextures == 3 &&
+                report.UvTextureBytes == mask.GetRawTextureData<byte>().Length, "Shared mask billed more than once");
         }
 
         public static string RunShaders(string output)
