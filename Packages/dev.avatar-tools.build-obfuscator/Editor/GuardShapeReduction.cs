@@ -42,6 +42,7 @@ namespace AvatarTools.Obfuscation.Editor
             bool proxy = IsProxy(site.Clip);
             foreach (var binding in ReadBindings(site.Clip).Floats)
             {
+                TrackVertexIdCurve(site.Root, binding);
                 if (!IsShapeBinding(binding)) continue;
                 string name = binding.propertyName.Substring(11);
                 var targets = ResolveRenderers(site.Root, binding.path);

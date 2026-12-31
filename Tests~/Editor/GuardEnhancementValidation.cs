@@ -20,6 +20,9 @@ namespace AvatarTools.Obfuscation.Validation
         {
             Directory.CreateDirectory(Folder + "/Fixtures"); AssetDatabase.Refresh();
             results = new Results();
+            foreach (string scenario in new[] { "default", "uv", "mask", "compile", "animated", "material", "mesh",
+                         "shared", "block", "indexed", "fur", "fur-default", "fur-animated" })
+                Run("Vertex ID guard: " + scenario, () => VertexIdGuard(scenario));
             Run("New defaults enable audit/randomization/notice, keep experiments off", NewDefaults);
             Run("Random builds differ without mutating source settings", RandomBuilds);
             Run("Deterministic builds keep names and fingerprint repeatable", RepeatableBuilds);
@@ -448,6 +451,60 @@ namespace AvatarTools.Obfuscation.Validation
                     r.SetBlendShapeWeight(0, weight); Check(Difference(pose, Baked(r).vertices) < 1e-6f, "Merged pose differs at " + weight);
                 }
             Check(mesh.blendShapeCount == 2 && AnimationUtility.GetCurveBindings(clip).Length == 2, "Source blendshape basis changed");
+        }
+
+        private static void VertexIdGuard(string scenario)
+        {
+            var root = Root();
+            var c = root.GetComponent<AvatarBuildObfuscator>();
+            c.renameAssets = c.renameGameObjects = false;
+            c.reorderMeshVertices = true;
+            var mesh = IslandMesh("global");
+            var original = mesh.vertices;
+            var r = Renderer(root, "Target", mesh);
+            var m = Track(new Material(Shader.Find(scenario.StartsWith("fur") ? "Hidden/lilToonFur" : "lilToon")));
+            r.sharedMaterial = m;
+            var free = Renderer(root, "Free", IslandMesh("global"));
+            free.sharedMaterial = Track(new Material(Shader.Find("lilToon")));
+            var mask = Track(new Material(Shader.Find("lilToon")));
+            mask.SetFloat("_IDMask1", 1);
+            mask.SetFloat("_IDMaskIndex1", 1);
+            mask.SetFloat("_IDMaskIndex2", 3);
+            if (scenario == "mask" || scenario == "uv" || scenario == "mesh") r.sharedMaterial = mask;
+            if (scenario == "uv") mask.SetFloat("_IDMaskFrom", 1);
+            if (scenario == "compile") m.SetFloat("_IDMaskCompile", 1);
+            if (scenario == "fur") m.SetFloat("_FurRandomize", .4f);
+            if (scenario == "shared") Renderer(root, "Shared", mesh).sharedMaterial = mask;
+            if (scenario == "block" || scenario == "indexed")
+            {
+                var b = new MaterialPropertyBlock();
+                b.SetFloat("_IDMask1", 1);
+                if (scenario == "indexed") r.SetPropertyBlock(b, 0);
+                else r.SetPropertyBlock(b);
+            }
+            SkinnedMeshRenderer receiver = null;
+            if (scenario == "animated" || scenario == "material" || scenario == "mesh" || scenario == "fur-animated")
+            {
+                var clip = Track(new AnimationClip());
+                if (scenario == "animated" || scenario == "fur-animated")
+                    AnimationUtility.SetEditorCurve(clip, EditorCurveBinding.FloatCurve("Target", typeof(SkinnedMeshRenderer),
+                        scenario == "animated" ? "material._IDMask1" : "material._FurRandomize"), AnimationCurve.Linear(0, 0, 1, 1));
+                else
+                {
+                    Mesh swap = IslandMesh("global");
+                    if (scenario == "mesh") receiver = Renderer(root, "SwapUser", swap);
+                    AnimationUtility.SetObjectReferenceCurve(clip, EditorCurveBinding.PPtrCurve("Target",
+                        typeof(SkinnedMeshRenderer), scenario == "mesh" ? "m_Mesh" : "m_Materials.Array.data[0]"),
+                        new[] { new ObjectReferenceKeyframe { time = 0, value = scenario == "mesh" ? (Object)swap : mask } });
+                }
+                Controller(root, clip);
+            }
+            var report = Process(root, ProtectionMode.Aggressive);
+            bool eligible = scenario == "default" || scenario == "uv" || scenario == "fur-default";
+            Check(report.ReorderedMeshes == (eligible ? 2 : 1), report.Summary);
+            Check(mesh.vertices.SequenceEqual(original) && !free.sharedMesh.vertices.SequenceEqual(original), "Source changed or unrelated mesh retained");
+            Check(r.sharedMesh.vertices.SequenceEqual(original) != eligible, "Wrong primary order");
+            if (receiver != null) Check(receiver.sharedMesh.vertices.SequenceEqual(original), "Reordered an animated replacement");
         }
 
         private static Tuple<GameObject, SkinnedMeshRenderer, Material, Texture2D> UvFixture()

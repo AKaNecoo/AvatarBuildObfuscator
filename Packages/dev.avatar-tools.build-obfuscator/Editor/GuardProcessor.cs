@@ -585,6 +585,15 @@ namespace AvatarTools.Obfuscation.Editor
                 foreach (var binding in ReadBindings(site.Clip).Objects)
                 {
                     var frames = AnimationUtility.GetObjectReferenceCurve(site.Clip, binding);
+                    if (settings.ReorderVertices)
+                    {
+                        foreach (var frame in frames)
+                        {
+                            if (frame.value is Mesh input) TrackVertexTarget(site.Root, binding.path, input);
+                            else if (frame.value is Material material && ReadsVertexId(material))
+                                TrackVertexTarget(site.Root, binding.path, null);
+                        }
+                    }
                     if (binding.propertyName == "m_Mesh" || frames.Any(f => f.value is Mesh))
                     {
                         hasAnimatedMeshReferences = true;
