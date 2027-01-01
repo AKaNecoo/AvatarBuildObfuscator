@@ -1,5 +1,51 @@
 # Changelog
 
+## 0.9.2 — 2027-01-01
+
+- Reuse hierarchy, animation and shader analysis during a build. Recheck the last nonzero frame and vertex first on large BlendShapes.
+- Reduce temporary allocations for mesh and bone reordering, UV island analysis and BC7 validation. Rotate large DXT1, DXT5, BC4 and BC5 mips with up to four workers.
+- Skip redundant imports and batch saves of generated assets during SDK completion. In one five-pair avatar comparison, the median reduction was 11.7% for tracked ABO stages and 2.1% for the local build. See [the measurements and limits](TESTING.md#performance-against-091).
+
+## 0.9.2-beta.10 — 2027-01-01
+
+- Reduce repeated mesh and animation scans, accelerate texture rotation and batch saves of generated assets during SDK completion. Actual timings depend on the avatar and import settings.
+
+## 0.9.2-beta.9 — 2027-01-01
+
+- Rotate complete DXT1, DXT5, BC4 and BC5 blocks in larger units and use up to four workers for large mips.
+
+## 0.9.2-beta.8 — 2027-01-01
+
+- Reduce temporary vertex, skinning and bone palette arrays while preserving the first bone slot.
+
+## 0.9.2-beta.7 — 2027-01-01
+
+- Avoid empty import batches during SDK completion and limit redundant work on saved subassets and unchanged materials.
+
+## 0.9.2-beta.6 — 2027-01-01
+
+- Read UV island indices directly and reuse identical color calculations when baking large static layers in Linear space.
+
+## 0.9.2-beta.5 — 2027-01-01
+
+- Use smaller buffers for BC7 validation and skip the extra texture upload for known quality rejections.
+
+## 0.9.2-beta.4 — 2027-01-01
+
+- Share shader package and property lookups across materials while checking current texture bindings and overrides separately.
+
+## 0.9.2-beta.3 — 2027-01-01
+
+- Read shared animation clips, object curves and reference poses once during analysis while resolving each Animator root separately.
+
+## 0.9.2-beta.2 — 2027-01-01
+
+- Recheck the last known nonzero frame and vertex first on large BlendShapes and scan empty ranges in pairs.
+
+## 0.9.2-beta.1 — 2027-01-01
+
+- Reuse hierarchy scans during avatar analysis and avoid redundant animation lookups on built-in mesh components.
+
 ## 0.9.1 — 2027-01-01
 
 - Combine rotation and half-tile shifts on eligible lilToon main and secondary color maps. Support more local UV island layouts and static layers with a 2× size difference on both axes.

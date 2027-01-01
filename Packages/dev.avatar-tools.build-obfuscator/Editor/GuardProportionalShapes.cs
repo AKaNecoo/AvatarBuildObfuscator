@@ -22,10 +22,9 @@ namespace AvatarTools.Obfuscation.Editor
             public bool Supported = true;
             private int previousSite = -1;
 
-            public void Add(int site, AnimationCurve curve)
+            public void Add(int site, AnimationCurve curve, Keyframe[] keys)
             {
                 if (!Supported) return;
-                var keys = curve.keys;
                 if (keys.Length == 0 || previousSite == site) { Supported = false; return; }
                 previousSite = site;
                 for (int i = 0; i < keys.Length; i++)
@@ -44,8 +43,8 @@ namespace AvatarTools.Obfuscation.Editor
                         !InRange(key.value - third * key.inTangent))
                     { Supported = false; return; }
                 }
-                Twice.Append(site).Append(':').Append(CurveFingerprint(curve, 2)).Append(';');
-                FourTimes.Append(site).Append(':').Append(CurveFingerprint(curve, 4)).Append(';');
+                Twice.Append(site).Append(':').Append(CurveFingerprint(curve, keys, 2)).Append(';');
+                FourTimes.Append(site).Append(':').Append(CurveFingerprint(curve, keys, 4)).Append(';');
             }
 
             private static bool InRange(float value) => value >= 0f && value <= 100f;

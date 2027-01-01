@@ -1,5 +1,92 @@
 # Testing and validation
 
+## 0.9.2
+
+The stable package matches 0.9.2-beta.10 in code, default settings, shaders and Unity asset GUIDs. Only the version and two release URLs in `package.json` changed. The Unity and performance results below apply to beta.10. The stable package was checked separately with the Python, .NET and archive tests.
+
+The unpacked beta.10 VPM candidate passed 868 tests in Gamma and 868 tests in Linear (27 suites per color space) in Unity 6000.0.67f1 on Windows x64 with Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. The reference checks combine dense float curves, object curves, an event and a skinned renderer. The SDK save fixture reloads three distinct files and checks that an unrelated dirty source material was not saved.
+
+The Inspector pre-check logged one known Unity TextCore font atlas assertion in each color space. The three language checks completed. The package also compiled against Unity 2022.3.22f1 API references using the SDK and NDMF assemblies from the Unity 6 fixture. The compiler reported 17 CS0649 warnings for fields populated by deserialization and no errors. This was a compile-only check. No Unity 2022.3 Editor or client session was run for this release.
+
+### Performance against 0.9.1
+
+**Local avatar builds**
+
+A separate Windows x64 project in Linear color space used the same saved avatar, Conservative mode, per-build randomization and all three texture experiments. Each build started a new Editor process with the project caches retained. After one warm-up per version, five pairs alternated which version ran first. Times start with the local SDK build request and exclude launching the Editor, initial project import, validation probes, archive reload and network upload. The table shows medians (minimum–maximum). The last column computes the percentage change within each pair first. Negative values indicate less time, memory or space.
+
+| Measurement | 0.9.1 | 0.9.2-beta.10 | Paired change, % |
+| --- | ---: | ---: | ---: |
+| ABO tracked stages, s | 19.07 (18.90 to 20.67) | 16.84 (16.79 to 17.11) | -11.7 (-17.9 to -10.0) |
+| Import preparation, s | 8.15 (8.06 to 8.69) | 8.26 (8.21 to 8.33) | 1.0 (-4.2 to 2.6) |
+| UV and texture pass, s | 1.25 (1.20 to 1.32) | 0.72 (0.70 to 0.76) | -42.0 (-46.1 to -39.4) |
+| SDK output save, s | 2.61 (2.60 to 2.84) | 0.96 (0.95 to 0.96) | -63.5 (-66.2 to -63.2) |
+| NDMF callback windows, s | 47.60 (46.54 to 49.89) | 46.87 (46.32 to 46.95) | -1.5 (-5.9 to -0.5) |
+| Unity packaging, s | 60.97 (58.78 to 62.50) | 60.97 (59.54 to 61.89) | 0.0 (-3.8 to 5.3) |
+| Local build, s | 119.97 (117.07 to 125.02) | 117.63 (116.49 to 118.67) | -2.1 (-5.9 to 1.0) |
+| Editor peak working set, GiB | 6.06 (6.03 to 6.24) | 6.06 (6.01 to 6.16) | +0.021 (-3.292 to +1.839) |
+| Editor peak private memory, GiB | 8.52 (8.48 to 8.61) | 8.50 (8.49 to 8.60) | -0.3 (-1.3 to 1.4) |
+| Bundle size, MiB | 86.708 (86.675 to 86.717) | 86.710 (86.679 to 86.727) | +0.011 (-0.036 to +0.037) |
+
+ABO timings sum its recorded stages. The NDMF callback windows overlap some of those stages and can include other callbacks. Do not add the rows together. Peak memory was sampled every 200 ms for the test Editor, excluding worker processes. This fixture measures the local SDK callbacks and Unity bundle pipeline, with no upload or client run. ABO was faster in all five pairs, but one full build took about 1.2 seconds longer. Import preparation did not improve. These results are specific to this avatar and machine.
+
+All twelve builds reloaded. Each retained 72 skinned renderers, 299 BlendShapes, 53 menus and 149 PhysBones. All 420 camera samples showed visible geometry. The two versions had the same 33 unresolved pre-pack animation bindings, two missing slots on reload and two Avatar Optimizer texture-size warnings logged as errors. These pre-existing differences limit the comparison. No new missing texture slots or shape binding errors appeared. Actual in-client behavior remains unverified.
+
+**Processor only**
+
+A second comparison ran both Editor implementations in one Unity process against an archived render hierarchy with 72 skinned renderers, rebinding compatible materials to stock lilToon and adding synthetic FX curves. It used Aggressive mode with a fixed seed, separate audit and cache directories, and one warm-up per version. Five alternating pairs per workload matched on the checked output signatures and work counts.
+
+| Workload | 0.9.1 median | 0.9.2-beta.10 median | Median paired reduction |
+| --- | ---: | ---: | ---: |
+| Same input | 1,412 ms | 867 ms | 35.9% |
+| One shape weight and one curve endpoint changed | 1,369 ms | 875 ms | 37.6% |
+
+These processor-only timings include analysis and audit output but exclude the SDK, imported file copies and packaging. Median generation-zero collections went from four to two. On the unchanged fixture, the median change in managed heap usage between the start and end of the pass rose from 65.8 to 99.0 MiB. This measures live heap changes, not total allocations or peak memory. The thread allocation counter was unavailable. The two benchmarks answer different questions. Neither measures upload speed or a fresh project import.
+
+<details>
+<summary>Earlier versions and validation results</summary>
+
+## 0.9.2-beta.10
+
+See [0.9.2](#092) for this candidate’s validation results and the paired comparison against 0.9.1.
+
+## 0.9.2-beta.9
+
+A separate Unity Editor microbenchmark compared the 0.9.1 block rotation method, the new serial implementation and the bounded parallel implementation on identical synthetic byte arrays. All 72 trials matched byte for byte across DXT1, DXT5, BC4 and BC5 at 2048² and 4096². After two warm-ups, the seven timed trials rotated the execution order. For the 4096² DXT5 mip, median CPU-method wall times were 68.58 ms, 4.95 ms and 1.90 ms respectively. This isolates the block calculation and excludes texture imports, GPU verification and packaging.
+
+The unpacked VPM candidate passed 276 tests across 6 suites in Linear using Unity 6000.0.67f1 on Windows x64 with Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. Block checks compare selector bytes and decoded results across formats, shifts, partial mips and the parallel threshold. The Unity checks also sample GPU output and reload a rotated bundle.
+
+## 0.9.2-beta.8
+
+The unpacked VPM candidate passed 441 tests across 8 suites in Linear using Unity 6000.0.67f1 on Windows x64 with Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. Mesh fixtures check seeded order, multiple streams and submeshes, skin weights and shared bone palettes. The first palette entry remains fixed.
+
+## 0.9.2-beta.7
+
+The unpacked VPM candidate passed 132 tests across 9 suites in Linear using Unity 6000.0.67f1 on Windows x64 with Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. Late-resource fixtures save materials in shared files, then replace references and verify the next callback. Bundle tests include repeated builds with different texture budgets.
+
+## 0.9.2-beta.6
+
+The unpacked VPM candidate passed 262 tests in Gamma and 262 in Linear (6 suites per color space) using Unity 6000.0.67f1 on Windows x64 with Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. The layout suite checks active index ranges, base vertex offsets and unused vertices. Layer fixtures compare the lookup table with scalar blending, including changing alpha.
+
+## 0.9.2-beta.5
+
+The unpacked VPM candidate passed 400 tests in Gamma and 400 in Linear (8 suites per color space) using Unity 6000.0.67f1 on Windows x64 with Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. BC7 tests cover the one-channel tolerance, over-limit changes, block boundaries, partial final windows, readable and unreadable textures, cache hits and repeated inputs.
+
+## 0.9.2-beta.4
+
+The unpacked VPM candidate passed 401 tests across 8 suites in Linear using Unity 6000.0.67f1 on Windows x64 with Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. Fixtures share a lilToon shader across 12 materials in both traversal orders. They check source and copy resolution, property lookup counts, per-slot transforms and mip pixels.
+
+## 0.9.2-beta.3
+
+The unpacked VPM candidate passed 273 tests across 8 suites in Linear using Unity 6000.0.67f1 on Windows x64 with Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. Both modes are tested with eight Animator roots sharing one controller, an object curve and a reference pose. The second build edits the input path and removes the pose to check that no stale analysis carries over.
+
+## 0.9.2-beta.2
+
+The unpacked VPM candidate passed 214 tests across 5 suites in Linear using Unity 6000.0.67f1 on Windows x64 with Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. Cache checks include moved frame deltas, invalid hints, signed zero and odd-sized arrays. The unchanged, edited and disabled paths are checked alongside protected and multi-frame shapes.
+
+## 0.9.2-beta.1
+
+The unpacked VPM candidate passed 209 tests across 6 suites in Linear using Unity 6000.0.67f1 on Windows x64 with Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. The analysis fixture adds an inactive skinned renderer after processor construction. It checks the shape count and audit trace, then checks that the temporary membership arrays were released.
+
 ## 0.9.1
 
 The stable package matches 0.9.1-beta.5 in code, defaults, shaders and Unity asset GUIDs. Only the version and two release URLs changed in `package.json`. The Unity results below are from beta.5. The stable build was checked separately with the packaging, Python and .NET tests.
@@ -21,9 +108,6 @@ The fixture uses a previously built Windows avatar archive with 113 renderers, 9
 - Of 188 distinct Texture2D inputs, 138 remained directly reachable and 140 could be matched directly or by a 180° rotation. Of the 49 outputs, two matched rotation alone and 47 matched neither test. The comparison checks each texture against its own top mip in RGBA8. Half-tile shifts remain reversible. With different seeds, 22 of 49 output images and five of 17 processed main slots were identical.
 - The measured texture stage took 0.75 s and 0.69 s on the two enabled runs with stock shaders. These are individual observations on the reconstructed hierarchy. No SDK build time or performance gain can be inferred.
 - A Windows LZ4 comparison used only the 49 matched textures, with the same asset paths and GUIDs in each pair. On the final run, both sides reloaded with 93,848,432 bytes of mip data and verified all 553 mip levels byte for byte. Bundle sizes were 30,515,192 and 30,556,819 bytes (+41,627). An earlier pair differed by +31,603 bytes. This subset excludes materials, meshes and unmodified textures. Full-avatar download size and client memory usage remain unmeasured.
-
-<details>
-<summary>Earlier versions and validation results</summary>
 
 ## 0.9.1-beta.5
 

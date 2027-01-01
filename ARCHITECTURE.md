@@ -42,11 +42,33 @@ Once asset references and sibling order are final, vertex, bone and UV processin
 
 A non-variant material can start with a previously resolved, owned shader copy. Its properties are copied before saving and reapplied during reference rewriting. The first user, variants and retained shaders use the original copy path. Texture assignments use native material APIs and are read back after scale and offset updates.
 
+### Build-time work reuse
+
+- The analysis pass shares component, Animator and skinned renderer membership, including inactive children. It discards these arrays before writing assets. Exact mesh component types skip the initial clip search only. Asset copying and the SDK still traverse their references.
+
+- Shape hints store a checked one-based frame and vertex position. A hint is only a starting point. Removal requires a full scan of all current frames, including normals and tangents. The new key leaves BC7 records intact.
+
+- The animation cache lasts for one analysis pass. Shared controllers and source clips reuse controller lists, object reference arrays and additive settings. A separate mapping stays attached to each root. Mutable output keys are fetched afresh.
+
+- A shader index lives only during texture processing. It resolves source shaders and reuses package metadata, pass flags and property declarations. Material values, curves and property blocks are still read from each user.
+
+- GPU readback now reverses complete RGBA pixels in place. The BC7 candidate allocates its native staging texture only after a cache miss. Compressed readback comparisons reuse a window of up to 64 KiB and still inspect every channel at every mip.
+
+- Island analysis borrows the current submesh index buffer, honors the base vertex and leaves unused vertices in place. One transient 65,536-entry table per eligible large linear composite caches exact RGB channel pairs with an alpha tag. Its lifetime never spans opacity changes or materials.
+
+- SDK completion reads current shader and texture references before skipping redundant material rewrites. It starts asset editing only for eligible copies and checks each owned subasset for dirtiness before grouping save paths. External references and late material assignments still require full handling.
+
+- Vertex block shuffles write directly to the final permutation. Skinning offsets and the inverse index share a buffer at different times. The index data returned for each submesh is remapped in place. Owned native stream copies are released even on exceptions.
+
+- On little-endian hosts, complete blocks use word operations. A mip with at least 262,144 blocks and at least four logical processors can use up to four workers. Only private byte arrays are touched off the main thread. Partial blocks and within-block shifts keep the scalar selector logic.
+
+- Dependency traversal skips the built-in skin bone and weight tables and numeric animation curve tables. Object curves, events, additive references, unknown data and custom arrays are still traversed. During SDK completion, multiple dirty output files share one asset-editing scope. Only owned assets are saved and the scope closes in a finally block.
+
 ### Local build cache
 
 `AnalysisCache` stores two types of records under `Library/AvatarBuildObfuscator/AnalysisCache`. The Inspector toggle controls this project only. Disabling creates a local marker and stops reading and writing records. Clearing removes managed records for all three targets and preserves the toggle, reports and unrelated files. Removing Library resets the preference.
 
-- Empty-shape pruning reads the current position, normal and tangent deltas. For 4,096 or more vertices, at least 65,536 vertex/shape pairs and at most 2,048 shapes, a long scan can trigger a layout lookup. The first nonzero vertex index for a shape can prove that the current frame still contributes. A zero delta, invalid index or miss falls back to the ordinary scan. Removal still requires every frame to pass the full zero test and the usual protection checks. Generated meshes with the same layout can safely share hints.
+- Empty-shape pruning reads the current position, normal and tangent deltas. For 4,096 or more vertices, at least 65,536 vertex/shape pairs and at most 2,048 shapes, a long scan can trigger a layout lookup. A stored frame and vertex location can identify a current contribution. A zero delta, invalid location or miss falls back to scanning the live data. Removal still requires every frame to pass the full zero test and the usual protection checks. Generated meshes with the same layout can safely share hints.
 - The experimental material path hashes every rotated RGBA mip before BC7 compression. Only a completed check exceeding the per-channel tolerance is recorded. An exact input match retains that sampling group without recompression. Successful outputs, transient errors and streaming failures are never persisted. Pixel readback and eligibility checks still run.
 - Keys include a processing revision, Unity version, active build target and available asset dependency hashes. Shape keys include vertex count, names and frame counts. BC7 keys also include dimensions, format, mip count, color space, device and driver, readback and sampling shader dependencies. Change the processing revision when the meaning of either record changes.
 

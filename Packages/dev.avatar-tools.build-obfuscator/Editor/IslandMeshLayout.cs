@@ -2,7 +2,6 @@
 // Copyright (c) 2026 Avatar Build Obfuscator contributors
 
 using System;
-using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
 
@@ -14,9 +13,9 @@ namespace AvatarTools.Obfuscation.Editor
     {
         internal readonly Mesh Mesh;
         internal readonly Vector2[] Original;
+        private const int Unused = int.MinValue;
         private readonly int[] parent;
-        private readonly Dictionary<int, Rect> bounds = new Dictionary<int, Rect>();
-        internal IEnumerable<Rect> Islands => bounds.Values;
+        internal readonly Rect[] Islands;
 
         internal static bool Supports(Mesh mesh)
             => mesh != null && mesh.isReadable && mesh.subMeshCount == 1 && mesh.GetTopology(0) == MeshTopology.Triangles &&
@@ -30,31 +29,74 @@ namespace AvatarTools.Obfuscation.Editor
             Original = mesh.uv;
             if (Original.Length != mesh.vertexCount) throw new ArgumentException("Invalid UV count");
             parent = new int[Original.Length];
-            for (int i = 0; i < parent.Length; i++) parent[i] = -1;
-            var indices = mesh.GetIndices(0);
-            for (int i = 0; i < indices.Length; i += 3)
+            for (int i = 0; i < parent.Length; i++) parent[i] = Unused;
+            // Read just the active submesh, applying baseVertex exactly as GetIndices(0)
+            // does. The borrowed index buffer never leaves this snapshot.
+            using (var snapshot = UnityEngine.Mesh.AcquireReadOnlyMeshData(mesh))
             {
-                int a = Find(indices[i]), b = Find(indices[i + 1]), c = Find(indices[i + 2]);
-                parent[b] = parent[c] = a;
+                var data = snapshot[0];
+                var sub = data.GetSubMesh(0);
+                int start = sub.indexStart, end = checked(start + sub.indexCount), offset = sub.baseVertex;
+                if (start < 0 || sub.indexCount < 0 || sub.indexCount % 3 != 0)
+                    throw new ArgumentException("Invalid triangle range");
+                if (data.indexFormat == IndexFormat.UInt16)
+                {
+                    var indices = data.GetIndexData<ushort>();
+                    if (end > indices.Length) throw new ArgumentException("Invalid index buffer");
+                    for (int i = start; i < end; i += 3)
+                        Join(indices[i] + offset, indices[i + 1] + offset, indices[i + 2] + offset);
+                }
+                else
+                {
+                    var indices = data.GetIndexData<uint>();
+                    if (end > indices.Length) throw new ArgumentException("Invalid index buffer");
+                    checked
+                    {
+                        for (int i = start; i < end; i += 3)
+                            Join((int)indices[i] + offset, (int)indices[i + 1] + offset, (int)indices[i + 2] + offset);
+                    }
+                }
             }
+            int count = 0;
+            for (int i = 0; i < parent.Length; i++)
+                if (parent[i] == i) count++;
+            Islands = new Rect[count];
+            // In vertex order, replace each root by its complemented, dense island
+            // index. Any path reaching an assigned vertex now ends at the same island.
+            int next = 0;
             for (int i = 0; i < parent.Length; i++)
             {
-                if (parent[i] == -1) continue;
-                int id = Find(i);
+                if (parent[i] == Unused) continue;
+                int root = Find(i);
                 var p = Original[i];
                 if (!(p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1))
                     throw new ArgumentException("UV0 outside unit square");
-                if (!bounds.TryGetValue(id, out var rect)) rect = new Rect(p, Vector2.zero);
-                else { rect.min = Vector2.Min(rect.min, p); rect.max = Vector2.Max(rect.max, p); }
-                bounds[id] = rect;
+                if (parent[root] == root)
+                {
+                    parent[root] = ~next;
+                    Islands[next++] = new Rect(p, Vector2.zero);
+                }
+                else
+                {
+                    ref var rect = ref Islands[~parent[root]];
+                    rect.min = Vector2.Min(rect.min, p);
+                    rect.max = Vector2.Max(rect.max, p);
+                }
+                parent[i] = parent[root];
             }
+        }
+
+        private void Join(int x, int y, int z)
+        {
+            int a = Find(x), b = Find(y), c = Find(z);
+            parent[b] = parent[c] = a;
         }
 
         private int Find(int i)
         {
-            if (parent[i] == -1) parent[i] = i;
+            if (parent[i] == Unused) parent[i] = i;
             int root = i;
-            while (root != parent[root]) root = parent[root];
+            while (parent[root] >= 0 && root != parent[root]) root = parent[root];
             while (i != root) { int next = parent[i]; parent[i] = root; i = next; }
             return root;
         }
@@ -86,8 +128,8 @@ namespace AvatarTools.Obfuscation.Editor
             var result = (Vector2[])Original.Clone();
             for (int i = 0; i < parent.Length; i++)
             {
-                if (parent[i] == -1) continue;
-                var center = bounds[parent[i]].center;
+                if (parent[i] == Unused) continue;
+                var center = Islands[~parent[i]].center;
                 if (!band.Contains(axes == 1 ? center.y : center.x)) continue;
                 if ((axes & 1) != 0) result[i].x += center.x < .5f ? .5f : -.5f;
                 if ((axes & 2) != 0) result[i].y += center.y < .5f ? .5f : -.5f;

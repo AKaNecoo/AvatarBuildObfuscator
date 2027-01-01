@@ -4,6 +4,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using AvatarTools.Obfuscation.Editor;
 using UnityEditor;
 using UnityEditor.Animations;
@@ -38,6 +39,10 @@ namespace AvatarTools.Obfuscation.Validation
                 Run("Late clip on an owned nested Animator retains its binding root: " + mode, () => LateNestedClip(selected));
                 Run("Late controls use the local parameter map with both naming switches off: " + mode,
                     () => LateLocalParameter(selected));
+                Run("SDK flushes multiple generated files without saving unrelated assets: " + mode,
+                    () => LateFileBatch(selected));
+                Run("SDK saves shared material subassets and rechecks late bindings: " + mode,
+                    () => LateMaterialSaves(selected));
             }
             Directory.CreateDirectory(Path.GetDirectoryName(output));
             string json = JsonUtility.ToJson(results, true); File.WriteAllText(output, json); return json;
@@ -72,6 +77,137 @@ namespace AvatarTools.Obfuscation.Validation
         {
             string path = Folder + "/Fixtures/Late_" + Guid.NewGuid().ToString("N");
             Directory.CreateDirectory(path + "/Generated"); AssetDatabase.Refresh(); return path;
+        }
+
+        private static void LateFileBatch(ProtectionMode mode)
+        {
+            var folder = LateFolder();
+            var root = Root();
+            var marker = root.GetComponent<AvatarBuildObfuscator>();
+            marker.mode = mode;
+            marker.renameAssets = true;
+            var shader = Shader.Find("Unlit/Texture");
+            var untouched = new Material(shader);
+            string unrelated = folder + "/Source.mat";
+            AssetDatabase.CreateAsset(untouched, unrelated);
+            AssetDatabase.SaveAssetIfDirty(untouched);
+            var before = File.ReadAllBytes(unrelated);
+            var r = root.AddComponent<MeshRenderer>();
+            r.sharedMaterials = new[] { Track(new Material(shader)), Track(new Material(shader)), Track(new Material(shader)) };
+            int count = 0;
+            var others = ScriptableObject.CreateInstance<nadena.dev.ndmf.runtime.SubAssetContainer>();
+            AssetDatabase.CreateAsset(others, folder + "/Generated/Other.asset");
+            var processor = new GuardProcessor(root, new GuardSettings(marker), value =>
+            {
+                if (EditorUtility.IsPersistent(value)) return;
+                if (value is Material)
+                    AssetDatabase.CreateAsset(value, folder + "/Generated/M" + count++ + ".mat");
+                else AssetDatabase.AddObjectToAsset(value, others);
+            });
+            processor.PrepareImportedAssets(folder + "/Generated");
+            processor.Run();
+            var copies = r.sharedMaterials;
+            Check(count == 3 && copies.Distinct().Count() == 3, "Expected three generated materials");
+            for (int i = 0; i < copies.Length; i++)
+            {
+                copies[i].SetOverrideTag("ABOBatch", "changed" + i);
+                EditorUtility.SetDirty(copies[i]);
+            }
+            untouched.SetOverrideTag("ABOBatch", "source");
+            EditorUtility.SetDirty(untouched);
+            Check(new BuildAuditCompletion().OnPreprocessAvatar(root), "SDK completion failed");
+            Check(EditorUtility.IsDirty(untouched) && before.SequenceEqual(File.ReadAllBytes(unrelated)),
+                "Batch saved a non-owned asset");
+            for (int i = 0; i < copies.Length; i++)
+            {
+                var reload = folder + "/Read" + i + ".mat";
+                File.Copy(AssetDatabase.GetAssetPath(copies[i]), reload);
+                AssetDatabase.ImportAsset(reload, ImportAssetOptions.ForceSynchronousImport);
+                var loaded = AssetDatabase.LoadAssetAtPath<Material>(reload);
+                Check(loaded != null && loaded.GetTag("ABOBatch", false, "") == "changed" + i &&
+                    !EditorUtility.IsDirty(copies[i]), "Missing saved file " + i);
+            }
+        }
+
+        private static void LateMaterialSaves(ProtectionMode mode)
+        {
+            string folder = LateFolder(), path = folder + "/Generated/Materials.asset";
+            var shader = CreateMaskShader(out var shaderPath);
+            var shaderBytes = File.ReadAllBytes(shaderPath);
+            var source = new Texture2D(4, 4, TextureFormat.RGBA32, false) { name = "Original" };
+            source.Apply();
+            string sourcePath = folder + "/Original.asset";
+            AssetDatabase.CreateAsset(source, sourcePath);
+            AssetDatabase.SaveAssetIfDirty(source);
+            var sourceBytes = File.ReadAllBytes(sourcePath);
+            var first = Track(new Material(shader) { mainTexture = source });
+            var second = Track(new Material(shader) { mainTexture = source });
+            var root = Root(); var marker = root.GetComponent<AvatarBuildObfuscator>();
+            marker.mode = mode; marker.embedBuildFingerprint = true;
+            var renderer = root.AddComponent<MeshRenderer>();
+            renderer.sharedMaterials = new[] { first, second };
+            var materials = ScriptableObject.CreateInstance<nadena.dev.ndmf.runtime.SubAssetContainer>();
+            var resources = ScriptableObject.CreateInstance<nadena.dev.ndmf.runtime.SubAssetContainer>();
+            AssetDatabase.CreateAsset(materials, path);
+            AssetDatabase.CreateAsset(resources, folder + "/Generated/Shared.asset");
+            var processor = new GuardProcessor(root, new GuardSettings(marker), value => {
+                if (!EditorUtility.IsPersistent(value))
+                    AssetDatabase.AddObjectToAsset(value, value is Material ? materials : resources);
+            });
+            processor.PrepareImportedAssets(folder + "/Generated");
+            var report = processor.Run();
+            foreach (var container in new[] { resources, materials })
+            {
+                EditorUtility.SetDirty(container);
+                AssetDatabase.SaveAssetIfDirty(container);
+            }
+            var copies = renderer.sharedMaterials;
+            var texture = copies[0].mainTexture;
+            var copiedShader = copies[0].shader;
+            Check(copies[0] != first && copies[1] != second && copiedShader != shader &&
+                texture != null && texture != source && texture == copies[1].mainTexture, "Missing independent fixture copies");
+            var scale = new Vector2(2, 3); var offset = new Vector2(.25f, .5f);
+            copies[0].SetTexture("_ReflectionColorTex", source);
+            copies[0].SetTextureScale("_ReflectionColorTex", scale);
+            copies[0].SetTextureOffset("_ReflectionColorTex", offset);
+            copies[1].SetOverrideTag(GuardProcessor.FingerprintTag, "overwritten");
+            copies[1].SetOverrideTag("ABOLate", "first");
+            foreach (var copy in copies) EditorUtility.SetDirty(copy);
+            EditorUtility.SetDirty(source);
+            Check(new BuildAuditCompletion().OnPreprocessAvatar(root), "SDK completion failed");
+            Check(EditorUtility.IsDirty(source) && copies.All(c => !EditorUtility.IsDirty(c)),
+                "SDK saved a dirty input or did not flush both dirty subassets");
+            Check(copies[0].GetTexture("_ReflectionColorTex") == texture &&
+                copies[0].GetTextureScale("_ReflectionColorTex") == scale &&
+                copies[0].GetTextureOffset("_ReflectionColorTex") == offset &&
+                copies[1].GetTag(GuardProcessor.FingerprintTag, false, "") == report.BuildFingerprint,
+                "Late source binding, transform or fingerprint was not refreshed");
+            var firstSave = File.ReadAllBytes(path);
+            // A new SDK invocation changes only the second child of the same file.
+            copies[1].shader = shader;
+            copies[1].SetTexture("_MatCapBlendMask", source);
+            copies[1].SetOverrideTag("ABOLate", "second");
+            EditorUtility.SetDirty(copies[1]);
+            var finish = typeof(GuardProcessor).GetMethod("FinishSdkBuild", BindingFlags.Instance | BindingFlags.NonPublic);
+            finish.Invoke(processor, null);
+            var secondSave = File.ReadAllBytes(path);
+            Check(!firstSave.SequenceEqual(secondSave) && copies[1].shader == copiedShader &&
+                copies[1].GetTexture("_MatCapBlendMask") == texture && !EditorUtility.IsDirty(copies[1]),
+                "Repeated completion missed the changed subasset or reused a stale shader mapping");
+            finish.Invoke(processor, null);
+            Check(secondSave.SequenceEqual(File.ReadAllBytes(path)) && EditorUtility.IsDirty(source) &&
+                sourceBytes.SequenceEqual(File.ReadAllBytes(sourcePath)) && shaderBytes.SequenceEqual(File.ReadAllBytes(shaderPath)) &&
+                first.mainTexture == source && second.mainTexture == source, "Clean pass or source data changed");
+            // Import the actual serialized bytes under a fresh GUID, bypassing the live material cache.
+            string reload = folder + "/Reload.asset";
+            File.WriteAllBytes(reload, secondSave);
+            AssetDatabase.ImportAsset(reload, ImportAssetOptions.ForceSynchronousImport);
+            var disk = AssetDatabase.LoadAllAssetsAtPath(reload).OfType<Material>().ToDictionary(m => m.name);
+            Check(disk[copies[0].name].GetTexture("_ReflectionColorTex") == texture &&
+                disk[copies[1].name].GetTexture("_MatCapBlendMask") == texture &&
+                disk[copies[1].name].GetTag("ABOLate", false, "") == "second" &&
+                disk[copies[1].name].GetTag(GuardProcessor.FingerprintTag, false, "") == report.BuildFingerprint,
+                "Serialized subassets lost a texture or tag");
         }
 
         private static void LateMenuIcons(ProtectionMode mode, bool audit)

@@ -15,9 +15,31 @@ namespace AvatarTools.Obfuscation.Validation
 {
     public static partial class GuardValidation
     {
+        private static void AnalysisMembership()
+        {
+            var root = Root();
+            var marker = root.GetComponent<AvatarBuildObfuscator>();
+            marker.auditBuild = true;
+            var processor = new GuardProcessor(root, new GuardSettings(marker), o => Track(o));
+            var mesh = Mesh();
+            var delta = new Vector3[mesh.vertexCount];
+            delta[0] = Vector3.up;
+            mesh.AddBlendShapeFrame("Later", 100f, delta, null, null);
+            var skin = Renderer(root, "LaterChild", mesh);
+            skin.gameObject.SetActive(false);
+            var report = processor.Run();
+            Check(report.ShapesBefore == mesh.blendShapeCount && report.ShapeTraces.Any(s => s.name == "Later"),
+                "Analysis missed the inactive renderer");
+            foreach (string field in new[] { "analysisComponents", "analysisSkins", "analysisAnimators" })
+                Check(typeof(GuardProcessor).GetField(field, BindingFlags.Instance | BindingFlags.NonPublic)
+                    .GetValue(processor) == null, "Analysis retained " + field);
+        }
+
         public static string RunDependencySnapshots(string output)
         {
             results = new Results(); Directory.CreateDirectory(Folder + "/Fixtures"); AssetDatabase.Refresh();
+            Run("Analysis discovers inactive skins added after construction", AnalysisMembership);
+            Run("Dense float curves and skinning tables preserve the live asset graph", DenseReferences);
             Run("Dependency traversal handles cyclic managed data and repeated IDs on separate hosts", ManagedReferenceGraph);
             Run("A UV replacement keeps the same full mip cost", () => ResourceUvCosts(false));
             Run("A surviving shared menu copy accounts for the UV increase", () => ResourceUvCosts(true));
@@ -180,6 +202,37 @@ namespace AvatarTools.Obfuscation.Validation
             var report = Process(root);
             Check(report != null && root.GetComponents<UnknownShapeDriver>().All(d =>
                 d.graph.next.next == d.graph && d.graph.next.image != null), "Managed link changed");
+        }
+
+        private static void DenseReferences()
+        {
+            var root = Root();
+            var skin = Renderer(root, "Skin", Mesh());
+            var chain = Enumerable.Range(0, 64).Select(i => new GameObject("Bone" + i).transform).ToArray();
+            for (int i = 0; i < chain.Length; i++) chain[i].SetParent(i == 0 ? root.transform : chain[i - 1], false);
+            skin.bones = chain;
+            var image = Track(new Texture2D(4, 4));
+            var m = Track(new Material(Shader.Find("Unlit/Texture")));
+            m.mainTexture = image;
+            skin.sharedMaterial = m;
+            var swap = Track(new Material(m));
+            var clip = Track(new AnimationClip());
+            for (int i = 0; i < 64; i++)
+                AnimationUtility.SetEditorCurve(clip, EditorCurveBinding.FloatCurve("Skin", typeof(SkinnedMeshRenderer),
+                    "blendShape.expression" + i), AnimationCurve.Linear(0, 0, 1, 100));
+            var binding = EditorCurveBinding.PPtrCurve("Skin", typeof(SkinnedMeshRenderer), "m_Materials.Array.data[0]");
+            AnimationUtility.SetObjectReferenceCurve(clip, binding, new[] { new ObjectReferenceKeyframe { value = swap } });
+            var evt = Track(new Texture2D(2, 2));
+            AnimationUtility.SetAnimationEvents(clip, new[] { new AnimationEvent { time = .2f,
+                functionName = "Signal", objectReferenceParameter = evt } });
+            Controller(root, clip);
+            var first = SnapshotGraph(root);
+            foreach (var asset in new UnityEngine.Object[] { skin.sharedMesh, m, image, swap, clip, evt })
+                Check(first.Count(o => o == asset) == 1, "Lost a live asset near a numeric table");
+            AnimationUtility.SetObjectReferenceCurve(clip, binding, null);
+            var next = SnapshotGraph(root);
+            Check(!next.Contains(swap) && next.Contains(evt) && next.Contains(image), "Stale object binding after edit");
+            Check(skin.bones.SequenceEqual(chain) && AnimationUtility.GetCurveBindings(clip).Length == 64, "Changed live inputs");
         }
 
         private static void ClipReferenceGraph()

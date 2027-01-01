@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.Experimental.Rendering;
@@ -103,8 +104,9 @@ namespace AvatarTools.Obfuscation.Editor
             int previousRequest = source.requestedMipmapLevel;
             bool srgb = GraphicsFormatUtility.IsSRGBFormat(source.graphicsFormat);
             bool reencode = source.format == TextureFormat.BC7;
-            var copy = new Texture2D(source.width, source.height, reencode ? TextureFormat.RGBA32 : source.format, source.mipmapCount, !srgb);
-            var expected = new List<byte[]>();
+            int mipCount = source.mipmapCount;
+            Texture2D copy = null;
+            var expected = reencode ? new List<byte[]>(mipCount) : null;
             Material reader = null;
             var previous = RenderTexture.active;
             bool previousSrgb = GL.sRGBWrite;
@@ -112,38 +114,16 @@ namespace AvatarTools.Obfuscation.Editor
             {
                 reader = CreateMipReader();
                 if (streaming) source.requestedMipmapLevel = 0;
-                for (int mip = 0; mip < source.mipmapCount; mip++)
+                if (!reencode) copy = new Texture2D(source.width, source.height, source.format, mipCount, !srgb);
+                for (int mip = 0; mip < mipCount; mip++)
                 {
                     if (streaming && source.loadedMipmapLevel != 0) throw new InvalidOperationException("Streaming mip residency changed");
-                    int width = Math.Max(1, source.width >> mip), height = Math.Max(1, source.height >> mip);
-                    RenderTexture rt = null;
-                    Texture2D staging = null;
-                    try
-                    {
-                        rt = RenderTexture.GetTemporary(width, height, 0, RenderTextureFormat.ARGB32,
-                            srgb ? RenderTextureReadWrite.sRGB : RenderTextureReadWrite.Linear);
-                        reader.SetFloat("_Mip", mip);
-                        GL.sRGBWrite = srgb;
-                        Graphics.Blit(source, rt, reader);
-                        RenderTexture.active = rt;
-                        staging = new Texture2D(width, height, TextureFormat.RGBA32, false, !srgb);
-                        staging.ReadPixels(new Rect(0, 0, width, height), 0, 0, false);
-                        var input = staging.GetRawTextureData<byte>();
-                        var output = new byte[width * height * 4];
-                        for (int pixel = 0; pixel < width * height; pixel++)
-                            for (int channel = 0; channel < 4; channel++)
-                                output[(width * height - 1 - pixel) * 4 + channel] = input[pixel * 4 + channel];
-                        copy.SetPixelData(PackRgba(output, copy.format), mip);
-                        if (reencode) expected.Add(output);
-                    }
-                    finally
-                    {
-                        RenderTexture.active = previous;
-                        if (staging != null) Object.DestroyImmediate(staging);
-                        if (rt != null) RenderTexture.ReleaseTemporary(rt);
-                    }
+                    // One native bulk copy. Reverse whole texels in place without changing channel order.
+                    var rgba = ReadRgbaMip(source, mip, reader);
+                    MemoryMarshal.Cast<byte, uint>(rgba.AsSpan()).Reverse();
+                    if (reencode) expected.Add(rgba);
+                    else copy.SetPixelData(PackRgba(rgba, copy.format), mip);
                 }
-                copy.Apply(false, false);
                 if (reencode)
                 {
                     string key = Cache.QualityKey(source, reader.shader, sampler, expected);
@@ -152,6 +132,10 @@ namespace AvatarTools.Obfuscation.Editor
                         report.Bc7RejectionHits++;
                         throw new Bc7QualityException();
                     }
+                    // Only a cache miss needs the full native RGBA chain and its upload.
+                    copy = new Texture2D(source.width, source.height, TextureFormat.RGBA32, mipCount, !srgb);
+                    for (int mip = 0; mip < mipCount; mip++) copy.SetPixelData(expected[mip], mip);
+                    copy.Apply(false, false);
                     try { RecompressBc7(source, copy, expected, reader); }
                     catch (Bc7QualityException)
                     {
@@ -159,11 +143,11 @@ namespace AvatarTools.Obfuscation.Editor
                         throw;
                     }
                 }
-                copy.Apply(false, !source.isReadable);
+                else copy.Apply(false, !source.isReadable);
                 ConfigureRotatedTexture(source, copy);
                 return copy;
             }
-            catch { Object.DestroyImmediate(copy); throw; }
+            catch { if (copy != null) Object.DestroyImmediate(copy); throw; }
             finally
             {
                 RenderTexture.active = previous; GL.sRGBWrite = previousSrgb;

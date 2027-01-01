@@ -15,6 +15,7 @@ namespace AvatarTools.Obfuscation.Validation
         public static string RunStaticLayers(string output)
         {
             results = new Results();
+            Run("Static layer: exact linear channel reuse", LayerChannelReuse);
             foreach (string test in new[] { "second", "third", "linear", "bilinear", "variable", "off", "none", "selected",
                 "outside", "shared", "all-users", "excluded", "mask", "blend", "two", "lighting", "offset", "animated",
                 "reused", "block", "rotated", "renamed", "low-mip", "gradient", "compressed", "solid-dxt5", "different-size", "swap", "mixed", "ambiguous", "rebind", "target-lost", "colored" })
@@ -30,6 +31,42 @@ namespace AvatarTools.Obfuscation.Validation
             var json = JsonUtility.ToJson(results, true);
             File.WriteAllText(output, json);
             return json;
+        }
+
+        private static void LayerChannelReuse()
+        {
+            const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic;
+            var blend = typeof(GuardProcessor).GetMethod("BlendLayerPixels", flags);
+            var channels = Enumerable.Range(0, 256).Select(i => Mathf.GammaToLinearSpace(i / 255f)).ToArray();
+            var basis = new byte[4 * 65536];
+            var layer = new byte[basis.Length];
+            var actual = new byte[basis.Length];
+            var table = new int[65536];
+            const float opacity = .73125f;
+            // Every pair occurs for all RGB channels. Exercise hits, alpha changes
+            // between mips and the two endpoints where sentinel mistakes show up.
+            foreach (int alpha in new[] { 0, 255, 127, 127 })
+            {
+                for (int pair = 0; pair < 65536; pair++)
+                {
+                    int i = pair * 4;
+                    basis[i] = basis[i + 1] = basis[i + 2] = (byte)(pair >> 8);
+                    basis[i + 3] = (byte)(255 - (pair & 255));
+                    layer[i] = layer[i + 1] = layer[i + 2] = (byte)(pair & 255);
+                    layer[i + 3] = (byte)alpha;
+                }
+                Array.Copy(basis, actual, basis.Length);
+                blend.Invoke(null, new object[] { actual, layer, opacity, channels, true, table });
+                float weight = alpha * (opacity / 255f);
+                for (int i = 0; i < basis.Length; i += 4)
+                {
+                    float v = channels[basis[i]] * (1f - weight) + channels[layer[i]] * weight;
+                    byte expected = (byte)Math.Min(255, Math.Max(0, (int)(Mathf.LinearToGammaSpace(v) * 255f + .5f)));
+                    if (actual[i] != expected || actual[i + 1] != expected || actual[i + 2] != expected ||
+                        actual[i + 3] != basis[i + 3])
+                        throw new InvalidOperationException("Layer mismatch for pair " + i / 4 + ", alpha " + alpha);
+                }
+            }
         }
 
         private static void LayerScope(string mode)

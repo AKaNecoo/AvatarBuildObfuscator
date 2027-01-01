@@ -27,12 +27,16 @@ namespace AvatarTools.Obfuscation.Editor
     internal struct SerializedReferenceWalker
     {
         private readonly bool material;
+        private readonly bool skin;
+        private readonly bool clip;
         private HashSet<long> visited;
         private bool first;
 
         internal SerializedReferenceWalker(Object target)
         {
             material = target is Material;
+            skin = target is SkinnedMeshRenderer;
+            clip = target is AnimationClip;
             visited = null;
             first = true;
         }
@@ -60,7 +64,21 @@ namespace AvatarTools.Obfuscation.Editor
                         children = true;
                         // Only known numeric tables can be omitted. Keep texture
                         // environments, object curves, events and custom arrays.
-                        if (material && field.depth == 1)
+                        // The dependency and SDK repair passes ignore Transform and
+                        // MonoScript references. Never skip object curves, bindings,
+                        // clip settings (additive pose), events or unknown containers.
+                        if ((skin || clip) && field.depth == 0)
+                        {
+                            string table = field.propertyPath;
+                            if (skin)
+                                children = table != "m_Bones" && table != "m_BlendShapeWeights";
+                            else
+                                children = table != "m_PositionCurves" && table != "m_RotationCurves" &&
+                                    table != "m_ScaleCurves" && table != "m_EulerCurves" &&
+                                    table != "m_FloatCurves" && table != "m_EditorCurves" &&
+                                    table != "m_EulerEditorCurves";
+                        }
+                        else if (material && field.depth == 1)
                         {
                             string path = field.propertyPath;
                             children = path != "m_SavedProperties.m_Floats" &&

@@ -177,12 +177,16 @@ namespace AvatarTools.Obfuscation.Editor
             new Dictionary<Transform, BindingPaths>();
         private readonly HashSet<string> usedNames = new HashSet<string>(StringComparer.Ordinal);
 
-        // Only immutable source bindings are shared. Relative roots still resolve their own
-        // paths, and mutable keyframe arrays are always read from the source at rewrite time.
+        // Source analysis is local to Run. Never share mapped paths, output curves or copies
+        // between Animator roots. SDK completion reads the current clip after Run returns.
         private sealed class SourceBindings
         {
             internal readonly EditorCurveBinding[] Floats;
             internal readonly EditorCurveBinding[] Objects;
+            internal AnimationClip AdditivePose;
+            internal bool Proxy;
+            internal int PendingSites;
+            internal ObjectReferenceKeyframe[][] UsageKeys;
 
             internal SourceBindings(AnimationClip clip)
             {
@@ -206,7 +210,11 @@ namespace AvatarTools.Obfuscation.Editor
         {
             public AnimationClip Clip;
             public Transform Root;
+            public bool FirstUse;
         }
+
+        // Per-processor diagnostics for the analysis pass only, never persisted in reports.
+        internal int ControllerClipReads, ClipSettingsReads, ObjectCurveReads;
 
         public GuardProcessor(GameObject buildCopy, GuardSettings configuration, Action<Object> saver = null)
             : this(buildCopy, configuration, saver, true)
@@ -272,7 +280,23 @@ namespace AvatarTools.Obfuscation.Editor
                 throw new InvalidOperationException("Avatar Guard accepts a build copy, not a prefab asset.");
             bindingsByClip = new Dictionary<AnimationClip, SourceBindings>();
             try { return RunBuildPass(); }
-            finally { bindingsByClip = null; buildCache = null; }
+            finally { bindingsByClip = null; buildCache = null; ClearAnalysisIndex(); }
+        }
+
+        // Only share membership during the read-only analysis. Import preparation,
+        // asset callbacks, reordered siblings and SDK completion can change the graph.
+        private Component[] analysisComponents;
+        private Animator[] analysisAnimators;
+        private SkinnedMeshRenderer[] analysisSkins;
+        private Component[] AnalysisComponents => analysisComponents ?? (analysisComponents = root.GetComponentsInChildren<Component>(true));
+        private Animator[] AnalysisAnimators => analysisAnimators ?? (analysisAnimators = root.GetComponentsInChildren<Animator>(true));
+        private SkinnedMeshRenderer[] AnalysisSkins => analysisSkins ?? (analysisSkins = root.GetComponentsInChildren<SkinnedMeshRenderer>(true));
+
+        private void ClearAnalysisIndex()
+        {
+            analysisComponents = null;
+            analysisAnimators = null;
+            analysisSkins = null;
         }
 
         private GuardReport RunBuildPass()
@@ -283,9 +307,11 @@ namespace AvatarTools.Obfuscation.Editor
                 CollectUsage(); CollectMmdRenderers(); PlanParameterNames();
                 if (settings.ShuffleHierarchy) PlanSiblingOrder();
             });
+            var skins = AnalysisSkins;
+            ClearAnalysisIndex();
             TimeStage("blendshapes", () => {
-                if (settings.FreezeShapes || settings.RenameShapes || settings.ShuffleShapes || settings.PruneEmptyShapes || settings.MergeShapes) ProcessShapes();
-                else foreach (var r in root.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+                if (settings.FreezeShapes || settings.RenameShapes || settings.ShuffleShapes || settings.PruneEmptyShapes || settings.MergeShapes) ProcessShapes(skins);
+                else foreach (var r in skins)
                     if (r.sharedMesh != null) report.ShapesBefore += r.sharedMesh.blendShapeCount;
             });
             if (settings.AuditBuild) FinishShapeAudit();
@@ -361,13 +387,14 @@ namespace AvatarTools.Obfuscation.Editor
                 if (t.name.Contains("/") || t.name.StartsWith("$", StringComparison.Ordinal) ||
                     t.name == "_AvatarMirrorReflection" || t.name == "_AvatarShadowClone") ProtectTree(t, RetentionReason.ReservedPath);
 
-            var rigs = root.GetComponentsInChildren<Animator>(true).Where(a => a.avatar != null).ToArray();
+            var animators = root.GetComponentsInChildren<Animator>(true);
+            var rigs = animators.Where(a => a.avatar != null).ToArray();
             var resolvedBones = new Dictionary<string, Transform>(StringComparer.Ordinal);
             foreach (var animator in rigs)
             {
                 if (!animator.avatar.isHuman || !animator.avatar.isValid)
                 { ProtectTree(animator.transform, RetentionReason.GenericRig); report.Note("Generic/无效 Avatar 的内部骨架路径无法可靠重建，保留对应层级"); continue; }
-                var descendants = animator.GetComponentsInChildren<Transform>(true);
+                var descendants = animator.transform == root.transform ? all : animator.GetComponentsInChildren<Transform>(true);
                 var description = animator.avatar.humanDescription;
                 var skeleton = description.skeleton.ToLookup(b => b.name, StringComparer.Ordinal);
                 var slots = description.human.ToLookup(b => b.boneName, StringComparer.Ordinal);
@@ -385,7 +412,7 @@ namespace AvatarTools.Obfuscation.Editor
                 }
             }
 
-            var relativeRoots = clips.Select(x => x.Root).Concat(root.GetComponentsInChildren<Animator>(true).Select(x => x.transform))
+            var relativeRoots = clips.Select(x => x.Root).Concat(animators.Select(x => x.transform))
                 .Concat(new[] { root.transform }).Distinct().ToArray();
             // Keep path strings used outside regular animation bindings (e.g. SDK audio
             // behaviours and animation events) instead of guessing how they are resolved.
@@ -410,25 +437,26 @@ namespace AvatarTools.Obfuscation.Editor
             var proxyPaths = new Dictionary<Transform, HashSet<string>>();
             foreach (var site in clips)
             {
-                if (preserveStrings)
+                // Event strings are global protection hints; proxy paths are root-relative.
+                if (preserveStrings && site.FirstUse)
                     foreach (var evt in AnimationUtility.GetAnimationEvents(site.Clip))
                         if (!string.IsNullOrEmpty(evt.stringParameter)) strings.Add(evt.stringParameter);
-                if (IsProxy(site.Clip))
+                var bindings = ReadBindings(site.Clip);
+                if (bindings.Proxy)
                 {
                     if (!proxyPaths.TryGetValue(site.Root, out var paths))
                         proxyPaths.Add(site.Root, paths = new HashSet<string>(StringComparer.Ordinal));
-                    var bindings = ReadBindings(site.Clip);
-                    foreach (var b in bindings.Floats.Concat(bindings.Objects))
-                        paths.Add(b.path);
+                    foreach (var b in bindings.Floats) paths.Add(b.path);
+                    foreach (var b in bindings.Objects) paths.Add(b.path);
                 }
             }
             foreach (var pair in proxyPaths)
                 if (pair.Value.Count != 0)
-                    foreach (var t in pair.Key.GetComponentsInChildren<Transform>(true))
+                    foreach (var t in pair.Key == root.transform ? all : pair.Key.GetComponentsInChildren<Transform>(true))
                         if (pair.Value.Contains(AnimationUtility.CalculateTransformPath(t, pair.Key))) ProtectPath(t, RetentionReason.Proxy);
             if (strings.Count != 0)
                 foreach (var relativeRoot in relativeRoots)
-                    foreach (var t in relativeRoot.GetComponentsInChildren<Transform>(true))
+                    foreach (var t in relativeRoot == root.transform ? all : relativeRoot.GetComponentsInChildren<Transform>(true))
                         if (strings.Contains(t.name) || strings.Contains(AnimationUtility.CalculateTransformPath(t, relativeRoot))) ProtectPath(t, RetentionReason.StringPath);
 
             foreach (var t in all) if (!blocked.Contains(t)) objectNames[t] = NewName();
@@ -515,14 +543,22 @@ namespace AvatarTools.Obfuscation.Editor
         {
             var sites = new HashSet<(AnimationClip, Transform)>();
             var controllerSites = new HashSet<(RuntimeAnimatorController, Transform)>();
+            var controllerClips = new Dictionary<RuntimeAnimatorController, AnimationClip[]>();
+            var visitedNodes = new HashSet<Object>();
             Action<RuntimeAnimatorController, Transform> addController = (controller, relativeRoot) =>
             {
                 if (controller == null || !controllerSites.Add((controller, relativeRoot))) return;
-                foreach (var clip in controller.animationClips)
+                if (!controllerClips.TryGetValue(controller, out var motions))
+                {
+                    controllerClips.Add(controller, motions = controller.animationClips);
+                    ControllerClipReads++;
+                }
+                foreach (var clip in motions)
                     AddClip(clip, relativeRoot, sites);
-                // The controller graph is shared, but clip paths above are relative to each animator.
+                // Override controllers can share entire base graphs. Behaviour discovery is
+                // global to the avatar, unlike clip sites and the later per-root graph copies.
                 if (!controllers.Add(controller)) return;
-                foreach (var behaviour in FindBehaviours(controller))
+                foreach (var behaviour in FindBehaviours(controller, visitedNodes))
                     if (behaviour != null)
                     {
                         behaviours.Add(behaviour);
@@ -545,9 +581,9 @@ namespace AvatarTools.Obfuscation.Editor
                             Mark(nativeShapes, eye.eyelidsSkinnedMesh,
                                 eye.eyelidsSkinnedMesh.sharedMesh.GetBlendShapeName(index));
             }
-            foreach (var animator in root.GetComponentsInChildren<Animator>(true))
+            foreach (var animator in AnalysisAnimators)
                 addController(animator.runtimeAnimatorController, animator.transform);
-            foreach (var component in root.GetComponentsInChildren<Component>(true))
+            foreach (var component in AnalysisComponents)
             {
                 if (component == null) { unknownDriver = true; report.Note("发现 Missing Script，形变数据保留"); continue; }
                 if (component is Animation) { unknownDriver = true; report.Note("发现 Legacy Animation，形变数据保留"); }
@@ -556,8 +592,11 @@ namespace AvatarTools.Obfuscation.Editor
                     unknownDriver = true;
                     report.Note("未知组件 " + component.GetType().FullName + "，形变数据保留");
                 }
-                // Direct clip references in SDK components also count as potential animation drivers.
-                if (component is Transform) continue;
+                // Exact stock mesh components only store mesh, rendering and bone data.
+                // Animation events, custom components and unknown subclasses still use
+                // the serialized walk. Asset rewriting always visits every component.
+                if (component is Transform || component.GetType() == typeof(MeshFilter) ||
+                    component.GetType() == typeof(MeshRenderer) || component.GetType() == typeof(SkinnedMeshRenderer)) continue;
                 using (var serialized = new SerializedObject(component))
                 {
                     var property = serialized.GetIterator();
@@ -581,10 +620,22 @@ namespace AvatarTools.Obfuscation.Editor
             for (int siteIndex = 0; siteIndex < clips.Count; siteIndex++)
             {
                 var site = clips[siteIndex];
-                CollectShapeCurves(siteIndex);
-                foreach (var binding in ReadBindings(site.Clip).Objects)
+                var bindings = ReadBindings(site.Clip);
+                CollectShapeCurves(siteIndex, bindings);
+                // Only shared clips need to retain keys. Drop the read-only snapshot on its
+                // final use. RewriteClip always gets a fresh mutable array from the source.
+                if (site.FirstUse && bindings.PendingSites > 1 && bindings.Objects.Length > 0)
+                    bindings.UsageKeys = new ObjectReferenceKeyframe[bindings.Objects.Length][];
+                for (int i = 0; i < bindings.Objects.Length; i++)
                 {
-                    var frames = AnimationUtility.GetObjectReferenceCurve(site.Clip, binding);
+                    var binding = bindings.Objects[i];
+                    var frames = bindings.UsageKeys?[i];
+                    if (frames == null)
+                    {
+                        frames = AnimationUtility.GetObjectReferenceCurve(site.Clip, binding);
+                        ObjectCurveReads++;
+                        if (bindings.UsageKeys != null) bindings.UsageKeys[i] = frames;
+                    }
                     if (settings.ReorderVertices)
                     {
                         foreach (var frame in frames)
@@ -608,6 +659,7 @@ namespace AvatarTools.Obfuscation.Editor
                         foreach (var renderer in ResolveRenderers(site.Root, binding.path)) meshSwaps.Add(renderer);
                     }
                 }
+                if (--bindings.PendingSites == 0) bindings.UsageKeys = null;
             }
         }
 
@@ -615,8 +667,16 @@ namespace AvatarTools.Obfuscation.Editor
         {
             if (clip == null) return;
             if (!seen.Add((clip, relativeRoot))) return;
-            clips.Add(new ClipSite { Clip = clip, Root = relativeRoot });
-            AddClip(AnimationUtility.GetAnimationClipSettings(clip).additiveReferencePoseClip, relativeRoot, seen);
+            var bindings = ReadBindings(clip);
+            bool firstUse = bindings.PendingSites++ == 0;
+            if (firstUse)
+            {
+                bindings.AdditivePose = AnimationUtility.GetAnimationClipSettings(clip).additiveReferencePoseClip;
+                bindings.Proxy = IsProxy(clip);
+                ClipSettingsReads++;
+            }
+            clips.Add(new ClipSite { Clip = clip, Root = relativeRoot, FirstUse = firstUse });
+            AddClip(bindings.AdditivePose, relativeRoot, seen);
         }
 
         private static bool IsKnownNamespace(Type type)
@@ -627,9 +687,8 @@ namespace AvatarTools.Obfuscation.Editor
                 ns.StartsWith("nadena.dev.ndmf", StringComparison.Ordinal);
         }
 
-        private static IEnumerable<StateMachineBehaviour> FindBehaviours(RuntimeAnimatorController controller)
+        private static IEnumerable<StateMachineBehaviour> FindBehaviours(RuntimeAnimatorController controller, HashSet<Object> visited)
         {
-            var visited = new HashSet<Object>();
             var pending = new Stack<Object>(); pending.Push(controller);
             while (pending.Count > 0)
             {
@@ -703,7 +762,7 @@ namespace AvatarTools.Obfuscation.Editor
         private void CollectMmdRenderers()
         {
             if (!settings.PreserveMmdCompatibility) return;
-            foreach (var renderer in root.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+            foreach (var renderer in AnalysisSkins)
             {
                 var mesh = renderer.sharedMesh;
                 if (mesh != null && Enumerable.Range(0, mesh.blendShapeCount)
@@ -711,9 +770,9 @@ namespace AvatarTools.Obfuscation.Editor
             }
         }
 
-        private void ProcessShapes()
+        private void ProcessShapes(SkinnedMeshRenderer[] skins)
         {
-            foreach (var renderer in root.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+            foreach (var renderer in skins)
             {
                 var source = renderer.sharedMesh;
                 if (source == null) continue;

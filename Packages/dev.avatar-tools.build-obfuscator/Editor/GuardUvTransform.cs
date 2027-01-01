@@ -17,8 +17,6 @@ namespace AvatarTools.Obfuscation.Editor
 {
     public sealed partial class GuardProcessor
     {
-        private readonly Dictionary<Shader, bool> reviewedNonToonSources = new Dictionary<Shader, bool>();
-
         // A swapped mesh can also be the ordinary input to an unrelated renderer.
         // Keep both sides of that dependency in their original UV coordinate space.
         private readonly HashSet<Transform> uvMeshTargets = new HashSet<Transform>();
@@ -33,6 +31,20 @@ namespace AvatarTools.Obfuscation.Editor
             IndexMaterialCurves(inputs, renderers);
             if (settings.LimitTextures && !inputs.Materials.Any(m => TextureTarget(m, inputs.Users[m])))
             { report.Note("重点贴图保护：没有匹配的材质或共享使用者未全部选中"); return; }
+            samplingPackageQueries = samplingBlockScans = samplingAnimationQueries = 0;
+            sampling = new SamplingIndex(sharedAssets);
+            try { ApplyTextureStages(renderers, inputs); }
+            finally
+            {
+                var completed = sampling;
+                sampling = null;
+                foreach (var info in completed.Shaders.Values)
+                    if (info.NonToonDefaults != null) Object.DestroyImmediate(info.NonToonDefaults);
+            }
+        }
+
+        private void ApplyTextureStages(RendererIndex renderers, UvInputs inputs)
+        {
             if (settings.BakeLayers) BakeLayers(inputs);
             if (settings.LayoutUv) LayoutIslands(renderers, inputs);
             if (!settings.TransformUv) return;
@@ -82,70 +94,73 @@ namespace AvatarTools.Obfuscation.Editor
         private bool SimpleNonToonMaterial(Material material)
         {
             if (material == null || !owned.Contains(material) || material.shader == null) return false;
-            var shader = material.shader;
-            foreach (var pair in sharedAssets)
-                if (pair.Value == shader && pair.Key is Shader original) { shader = original; break; }
-            if (shader.name != "NonToon" ||
-                AssetDatabase.GetAssetPath(shader).Replace('\\', '/') != "Packages/jp.lilxyzw.nontoon/Shaders/NonToon.scshader" ||
-                UnityEditor.PackageManager.PackageInfo.FindForAssetPath(AssetDatabase.GetAssetPath(shader))?.version != "0.3.0" ||
-                !ReviewedNonToonSource(shader)) return false;
+            var info = SamplingFor(material.shader);
+            if (info == null || info.Source.name != "NonToon" ||
+                info.Path?.Replace('\\', '/') != "Packages/jp.lilxyzw.nontoon/Shaders/NonToon.scshader" ||
+                info.Package?.version != "0.3.0" || !ReviewedNonToonSource(info)) return false;
+            var shader = info.Source;
             var texture = material.GetTexture("_BaseTexture") as Texture2D;
             if (texture == null || material.mainTexture != texture || !ProfileTextureSupported(texture) ||
                 material.GetTextureScale("_BaseTexture") != Vector2.one || material.GetTextureOffset("_BaseTexture") != Vector2.zero) return false;
-            var defaults = new Material(shader);
-            try
+            if (info.NonToonDefaults == null) info.NonToonDefaults = new Material(shader);
+            var defaults = info.NonToonDefaults;
+            if (!material.shaderKeywords.SequenceEqual(defaults.shaderKeywords) || material.renderQueue != defaults.renderQueue) return false;
+            for (int i = 0; i < shader.GetPropertyCount(); i++)
             {
-                if (!material.shaderKeywords.SequenceEqual(defaults.shaderKeywords) || material.renderQueue != defaults.renderQueue) return false;
-                for (int i = 0; i < shader.GetPropertyCount(); i++)
+                string name = shader.GetPropertyName(i);
+                if (name == "_BaseTexture") continue;
+                switch (shader.GetPropertyType(i))
                 {
-                    string name = shader.GetPropertyName(i);
-                    if (name == "_BaseTexture") continue;
-                    switch (shader.GetPropertyType(i))
-                    {
-                        case ShaderPropertyType.Texture:
-                            if (material.GetTexture(name) != defaults.GetTexture(name)) return false;
-                            break;
-                        case ShaderPropertyType.Color:
-                            if (material.GetColor(name) != defaults.GetColor(name)) return false;
-                            break;
-                        case ShaderPropertyType.Vector:
-                            if (material.GetVector(name) != defaults.GetVector(name)) return false;
-                            break;
-                        case ShaderPropertyType.Int:
-                            if (material.GetInteger(name) != defaults.GetInteger(name)) return false;
-                            break;
-                        default:
-                            if (material.GetFloat(name) != defaults.GetFloat(name)) return false;
-                            break;
-                    }
+                    case ShaderPropertyType.Texture:
+                        if (material.GetTexture(name) != defaults.GetTexture(name)) return false;
+                        break;
+                    case ShaderPropertyType.Color:
+                        if (material.GetColor(name) != defaults.GetColor(name)) return false;
+                        break;
+                    case ShaderPropertyType.Vector:
+                        if (material.GetVector(name) != defaults.GetVector(name)) return false;
+                        break;
+                    case ShaderPropertyType.Int:
+                        if (material.GetInteger(name) != defaults.GetInteger(name)) return false;
+                        break;
+                    default:
+                        if (material.GetFloat(name) != defaults.GetFloat(name)) return false;
+                        break;
                 }
-                return true;
             }
-            finally { Object.DestroyImmediate(defaults); }
+            return true;
         }
 
-        private bool ReviewedNonToonSource(Shader shader)
+        private static bool ReviewedNonToonSource(SamplingShader info)
         {
-            if (reviewedNonToonSources.TryGetValue(shader, out var approved)) return approved;
-            var source = AssetDatabase.LoadAllAssetsAtPath(AssetDatabase.GetAssetPath(shader))
+            if (info.NonToonApproved.HasValue) return info.NonToonApproved.Value;
+            var source = AssetDatabase.LoadAllAssetsAtPath(info.Path)
                 .OfType<TextAsset>().SingleOrDefault(a => a.name == "Shader Source");
-            if (source == null) return reviewedNonToonSources[shader] = false;
+            if (source == null) { info.NonToonApproved = false; return false; }
             using (var sha = SHA256.Create())
             {
                 var digest = BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(source.text))).Replace("-", "").ToLowerInvariant();
-                return reviewedNonToonSources[shader] = digest == "c61fb228fddd56184bfde30e810c91d0e0f2b194a61fbe1de4896ecd45f2f3d5";
+                info.NonToonApproved = digest == "c61fb228fddd56184bfde30e810c91d0e0f2b194a61fbe1de4896ecd45f2f3d5";
+                return info.NonToonApproved.Value;
             }
         }
 
         private static Mesh RenderMesh(Renderer renderer) => renderer is SkinnedMeshRenderer skin ? skin.sharedMesh :
             renderer is MeshRenderer && renderer.TryGetComponent<MeshFilter>(out var filter) ? filter.sharedMesh : null;
 
+        private static bool BuiltinShaderPath(string path) =>
+            path == "Resources/unity_builtin_extra" || path == "Library/unity default resources";
+
         private bool BuiltinUnlit(Material material)
         {
-            if (material == null || !owned.Contains(material) || material.shader == null ||
-                !(material.shader.name == "Unlit/Texture" || material.shader.name == "Unlit/Transparent" || material.shader.name == "Unlit/Transparent Cutout")) return false;
-            string path = AssetDatabase.GetAssetPath(material.shader);
-            return path == "Resources/unity_builtin_extra" || path == "Library/unity default resources";
+            if (material == null || !owned.Contains(material)) return false;
+            var shader = material.shader;
+            if (shader == null) return false;
+            string name = shader.name;
+            if (name != "Unlit/Texture" && name != "Unlit/Transparent" && name != "Unlit/Transparent Cutout") return false;
+            // A renamed copy never inherits the original's built-in identity.
+            var info = SamplingFor(shader);
+            return BuiltinShaderPath(info != null && info.Source == shader ? info.Path : AssetDatabase.GetAssetPath(shader));
         }
 
         private bool UvMaterial(Material material)

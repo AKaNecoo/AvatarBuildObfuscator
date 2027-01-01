@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using UnityEditor;
+using PackageInfo = UnityEditor.PackageManager.PackageInfo;
 using UnityEngine;
 using UnityEngine.Rendering;
 using Object = UnityEngine.Object;
@@ -13,6 +14,95 @@ namespace AvatarTools.Obfuscation.Editor
 {
     public sealed partial class GuardProcessor
     {
+        // Built after asset rewriting, discarded at the end of the synchronous UV stage.
+        // Resolve package provenance on the source, but inspect the active shader's
+        // actual property schema. Never remember material values, slots or overrides.
+        private sealed class SamplingShader
+        {
+            internal Shader Source;
+            internal string Path;
+            internal PackageInfo Package;
+            internal string Family, UnsupportedReason;
+            internal bool Outline;
+            internal string LilPassSource;
+            internal HashSet<string> LayerFeatures;
+            internal bool? NonToonApproved;
+            internal Material NonToonDefaults;
+            internal BlockProperty[] BlockProperties;
+            internal Dictionary<string, ShaderPropertyType?> AnimatedTypes;
+
+            internal void Classify()
+            {
+                switch (Package?.name)
+                {
+                    case "jp.lilxyzw.liltoon":
+                        Family = "lilToon";
+                        string name = Source.name;
+                        if (Package.version != "2.4.1" || !LilVariants.Contains(name))
+                            UnsupportedReason = "未验证版本或变体（含Lite/Fur/Gem/自定义分支）";
+                        else Outline = name.EndsWith("Outline", StringComparison.Ordinal);
+                        break;
+                    case "com.poiyomi.toon":
+                        Family = "Poiyomi";
+                        if (Package.version != "10.0.27" || !Path.Replace('\\', '/').Contains("/Shaders/10.0/Toon/Poiyomi Toon.shader"))
+                            UnsupportedReason = LockedOrUnsupported;
+                        break;
+                    case "jp.lilxyzw.nontoon":
+                        Family = "NonToon";
+                        UnsupportedReason = "基础贴图直接使用原始UV0；仅默认单贴图配置可经独立网格路线转换，其余保留";
+                        break;
+                    case "jp.whiteflare.unlitwf":
+                        Family = "UnlitWF（二层/背面贴图）";
+                        if (Package.version != "2.14.0" || Source.name != "UnlitWF/WF_UnToon_Opaque")
+                            UnsupportedReason = "未验证版本或变体";
+                        break;
+                }
+            }
+        }
+
+        private const string LockedOrUnsupported = "未验证版本、非标准或已锁定Shader";
+        private static readonly string[] LilVariants = { "lilToon", "Hidden/lilToonCutout", "Hidden/lilToonTransparent",
+            "Hidden/lilToonOutline", "Hidden/lilToonCutoutOutline", "Hidden/lilToonTransparentOutline" };
+
+        private sealed class SamplingIndex
+        {
+            internal readonly Dictionary<Shader, Shader> Originals = new Dictionary<Shader, Shader>();
+            internal readonly Dictionary<Shader, SamplingShader> Shaders = new Dictionary<Shader, SamplingShader>();
+
+            internal SamplingIndex(Dictionary<Object, Object> assets)
+            {
+                foreach (var pair in assets)
+                    if (pair.Key is Shader source && pair.Value is Shader copy && copy != null && !Originals.ContainsKey(copy))
+                        Originals.Add(copy, source);
+            }
+        }
+
+        private SamplingIndex sampling;
+        // Counts of actual native lookups for the build-reuse regression fixtures.
+        private int samplingPackageQueries, samplingBlockScans, samplingAnimationQueries;
+
+        private SamplingShader SamplingFor(Shader shader)
+        {
+            if (shader == null) return null;
+            if (sampling.Shaders.TryGetValue(shader, out var result)) return result;
+            if (!sampling.Originals.TryGetValue(shader, out var source)) source = shader;
+            if (source == null) return null;
+            string path = AssetDatabase.GetAssetPath(source);
+            result = new SamplingShader { Source = source, Path = path };
+            if (!string.IsNullOrEmpty(path) && !BuiltinShaderPath(path))
+            {
+                try
+                {
+                    samplingPackageQueries++;
+                    result.Package = PackageInfo.FindForAssetPath(path);
+                }
+                catch (ArgumentException) { /* Invalid asset paths cannot identify a reviewed shader. */ }
+            }
+            result.Classify();
+            sampling.Shaders.Add(shader, result);
+            return result;
+        }
+
         private enum UvCompensation { None, Primary, Nested }
         private sealed class UvSlot
         {
@@ -98,25 +188,36 @@ namespace AvatarTools.Obfuscation.Editor
 
         private static void IndependentSlot(List<List<UvSlot>> groups, Material material, string property)
         {
-            if (!material.HasProperty(property) || !(material.GetTexture(property) is Texture2D)) return;
-            var plan = new List<UvSlot>();
-            AddSlot(plan, material, property, UvCompensation.Primary);
+            if (!material.HasProperty(property) || !(material.GetTexture(property) is Texture2D texture)) return;
+            IndependentSlot(groups, material, property, texture);
+        }
+
+        private static void IndependentSlot(List<List<UvSlot>> groups, Material material, string property, Texture2D texture)
+        {
+            var plan = new List<UvSlot>(1);
+            AddTextureSlot(plan, material, property, UvCompensation.Primary, texture);
             groups.Add(plan);
         }
 
         // lilGetSubTex uses the layer's own ST. Blend masks still follow uvMain.
         // Decals and animated atlases have additional transforms after ST.
-        private static void LilLayer(List<List<UvSlot>> groups, Material material, string layer)
+        private static bool LilLayerSampling(Material material, string layer, string tex, out Texture2D texture)
         {
-            string tex = "_Main" + layer + "Tex";
+            texture = null;
             if (!Active(material, "_UseMain" + layer + "Tex") || !material.HasProperty(tex) ||
-                material.GetTexture(tex) == null || VectorActive(material, tex + "_ScrollRotate") ||
+                (texture = material.GetTexture(tex) as Texture2D) == null || VectorActive(material, tex + "_ScrollRotate") ||
                 Active(material, tex + "_UVMode", tex + "IsDecal", tex + "IsLeftOnly", tex + "IsRightOnly", tex + "ShouldCopy",
                     tex + "ShouldFlipMirror", tex + "ShouldFlipCopy", tex + "IsMSDF", tex + "Angle") ||
                 !material.HasProperty(tex + "DecalAnimation") || !material.HasProperty(tex + "DecalSubParam") ||
                 !material.GetVector(tex + "DecalAnimation").Equals(new Vector4(1, 1, 1, 30)) ||
-                !material.GetVector(tex + "DecalSubParam").Equals(new Vector4(1, 1, 0, 1))) return;
-            IndependentSlot(groups, material, tex);
+                !material.GetVector(tex + "DecalSubParam").Equals(new Vector4(1, 1, 0, 1))) return false;
+            return true;
+        }
+
+        private static void LilLayer(List<List<UvSlot>> groups, Material material, string layer)
+        {
+            string tex = "_Main" + layer + "Tex";
+            if (LilLayerSampling(material, layer, tex, out var texture)) IndependentSlot(groups, material, tex, texture);
         }
 
         // Point samples at exact texel boundaries and asymmetric addressing do not
@@ -159,24 +260,13 @@ namespace AvatarTools.Obfuscation.Editor
         private List<UvSlot> ProfilePlan(Material material, List<List<UvSlot>> groups, out string family, out string reason,
             bool allowEmission = false)
         {
-            family = null; reason = null;
-            var shader = material.shader;
-            foreach (var pair in sharedAssets)
-                if (pair.Value == shader && pair.Key is Shader original) { shader = original; break; }
-            if (shader == null) return null;
-            string path = AssetDatabase.GetAssetPath(shader);
-            if (string.IsNullOrEmpty(path)) return null;
-            var package = UnityEditor.PackageManager.PackageInfo.FindForAssetPath(path);
-            if (package == null) return null;
+            var info = SamplingFor(material.shader);
+            family = info?.Family;
+            reason = info?.UnsupportedReason;
+            if (family == null || reason != null) return null;
             var plan = new List<UvSlot>();
-            if (package.name == "jp.lilxyzw.liltoon")
+            if (family == "lilToon")
             {
-                family = "lilToon";
-                string name = shader.name;
-                var supported = new[] { "lilToon", "Hidden/lilToonCutout", "Hidden/lilToonTransparent", "Hidden/lilToonOutline",
-                    "Hidden/lilToonCutoutOutline", "Hidden/lilToonTransparentOutline" };
-                if (package.version != "2.4.1" || !supported.Contains(name))
-                { reason = "未验证版本或变体（含Lite/Fur/Gem/自定义分支）"; return null; }
                 LilLayer(groups, material, "2nd");
                 LilLayer(groups, material, "3rd");
                 if (VectorActive(material, "_MainTex_ScrollRotate") || VectorActive(material, "_OutlineTex_ScrollRotate") ||
@@ -197,15 +287,16 @@ namespace AvatarTools.Obfuscation.Editor
                 AddSlot(plan, material, "_OutlineTex", UvCompensation.Primary);
                 // The vertex pass reads the width mask from the main UV, not the
                 // outline color UV. The direction map can select UV1, UV2 or UV3.
-                if (name.EndsWith("Outline", StringComparison.Ordinal))
+                if (info.Outline)
                 {
                     AddSlot(plan, material, "_OutlineWidthMask", UvCompensation.None);
                     if (!Active(material, "_OutlineVectorUVMode"))
                         AddSlot(plan, material, "_OutlineVectorTex", UvCompensation.None);
                 }
+                bool shadowLut = material.GetFloat("_ShadowColorType") == 1;
                 foreach (string property in new[] { "_MainColorAdjustMask", "_Main2ndBlendMask", "_Main3rdBlendMask", "_ShadowStrengthMask",
                     "_ShadowBlurMask", "_ShadowBorderMask", "_ShadowColorTex", "_Shadow2ndColorTex", "_Shadow3rdColorTex", "_RimShadeMask" })
-                    if (!(material.GetFloat("_ShadowColorType") == 1 && property.EndsWith("ColorTex", StringComparison.Ordinal)))
+                    if (!(shadowLut && property.EndsWith("ColorTex", StringComparison.Ordinal)))
                         AddSlot(plan, material, property, UvCompensation.None);
                 foreach (string property in new[] { "_AlphaMask", "_BumpMap", "_Bump2ndScaleMask", "_AnisotropyTangentMap",
                     "_AnisotropyScaleMask", "_AnisotropyShiftNoiseMask", "_BacklightColorTex", "_SmoothnessTex", "_MetallicGlossMap",
@@ -222,12 +313,10 @@ namespace AvatarTools.Obfuscation.Editor
                         Compensation = UvCompensation.Primary, Scale = main.Scale, Offset = main.Offset });
                 }
             }
-            else if (package.name == "com.poiyomi.toon")
+            else if (family == "Poiyomi")
             {
-                family = "Poiyomi";
-                if (package.version != "10.0.27" || !path.Replace('\\', '/').Contains("/Shaders/10.0/Toon/Poiyomi Toon.shader") ||
-                    Active(material, "_ShaderOptimizerEnabled"))
-                { reason = "未验证版本、非标准或已锁定Shader"; return null; }
+                if (Active(material, "_ShaderOptimizerEnabled"))
+                { reason = LockedOrUnsupported; return null; }
                 // Each sample uses its own poiUV(..., ST). Do not change the shared sampler.
                 if (!VectorActive(material, "_AlphaMaskPan") && !Active(material, "_AlphaMaskUV")) IndependentSlot(groups, material, "_AlphaMask");
                 if (Active(material, "_DetailEnabled"))
@@ -243,22 +332,13 @@ namespace AvatarTools.Obfuscation.Editor
                 { reason = "主贴图滚动、随机采样、像素化、视频或屏幕空间契约"; return null; }
                 AddSlot(plan, material, "_MainTex", UvCompensation.Primary);
             }
-            else if (package.name == "jp.lilxyzw.nontoon")
+            else if (family == "UnlitWF（二层/背面贴图）")
             {
-                family = "NonToon";
-                reason = "基础贴图直接使用原始UV0；仅默认单贴图配置可经独立网格路线转换，其余保留";
-                return null;
-            }
-            else if (package.name == "jp.whiteflare.unlitwf")
-            {
-                family = "UnlitWF（二层/背面贴图）";
-                if (package.version != "2.14.0" || shader.name != "UnlitWF/WF_UnToon_Opaque")
-                { reason = "未验证版本或变体"; return null; }
                 // Main ST also drives procedural effects and vertex outline width: retain it.
                 AddSlot(plan, material, "_TX2_MainTex", UvCompensation.Primary);
                 AddSlot(plan, material, "_BKT_BackTex", UvCompensation.Primary);
             }
-            return family == null ? null : plan;
+            return plan;
         }
 
         private static void AddSlot(List<UvSlot> plan, Material material, string property, UvCompensation compensation)
@@ -267,19 +347,36 @@ namespace AvatarTools.Obfuscation.Editor
             var texture = material.GetTexture(property);
             // An incompatible non-2D texture makes the plan fail the support check as a whole.
             if (texture != null && !(texture is Texture2D)) throw new InvalidOperationException("Unexpected non-2D profile texture");
+            AddTextureSlot(plan, material, property, compensation, texture as Texture2D);
+        }
+
+        private static void AddTextureSlot(List<UvSlot> plan, Material material, string property,
+            UvCompensation compensation, Texture2D texture)
+        {
             var scale = material.GetTextureScale(property); var offset = material.GetTextureOffset(property);
-            plan.Add(new UvSlot { Material = material, Property = property, Texture = texture as Texture2D, Compensation = compensation,
+            plan.Add(new UvSlot { Material = material, Property = property, Texture = texture, Compensation = compensation,
                 Scale = compensation == UvCompensation.Primary ? -scale : scale,
                 Offset = compensation == UvCompensation.Primary ? Vector2.one - offset :
                     compensation == UvCompensation.Nested ? Vector2.one - scale - offset : offset });
         }
 
+        private static bool Active(Material material, string property) =>
+            material.HasProperty(property) && material.GetFloat(property) != 0;
+
         private static bool Active(Material material, params string[] properties)
-            => properties.Any(p => material.HasProperty(p) && material.GetFloat(p) != 0);
+        {
+            foreach (var property in properties)
+                if (Active(material, property)) return true;
+            return false;
+        }
         private static bool VectorActive(Material material, string property)
             => material.HasProperty(property) && !material.GetVector(property).Equals(Vector4.zero);
         private static bool VectorXActive(Material material, params string[] properties)
-            => properties.Any(p => material.HasProperty(p) && material.GetVector(p).x != 0);
+        {
+            foreach (var property in properties)
+                if (material.HasProperty(property) && material.GetVector(property).x != 0) return true;
+            return false;
+        }
 
         private bool ProfilePropertyBlock(Renderer renderer, Material material, string family, RendererIndex renderers)
         {
@@ -297,18 +394,44 @@ namespace AvatarTools.Obfuscation.Editor
             return false;
         }
 
+        private readonly struct BlockProperty
+        {
+            internal readonly string Name;
+            internal readonly ShaderPropertyType Type;
+            internal readonly int Id, St, TexelSize;
+
+            internal BlockProperty(Shader shader, int index)
+            {
+                Name = shader.GetPropertyName(index);
+                Type = shader.GetPropertyType(index);
+                Id = Shader.PropertyToID(Name);
+                St = Type == ShaderPropertyType.Texture ? Shader.PropertyToID(Name + "_ST") : 0;
+                TexelSize = Type == ShaderPropertyType.Texture ? Shader.PropertyToID(Name + "_TexelSize") : 0;
+            }
+        }
+
         private bool ProfileBlockChangesSampling(MaterialPropertyBlock block, Material material, string family)
         {
             if (block.isEmpty) return false;
             var shader = material.shader;
-            for (int index = 0; index < shader.GetPropertyCount(); index++)
+            var info = SamplingFor(shader);
+            if (info.BlockProperties == null)
             {
-                string property = shader.GetPropertyName(index);
-                var type = shader.GetPropertyType(index);
-                if (family == "lilToon" && LilScalarSafe(material, property, type)) continue;
-                if (type != ShaderPropertyType.Color && block.HasProperty(property) || type == ShaderPropertyType.Texture &&
-                    (block.HasProperty(property + "_ST") || block.HasProperty(property + "_TexelSize")))
-                { report.Note("实验 UV：保留材质属性块覆盖 " + property); return true; }
+                samplingBlockScans++;
+                var properties = new BlockProperty[shader.GetPropertyCount()];
+                for (int index = 0; index < properties.Length; index++)
+                    properties[index] = new BlockProperty(shader, index);
+                info.BlockProperties = properties;
+            }
+            foreach (var property in info.BlockProperties)
+            {
+                if (property.Type == ShaderPropertyType.Color) continue;
+                if (!block.HasProperty(property.Id) && !(property.Type == ShaderPropertyType.Texture &&
+                    (block.HasProperty(property.St) || block.HasProperty(property.TexelSize)))) continue;
+                // Safety depends on this material's current emission and outline maps.
+                if (family == "lilToon" && LilScalarSafe(material, property.Name, property.Type)) continue;
+                report.Note("实验 UV：保留材质属性块覆盖 " + property.Name);
+                return true;
             }
             // Only reviewed stock profiles reach this method. Color-only values and unrelated
             // editor bookkeeping do not change their sampling. Never write the property block.
@@ -430,14 +553,25 @@ namespace AvatarTools.Obfuscation.Editor
             {
                 if (binding.StartsWith("material.", StringComparison.Ordinal))
                 {
-                    string property = binding.Substring(9).Split('.')[0];
-                    int index = material.shader.FindPropertyIndex(property);
-                    if (index >= 0 && material.shader.GetPropertyType(index) == ShaderPropertyType.Color) continue;
+                    int dot = binding.IndexOf('.', 9);
+                    string property = dot < 0 ? binding.Substring(9) : binding.Substring(9, dot - 9);
+                    var shader = material.shader;
+                    var info = SamplingFor(shader);
+                    if (info.AnimatedTypes == null)
+                        info.AnimatedTypes = new Dictionary<string, ShaderPropertyType?>(StringComparer.Ordinal);
+                    if (!info.AnimatedTypes.TryGetValue(property, out var type))
+                    {
+                        samplingAnimationQueries++;
+                        int index = shader.FindPropertyIndex(property);
+                        type = index < 0 ? (ShaderPropertyType?)null : shader.GetPropertyType(index);
+                        info.AnimatedTypes.Add(property, type);
+                    }
+                    if (type == ShaderPropertyType.Color) continue;
                     if (family == "lilToon")
                     {
-                        if (index >= 0 && LilScalarSafe(material, property, material.shader.GetPropertyType(index))) continue;
+                        if (type.HasValue && LilScalarSafe(material, property, type.Value)) continue;
                         // Unknown uniforms can still drive sampling, e.g. _MainTex_ST.
-                        if (index < 0 && new[] { "_CustomGravitySize", "_DPSOrificeChannel", "_Envelope", "_LeftHand", "_RightHand",
+                        if (!type.HasValue && new[] { "_CustomGravitySize", "_DPSOrificeChannel", "_Envelope", "_LeftHand", "_RightHand",
                             "_LeftFoot", "_RightFoot", "_HeadEnabled", "_LimbVisibility", "_Strength", "_HeadContact" }.Contains(property)) continue;
                     }
                 }
