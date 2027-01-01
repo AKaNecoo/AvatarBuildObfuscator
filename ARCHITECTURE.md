@@ -292,6 +292,8 @@ With both empty-shape pruning and synchronized merging enabled, a group can disa
 
 **Bake constant animated shapes** is independent of unused-shape baking. It requires a constant value equal to the renderer default, flat tangents, a supported frame range and another retained curve covering the entire clip. Blends, additive or masked layers, unresolved controllers, indexed drivers and external facial contracts are excluded. Old saved presets leave the new experiment off.
 
+**Merge rigid accessories** is off by default. Only static sibling leaves with matching transforms, bounds, renderer settings, mode and one shared opaque built-in Unlit/Color or Unlit/Texture material qualify. The pass excludes independent animation and referenced objects. Geometry must fit 65,535 vertices and 1,048,576 indices. It preserves the original GameObjects, joins geometry on an owned copy, then removes redundant renderer and filter components. Comparison uses registered member ranges to check each source against its corresponding output, including a vertex permutation.
+
 ## Profiles and saved presets
 
 The Inspector builds a field-level diff against its current serialized values. Preview and Apply use the same allowlist and change list. The selection lives on the editor instance. Applying is an undoable edit to the source component, just like changing its switches manually. Merely previewing and building never apply a profile.
