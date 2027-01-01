@@ -67,7 +67,7 @@ namespace AvatarTools.Obfuscation.Editor
             nativeShapes.TryGetValue(renderer, out var native) && native.Contains(name);
 
         private void PlanShapeReductions(SkinnedMeshRenderer renderer, Mesh mesh, string[] shapeNames, float[] weights,
-            out bool[] empty, out Dictionary<int, List<int>> merges, Dictionary<int, float> scales)
+            out bool[] empty, out Dictionary<int, List<int>> merges, Dictionary<int, float> scales, Dictionary<int, float[]> mixedGrids)
         {
             empty = new bool[shapeNames.Length]; merges = new Dictionary<int, List<int>>();
             if (unknownDriver || (!settings.PruneEmptyShapes && !settings.MergeShapes)) return;
@@ -137,7 +137,8 @@ namespace AvatarTools.Obfuscation.Editor
             if ((!settings.MergeShapes && !empty.Any(x => x)) || !shapeCurves.TryGetValue(renderer, out var curves)) return;
 
             var blocked = new HashSet<string>(StringComparer.Ordinal);
-            var drives = scales != null && CanScaleDrives(renderer, shapeNames)
+            var drives = settings.MergeShapes && (scales != null || Enumerable.Range(0, shapeNames.Length).Any(i => mesh.GetBlendShapeFrameCount(i) > 1))
+                && CanScaleDrives(renderer, shapeNames)
                 ? new Dictionary<string, ScaledDrive>(StringComparer.Ordinal) : null;
             var signatures = ShapeDriveSignatures(curves, blocked, drives);
             for (int i = 0; i < empty.Length; i++) if (blocked.Contains(shapeNames[i])) empty[i] = false;
@@ -156,7 +157,9 @@ namespace AvatarTools.Obfuscation.Editor
                 if (!merges.TryGetValue(leader, out var members)) merges.Add(leader, members = new List<int>());
                 members.Add(i);
             }
-            if (drives != null) FoldProportionalDrives(shapeNames, weights, leaders, drives, merges, scales);
+            if (scales != null && drives != null) FoldProportionalDrives(shapeNames, weights, leaders, drives, merges, scales);
+            if (drives != null && leaders.Count > 1 && leaders.Keys.Any(k => k.frames.Length != 0))
+                FoldFrameGrids(mesh, shapeNames, leaders, merges, scales, mixedGrids, drives);
         }
 
         private static bool ExactZero(in Vector3 v) => v.x == 0f && v.y == 0f && v.z == 0f;

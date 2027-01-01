@@ -826,9 +826,10 @@ namespace AvatarTools.Obfuscation.Editor
                 var selected = keepMmdTable ? SelectedAccessoryNames(renderer) : null;
                 bool[] empty;
                 Dictionary<int, List<int>> merges;
+                var mixedGrids = !keepMmdTable && settings.MergeShapes ? new Dictionary<int, float[]>() : null;
                 var scales = !keepMmdTable && settings.MergeProportional ? new Dictionary<int, float>() : null;
                 if (keepMmdTable) { empty = new bool[count]; merges = new Dictionary<int, List<int>>(); }
-                else PlanShapeReductions(renderer, source, names, weights, out empty, out merges, scales);
+                else PlanShapeReductions(renderer, source, names, weights, out empty, out merges, scales, mixedGrids);
                 var mergedAway = new HashSet<int>(merges.Values.SelectMany(group => group));
                 var freeze = new bool[count];
                 var spans = new FrameSpan[count];
@@ -906,11 +907,23 @@ namespace AvatarTools.Obfuscation.Editor
                     ot = new Vector3[source.vertexCount];
                 }
                 foreach (int i in retained)
-                    for (int frame = 0; frame < source.GetBlendShapeFrameCount(i); frame++)
+                {
+                    merges.TryGetValue(i, out var members);
+                    float[] grid = null;
+                    mixedGrids?.TryGetValue(i, out grid);
+                    int frames = grid?.Length ?? source.GetBlendShapeFrameCount(i);
+                    for (int frame = 0; frame < frames; frame++)
                     {
-                        source.GetBlendShapeFrameVertices(i, frame, dv, dn, dt);
-                        if (merges.TryGetValue(i, out var members))
+                        float weight = grid == null ? source.GetBlendShapeFrameWeight(i, frame) : grid[frame];
+                        if (grid != null)
                         {
+                            Array.Clear(dv, 0, dv.Length); Array.Clear(dn, 0, dn.Length); Array.Clear(dt, 0, dt.Length);
+                            AddFrameSample(source, i, weight, dv, dn, dt, ov, on, ot);
+                            foreach (int other in members)
+                                AddFrameSample(source, other, weight, dv, dn, dt, ov, on, ot);
+                        }
+                        else source.GetBlendShapeFrameVertices(i, frame, dv, dn, dt);
+                        if (grid == null && members != null)
                             foreach (int other in members)
                             {
                                 source.GetBlendShapeFrameVertices(other, frame, ov, on, ot);
@@ -922,11 +935,11 @@ namespace AvatarTools.Obfuscation.Editor
                                 else
                                     for (int v = 0; v < dv.Length; v++) { dv[v] += ov[v]; dn[v] += on[v]; dt[v] += ot[v]; }
                             }
-                            if (dv.Any(v => !Finite(v)) || dn.Any(v => !Finite(v)) || dt.Any(v => !Finite(v)))
-                                throw new InvalidOperationException("Non-finite synchronized shape sum");
-                        }
-                        copy.AddBlendShapeFrame(outputNames[i], source.GetBlendShapeFrameWeight(i, frame), dv, dn, dt);
+                        if (members != null && (dv.Any(v => !Finite(v)) || dn.Any(v => !Finite(v)) || dt.Any(v => !Finite(v))))
+                            throw new InvalidOperationException("Non-finite synchronized shape sum");
+                        copy.AddBlendShapeFrame(outputNames[i], weight, dv, dn, dt);
                     }
+                }
                 // Keep author-provided bounds; tightening them can cause animation culling.
                 copy.bounds = source.bounds;
                 Own(copy);
@@ -952,7 +965,8 @@ namespace AvatarTools.Obfuscation.Editor
                 report.FrozenShapes += freeze.Count(x => x);
                 report.ExtendedFrozenShapes += extended;
                 report.ProportionalMerges += scales?.Count ?? 0;
-                report.MultiFrameMerges += merges.Where(p => source.GetBlendShapeFrameCount(p.Key) > 1).Sum(p => p.Value.Count);
+                report.MultiFrameMerges += merges.Where(p => mixedGrids.ContainsKey(p.Key) ||
+                    source.GetBlendShapeFrameCount(p.Key) > 1).Sum(p => p.Value.Count);
                 report.PrunedEmptyShapes += empty.Count(x => x);
                 report.MergedShapeGroups += merges.Count;
                 // Preserve the existing serialized count of redundant inputs folded into leaders.

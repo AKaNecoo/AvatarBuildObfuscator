@@ -52,7 +52,7 @@ namespace AvatarTools.Obfuscation.Editor
 
         private bool CanScaleDrives(SkinnedMeshRenderer renderer, string[] names)
         {
-            if (!settings.MergeProportional || nativeShapes.ContainsKey(renderer) ||
+            if (nativeShapes.ContainsKey(renderer) ||
                 renderer.GetComponent<Cloth>() != null || AmbiguousShapePath(renderer.transform)) return false;
             var descriptor = root.GetComponent<VRCAvatarDescriptor>();
             if (descriptor != null && (descriptor.VisemeSkinnedMesh == renderer ||
