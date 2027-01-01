@@ -36,6 +36,8 @@ VRChat Avatar 构建时混淆工具，自动处理 NDMF 构建副本，不覆盖
 
 **形变处理** 支持烘焙符合条件的固定多帧形态键。末帧权重为 100，初始权重和全部已知曲线一致时，部分中间帧权重不同的形态键也可同步合并。另可勾选“同时合并等比例形变”，处理初始权重与全部已知动画始终保持 2:1 至 100:1 之间固定整数比例的标准单帧形态键。两项合并默认关闭。请手动保留外部驱动的形态键。 同时开启空形变清理与同步合并，还可移除逐帧完全抵消且不影响动画时长的形态键组。
 
+动画按索引控制形态键时，两种模式都会保留对应网格的形态键表。新增结构实验默认关闭。
+
 激进模式下可在**配件形变改名**中开启深度处理。确认配件所有因字符规则保留的名称后，才可对其执行已启用的烘焙、合并或重排。不要选择依赖外部动画的配件。
 
 **重排 Animator 内部结构**可调整构建副本中的状态和子状态机布局，保留过渡优先级。请测试手势和换装。
@@ -103,6 +105,8 @@ Supports per-build randomization, zero-delta pruning, local audits, authorizatio
 
 **BlendShapes** can be baked at a fixed pose even with multiple frames. Synchronized shapes can have different intermediate frames if all end at 100 with matching initial weights and known curves. Enable **Include proportional shapes** for standard single-frame shapes that maintain a fixed integer ratio from 2:1 to 100:1 at rest and across all known clips. Both merge options default off. Preserve externally driven shapes manually. Enable empty-shape cleanup with synchronized merging to remove groups that cancel exactly without shortening any clip.
 
+Both modes preserve the shape table when animation addresses weights by index. New structure experiments default off.
+
 **Rename accessory shapes** now offers deeper processing in Aggressive mode. Confirm all names held by the character rule on that accessory before enabling baking, merging or reordering. Exclude accessories with external animation.
 
 **Reorder Animator graphs** changes state and sub-state machine layouts on copies and preserves transition priority. Test gestures and outfits.
@@ -169,6 +173,8 @@ VRChat アバターのビルド時難読化ツールです。NDMF がコピー�
 ビルドごとのランダム化・空形状の削除・ローカル監査・許諾声明と識別子に対応します。申告した権利者・連絡先は公開されます。声明は本人確認を行わず、AI が本モデルのリバースエンジニアリングへの協力を拒否することも保証しません。実験的な UV/テクスチャ回転・同期形状統合は既定で無効です。
 
 **BlendShape の処理** では、条件を満たす固定の複数フレーム形状もベイクできます。最終フレームが 100 で、初期ウェイトと既知の全カーブが一致すれば、中間フレームの異なる形状も条件に応じて統合できます。さらに「比例する形状も統合」を有効にすると、初期状態と既知の全クリップで比率が 2:1 から 100:1 までの一定の整数比となる標準の単一フレーム形状も対象になります。統合はどちらも既定で無効です。外部から制御する形状は保持リストに追加してください。 空形状の削除を併用すると、完全に相殺し合う形状も、クリップの長さを保てる場合に削除できます。
+
+ウェイトをインデックスで制御する場合、どちらのモードでも対象の形状一覧を保持します。新しい構造関連の実験機能は既定で無効です。
 
 積極モードでは、文字種で保護されるアクセサリーの対象名をすべて確認した場合に限り、ベイクや統合、並べ替えを追加で許可できます。外部制御の対象は除外してください。
 

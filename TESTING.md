@@ -1,5 +1,27 @@
 # Testing and validation
 
+## 0.9.3-beta.10
+
+The unpacked VPM candidate passed 1070 tests in Gamma and 1070 tests in Linear (28 suites per color space) in Unity 6000.0.67f1 on Windows x64 with Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. The full suite includes indexed animation on shared mesh users, structure switch defaults and migrations, synchronized shape cancellation, constant baking, accessory comparisons, sparse skinning, controller playback and MMD path protection. The 2022.3 check is a reference compile only.
+
+### Whole-avatar comparison with 0.9.2
+
+One authorized Windows avatar was built locally with SDK Test callbacks. Both configurations used Aggressive mode with per-build randomization, three texture experiments and both synchronized and proportional shape merging. The two MMD options were off. The candidate also enabled the six new structure experiments. No accessory shape selections were added. Two warm-ups preceded five alternating pairs.
+
+- Each candidate bundle held 298 independently addressable BlendShapes, down from 299. One proportional group removed two curve bindings. Between 1,492 and 1,516 Animator state slots changed occupants per measured candidate. This counts order changes, not layout moves.
+- Both versions retained 98 mesh instances and 1,295 bone table entries. This avatar provided no qualifying constant drives, accessory merges or palette reductions. Those paths were exercised by focused fixtures.
+- All 12 bundles reloaded. The 210 paired frame samples had identical silhouettes. Color was close but varied between runs, including repeats of the same version. The largest mean absolute RGB difference across visible pixels was 0.226 on a 0–255 scale.
+- Both configurations had 33 unresolved animation bindings, none targeting BlendShapes, two texture-slot differences on reload and two texture-format estimation errors from Avatar Optimizer. Neither introduced a missing lip-sync or eyelid reference.
+- Both versions marked the isolated scene dirty. On all ten measured runs, the first recorded dirty event came from an upstream animation generator registering an Animator layer with Undo. The source component and mesh inventory stayed unchanged. The original project’s asset, package and project settings files matched their pre-test hashes. Each color-space run also logged one known Unity TextCore font-atlas assertion.
+
+| Median across five measured builds | 0.9.2 | 0.9.3-beta.10 |
+|---|---:|---:|
+| Tracked ABO time | 24.84 s | 25.43 s |
+| Local build time | 181.96 s | 183.68 s |
+| Local bundle | 90.338 MiB | 90.352 MiB |
+
+The machine had concurrent graphics workloads, and the candidate enabled additional features. These figures describe the sampled builds only. The local timings exclude network transfer, editor startup and post-build sampling. VRChat client checks are still pending.
+
 ## 0.9.3-beta.9
 
 The unpacked VPM candidate passed 522 tests in Linear (7 suites per color space) in Unity 6000.0.67f1 on Windows x64 with Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. Checks cover complete and partial accessory selections, built-in face contracts, external bindings and NDMF comparison. The two MMD switches remain off by default. Custom world bindings require client testing.

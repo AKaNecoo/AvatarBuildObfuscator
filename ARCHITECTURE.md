@@ -100,6 +100,8 @@ By default, a renderer with a recognized MMD/world-driven shape retains its Game
 
 This exception skips the avatar root, objects whose names start with Body or Face, SDK lip-sync and eyelid renderers, ambiguous paths and names with an explicit MMD prefix. Renderer exclusions, preserved names, proxy bindings and animated mesh swaps still take priority. The build report distinguishes broad character matching from explicit MMD names and counts successful accessory renames against valid selections at capture. Character matching cannot establish whether a world uses a name. Select only accessories with no external dependency.
 
+**Process confirmed accessory shapes** is off by default. An Aggressive accessory must have a complete current selection of all names protected only by the character heuristic. Partial selections retain the existing name-only behavior. When eligible, the selected mesh can follow the regular shape processing options while its object path remains protected. Recognized facial aliases, Body or Face paths, SDK face contracts and uncertain bindings keep the table. External animation use cannot be inferred from spelling.
+
 **Rename MMD objects** is an independent, default-off option. It allows object/path renaming while retaining MMD-compatible shape names, all frame data, weights and indices. Manual exclusions and rig safety checks still apply. If the original-Avatar fallback is needed, it separately probes renaming MMD path nodes that are not required Human/skin bones or their ancestors, even when those nodes appear in the imported skeleton description. A failed probe retries the stricter original-Avatar policy before whole-tree preservation. These rig checks cannot validate externally owned world animation paths. A 0.8.2-beta.3 client comparison confirmed missing expressions with this option enabled and recovery after turning only this option off. Keep both MMD opt-in options off when MMD expressions are needed; see [validation scope](TESTING.md).
 
 ## Animation graph isolation and proxy identity
@@ -107,6 +109,8 @@ This exception skips the avatar root, objects whose names start with Body or Fac
 Animation and ScriptableObject copies are created as fresh objects plus `CopySerialized`; a reference walk then copies states, trees, behaviours, synced overrides and cycles. The copy is registered before descending. AnimatorOverrideController overrides use GetOverrides/ApplyOverrides after assigning the copied base to preserve Unity's native override-key table. Large numeric resource buffers are not traversed as generic graphs.
 
 SDK proxy motions must retain their canonical identity, not a temporary upstream clone. NDMF ObjectRegistry resolves that original and records replacement ownership for new graph resources. A temporary proxy that upstream processing later destroys would otherwise become a null state motion. The package requires NDMF 1.14.8+ for the APIs used here.
+
+**Reorder Animator graphs** changes editor positions and eligible state or child-machine arrays on owned controller copies. The pass leaves layers, synced overrides, transition order, default states, behaviours and BlendTree inputs in place. Duplicate short-name hashes restrict permutations. Nested Any State transitions retain the child order. Unresolved ownership or entry state skips the layer.
 
 ## BlendShape data and order
 
@@ -116,9 +120,17 @@ Fixed unreferenced shapes can be baked at weights from zero to the last authored
 
 Removing zero-weight shapes skips the vertex loop. If no nonzero weight needs baking, the processor leaves the copied base vertex streams untouched during shape processing. Retained shapes can be reordered independently of renaming. Each retains its frame order. Current weights and native eyelid indices use an old-to-new index mapping. Animation and viseme names use the name mapping. The upload carries no mapping.
 
+Animation bindings to the serialized weight array are index contracts. Both modes retain the targeted renderer’s complete BlendShape table before any baking, merging, removal or permutation. A different renderer sharing the original mesh is evaluated separately. The structure switches default to off, including on migration from a preset that predates them. The report counts state and child-machine array slots whose occupant changed, independently of editor positioning.
+
 ## Sibling order
 
 A username-derived Fisher–Yates permutation changes sibling indices, not parenting or local transforms. Duplicate-name groups, UI/Canvas/RectTransform ordering, Generic skeletons and manual subtree/ancestor exclusions retain order. Conservative skips this operation for unknown drivers; Aggressive permits that uncertainty. After applying order, Human Avatars are rebound and bone Transform identities checked. A mismatch restores all sibling orders and reports the fallback.
+
+## Accessory geometry on build copies
+
+**Merge rigid accessories** is off by default. Only static sibling leaves with matching transforms, bounds, renderer settings, mode and one shared opaque built-in Unlit/Color or Unlit/Texture material qualify. The pass excludes independent animation and referenced objects. Geometry must fit 65,535 vertices and 1,048,576 indices. It preserves the original GameObjects, joins geometry on an owned copy, then removes redundant renderer and filter components. Comparison uses registered member ranges to check each source against its corresponding output, including a vertex permutation.
+
+**Merge skinned accessories** is a separate opt-in with the same material, transform and visibility requirements as rigid merging. It rejects shapes, cloth and incompatible bounds or skinning. Palette orders may differ when slot zero, bone identities and their bind poses agree. Staging verifies variable-length weights, vertex data and triangle indices before swapping meshes.
 
 ## Vertex streams, textures and shaders
 
@@ -172,6 +184,8 @@ Unity can fill unused skinning influences with index 0 and a weight of zero. A n
 
 Per-renderer preservation lists independently cover vertex order, bone palettes and UV processing. A shared mesh is retained if any relevant user requests preservation. Presets store mode and a whitelist of operation booleans; usernames, declared ownership/contact/terms, language and object-reference lists are not captured or replaced.
 
+**Compact skin bone tables** drops only unreferenced slots. Slot zero and every index present in the variable-length weight table survive, even on explicit zero-weight entries. All renderers sharing a mesh must qualify. Compacting alone preserves the retained order. Optional shuffling permutes the surviving tail. Neither operation removes hierarchy bones.
+
 ### Per-build randomness and audit
 
 By default the processor generates a 256-bit cryptographic salt in build memory and derives a separate names/v3 stream from the normalized username and that salt. The visible username prefix and four-symbol suffix remain. No salt or name mapping is written back to the component or attached to the avatar. Disabling randomization retains the deterministic names/v2 vectors; the public build identifier is then deterministic too. A fingerprint is an identifier derived in a separate HMAC domain, not an ownership certificate, content hash or tamper-proof signature.
@@ -205,6 +219,10 @@ Synchronized merging requires matching initial weights, final frame weights and 
 **Include proportional shapes** is a separate opt-in under synchronized merging. It requires a single frame at 100 and compares the initial weight and every clip binding. Key times, wrap modes and weights must match. For an integer factor from 2 to 100, multiplying the smaller curve’s values and tangents in double precision must reproduce the larger curve exactly at every binding site. A ratio that matches only after rounding to float is rejected. Weighted tangents, non-finite data and cubic control points outside 0–100 fail this check. The larger curve survives. The other shape contributes its deltas divided by the factor. Comparison previews apply the same weight ratio to the source shapes.
 
 The proportional path skips renderers with Cloth, native facial references or recognized face-drive names. Drivers introduced after the pass or outside the known animation graph still require manual preservation.
+
+With both empty-shape pruning and synchronized merging enabled, a group can disappear when all position, normal and tangent deltas cancel exactly at every frame. Different grids and scaled inputs are excluded. Rounded intermediate sums are rejected. Another surviving curve must cover the entire clip at each use to preserve event and exit timing.
+
+**Bake constant animated shapes** is independent of unused-shape baking. It requires a constant value equal to the renderer default, flat tangents, a supported frame range and another retained curve covering the entire clip. Blends, additive or masked layers, unresolved controllers, indexed drivers and external facial contracts are excluded. Old saved presets leave the new experiment off.
 
 Usage analysis indexes BlendShape bindings once by renderer and Animator root. Only curves targeting a SkinnedMeshRenderer are eligible. An Animator parameter named `blendShape.Example` remains a parameter. A signature includes every clip site, wrap modes, key values, tangents and weights. A different or missing curve keeps inputs separate. Reports count groups in `MergedShapeGroups` and redundant inputs in the existing `MergedShapePairs` field. A three-input group counts as one group and two inputs removed. `RemovedMergedShapeCurves` and `RemovedEmptyShapeCurves` count the two kinds of removed bindings independently.
 
@@ -288,27 +306,13 @@ Starting with 0.8.0-beta.1, VPM's `legacyFolders` entry names the stable unitypa
 
 The component detects a VPM installation only when Unity reports an Embedded package at the exact project Packages path and the project `vpm-manifest.json` locks the same package version. Malformed or oversized lock data fails closed. For VPM, the component opens the ALCOM/VCC guide and disables its Git/unitypackage update controls; ALCOM/VCC owns updates and removal. The 0.7.0 archive itself is VPM-installable, but its older component UI predates this detection; the updated UI starts with 0.8.0-beta.1.
 
-With both empty-shape pruning and synchronized merging enabled, a group can disappear when all position, normal and tangent deltas cancel exactly at every frame. Different grids and scaled inputs are excluded. Rounded intermediate sums are rejected. Another surviving curve must cover the entire clip at each use to preserve event and exit timing.
-
-**Bake constant animated shapes** is independent of unused-shape baking. It requires a constant value equal to the renderer default, flat tangents, a supported frame range and another retained curve covering the entire clip. Blends, additive or masked layers, unresolved controllers, indexed drivers and external facial contracts are excluded. Old saved presets leave the new experiment off.
-
-**Merge rigid accessories** is off by default. Only static sibling leaves with matching transforms, bounds, renderer settings, mode and one shared opaque built-in Unlit/Color or Unlit/Texture material qualify. The pass excludes independent animation and referenced objects. Geometry must fit 65,535 vertices and 1,048,576 indices. It preserves the original GameObjects, joins geometry on an owned copy, then removes redundant renderer and filter components. Comparison uses registered member ranges to check each source against its corresponding output, including a vertex permutation.
-
-**Merge skinned accessories** is a separate opt-in with the same material, transform and visibility requirements as rigid merging. It rejects shapes, cloth and incompatible bounds or skinning. Palette orders may differ when slot zero, bone identities and their bind poses agree. Staging verifies variable-length weights, vertex data and triangle indices before swapping meshes.
-
-**Compact skin bone tables** drops only unreferenced slots. Slot zero and every index present in the variable-length weight table survive, even on explicit zero-weight entries. All renderers sharing a mesh must qualify. Compacting alone preserves the retained order. Optional shuffling permutes the surviving tail. Neither operation removes hierarchy bones.
-
-**Reorder Animator graphs** changes editor positions and eligible state or child-machine arrays on owned controller copies. The pass leaves layers, synced overrides, transition order, default states, behaviours and BlendTree inputs in place. Duplicate short-name hashes restrict permutations. Nested Any State transitions retain the child order. Unresolved ownership or entry state skips the layer.
-
-**Process confirmed accessory shapes** is off by default. An Aggressive accessory must have a complete current selection of all names protected only by the character heuristic. Partial selections retain the existing name-only behavior. When eligible, the selected mesh can follow the regular shape processing options while its object path remains protected. Recognized facial aliases, Body or Face paths, SDK face contracts and uncertain bindings keep the table. External animation use cannot be inferred from spelling.
-
 ## Profiles and saved presets
 
 The Inspector builds a field-level diff against its current serialized values. Preview and Apply use the same allowlist and change list. The selection lives on the editor instance. Applying is an undoable edit to the source component, just like changing its switches manually. Merely previewing and building never apply a profile.
 
 Built-in profiles keep the current mode, username, notice and fingerprint settings, delivery consent, identity, budget, subtree rules, exclusions and object references. Quick test and Everyday disable experiments. Client delivery preserves the current experiment switches and enables per-build randomization. These three profiles disable both MMD opt-ins. MMD compatibility also disables deep accessory processing. Selected textures enables only the three texture experiments, and requires the scope limiter plus a referenced material or an in-avatar renderer. The normal build-time eligibility checks still apply.
 
-Saved presets may change mode, notice, fingerprint, experiment and MMD switches. Duplicate allowed entries use the last value. Unknown fields are ignored. Older presets without the proportional merge option leave that feature off. The diff shows changes to the supported fields before applying.
+Saved presets may change mode, notice, fingerprint, experiment and MMD switches. Duplicate allowed entries use the last value. Unknown fields are ignored. Older presets keep proportional merging and structure experiments off when the corresponding options are absent. The diff shows changes to the supported fields before applying.
 
 ## Inspector language
 
