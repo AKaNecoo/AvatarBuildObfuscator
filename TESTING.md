@@ -1,5 +1,9 @@
 # Testing and validation
 
+## 0.9.3-beta.9
+
+The unpacked VPM candidate passed 522 tests in Linear (7 suites per color space) in Unity 6000.0.67f1 on Windows x64 with Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. Checks cover complete and partial accessory selections, built-in face contracts, external bindings and NDMF comparison. The two MMD switches remain off by default. Custom world bindings require client testing.
+
 ## 0.9.3-beta.8
 
 The unpacked VPM candidate passed 349 tests in Linear (6 suites per color space) in Unity 6000.0.67f1 on Windows x64 with Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. Controller tests cover sampled poses and state priority, persistent sources, synced layers, overrides, repeated seeds, ambiguous graphs and late SDK copies. These fixtures do not exercise every external controller.

@@ -69,7 +69,7 @@ Use `#beta` for test releases.
 <details>
 <summary>More settings and build checks</summary>
 
-- **MMD compatibility** only disables the two MMD options. **Selected textures** requires a limited selection. **Client delivery** keeps experimental options and leaves watermark consent to you. Built-in profiles keep the current mode, personal information, disclosure settings, budget and object selections.
+- **MMD compatibility** disables both MMD options and deep accessory processing. **Selected textures** requires a limited selection. **Client delivery** keeps experimental options and leaves watermark consent to you. Built-in profiles keep the current mode, personal information, disclosure settings, budget and object selections.
 - The component supports Simplified Chinese, English and Japanese. Switch operations independently or use preservation lists to skip selected Renderer operations.
 - **Subtree mode overrides** let body, clothing and accessories use separate modes. Presets store only operation switches and mode. See the [implementation guide](ARCHITECTURE.md) for shared-resource and other detailed rules.
 - **Show latest build report** shows name coverage and stage timings. Filter objects, BlendShapes and resources without a matching rename, or check notices and fingerprints.
@@ -86,6 +86,7 @@ Use `#beta` for test releases.
 - **Performance update** Reduce repeated mesh and animation scans, accelerate texture rotation and batch saves of generated assets during SDK completion. Actual timings depend on the avatar and import settings.
 - Experimental **UV/texture rotation** and **synchronized-shape merging** default off. Eligible lilToon second and third layers, Poiyomi alpha masks and detail maps can rotate independently. Both shaders also support selected static emission maps and masks, even when the main texture stays unchanged. See the [compatibility matrix](ARCHITECTURE.md#exact-pruning-and-experimental-transforms) for supported configurations.
 - Eligible fixed multi-frame shapes can be baked. Synchronized shapes can have different intermediate frames if all end at 100 with matching initial weights and known curves. Optionally enable **Include proportional shapes** for standard single-frame shapes that maintain a fixed integer ratio from 2:1 to 100:1. Add externally driven shapes to the preserve list. Enable empty-shape cleanup with synchronized merging to remove groups that cancel exactly without shortening any clip.
+- **Rename accessory shapes** now offers deeper processing in Aggressive mode. Confirm all names held by the character rule on that accessory before enabling baking, merging or reordering. Exclude accessories with external animation.
 - **Reorder Animator graphs** changes state and sub-state machine layouts on copies and preserves transition priority. Test gestures and outfits.
 - **Compact skin bone tables** removes unreferenced slots while keeping slot zero and every bone in the hierarchy.
 - **Merge rigid accessories** joins eligible sibling parts with identical transforms, bounds and a shared opaque built-in Unlit material. The objects stay in the hierarchy. **Merge skinned accessories** additionally requires matching bones and bind poses. Parts with BlendShapes stay separate.

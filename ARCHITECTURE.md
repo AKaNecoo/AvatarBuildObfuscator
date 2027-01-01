@@ -300,11 +300,13 @@ With both empty-shape pruning and synchronized merging enabled, a group can disa
 
 **Reorder Animator graphs** changes editor positions and eligible state or child-machine arrays on owned controller copies. The pass leaves layers, synced overrides, transition order, default states, behaviours and BlendTree inputs in place. Duplicate short-name hashes restrict permutations. Nested Any State transitions retain the child order. Unresolved ownership or entry state skips the layer.
 
+**Process confirmed accessory shapes** is off by default. An Aggressive accessory must have a complete current selection of all names protected only by the character heuristic. Partial selections retain the existing name-only behavior. When eligible, the selected mesh can follow the regular shape processing options while its object path remains protected. Recognized facial aliases, Body or Face paths, SDK face contracts and uncertain bindings keep the table. External animation use cannot be inferred from spelling.
+
 ## Profiles and saved presets
 
 The Inspector builds a field-level diff against its current serialized values. Preview and Apply use the same allowlist and change list. The selection lives on the editor instance. Applying is an undoable edit to the source component, just like changing its switches manually. Merely previewing and building never apply a profile.
 
-Built-in profiles keep the current mode, username, notice and fingerprint settings, delivery consent, identity, budget, subtree rules, exclusions and object references. Quick test and Everyday disable experiments. Client delivery preserves the current experiment switches and enables per-build randomization. These three profiles disable both MMD opt-ins. MMD compatibility changes just those two switches. Selected textures enables only the three texture experiments, and requires the scope limiter plus a referenced material or an in-avatar renderer. The normal build-time eligibility checks still apply.
+Built-in profiles keep the current mode, username, notice and fingerprint settings, delivery consent, identity, budget, subtree rules, exclusions and object references. Quick test and Everyday disable experiments. Client delivery preserves the current experiment switches and enables per-build randomization. These three profiles disable both MMD opt-ins. MMD compatibility also disables deep accessory processing. Selected textures enables only the three texture experiments, and requires the scope limiter plus a referenced material or an in-avatar renderer. The normal build-time eligibility checks still apply.
 
 Saved presets may change mode, notice, fingerprint, experiment and MMD switches. Duplicate allowed entries use the last value. Unknown fields are ignored. Older presets without the proportional merge option leave that feature off. The diff shows changes to the supported fields before applying.
 
