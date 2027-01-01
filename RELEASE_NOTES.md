@@ -1,11 +1,11 @@
 ## 中文
 
-- 等比例形变合并扩展到 2:1 至 100:1 的固定整数比例，逐条检查动画曲线。
+- 清理同步合并后完全抵消的形变，保留动画时长和事件。
 
 ## English
 
-- Support fixed integer ratios from 2:1 to 100:1 when merging proportional single-frame shapes.
+- Remove fully cancelled synchronized shapes when another curve preserves the entire clip.
 
 ## 日本語
 
-- 比例する単一フレーム形状の統合が 2:1 から 100:1 までの一定の整数比に対応しました。
+- 同期統合で完全に相殺する形状を、アニメーションの長さを保てる場合に削除します。

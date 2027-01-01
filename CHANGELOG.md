@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.3-beta.3 — 2027-01-01
+
+- Remove fully cancelled synchronized shapes when another curve preserves the entire clip.
+
 ## 0.9.3-beta.2 — 2027-01-01
 
 - Support fixed integer ratios from 2:1 to 100:1 when merging proportional single-frame shapes.
