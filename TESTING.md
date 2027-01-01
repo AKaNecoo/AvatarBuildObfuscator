@@ -1,5 +1,9 @@
 # Testing and validation
 
+## 0.9.3-beta.7
+
+The unpacked VPM candidate passed 274 tests in Linear (7 suites per color space) in Unity 6000.0.67f1 on Windows x64 with Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. Bone table fixtures cover compaction with and without shuffling, sparse indices, shared renderers, mesh swaps and protected users. Explicit zero-weight indices are checked directly because Unity may normalize imported weights.
+
 ## 0.9.3-beta.6
 
 The unpacked VPM candidate passed 239 tests in Linear (6 suites per color space) in Unity 6000.0.67f1 on Windows x64 with Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. Tests cover variable-length weights, multiple poses, bone permutation, differing bind poses, animation references, invalid inputs and a rejected save. Comparison checks also inject damaged skinning data.

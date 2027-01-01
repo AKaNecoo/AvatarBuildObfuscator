@@ -296,6 +296,8 @@ With both empty-shape pruning and synchronized merging enabled, a group can disa
 
 **Merge skinned accessories** is a separate opt-in with the same material, transform and visibility requirements as rigid merging. It rejects shapes, cloth and incompatible bounds or skinning. Palette orders may differ when slot zero, bone identities and their bind poses agree. Staging verifies variable-length weights, vertex data and triangle indices before swapping meshes.
 
+**Compact skin bone tables** drops only unreferenced slots. Slot zero and every index present in the variable-length weight table survive, even on explicit zero-weight entries. All renderers sharing a mesh must qualify. Compacting alone preserves the retained order. Optional shuffling permutes the surviving tail. Neither operation removes hierarchy bones.
+
 ## Profiles and saved presets
 
 The Inspector builds a field-level diff against its current serialized values. Preview and Apply use the same allowlist and change list. The selection lives on the editor instance. Applying is an undoable edit to the source component, just like changing its switches manually. Merely previewing and building never apply a profile.
