@@ -52,6 +52,8 @@ A non-variant material can start with a previously resolved, owned shader copy. 
 
 - A shader index lives only during texture processing. It resolves source shaders and reuses package metadata, pass flags and property declarations. Material values, curves and property blocks are still read from each user.
 
+- GPU readback now reverses complete RGBA pixels in place. The BC7 candidate allocates its native staging texture only after a cache miss. Compressed readback comparisons reuse a window of up to 64 KiB and still inspect every channel at every mip.
+
 ### Local build cache
 
 `AnalysisCache` stores two types of records under `Library/AvatarBuildObfuscator/AnalysisCache`. The Inspector toggle controls this project only. Disabling creates a local marker and stops reading and writing records. Clearing removes managed records for all three targets and preserves the toggle, reports and unrelated files. Removing Library resets the preference.

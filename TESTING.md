@@ -1,11 +1,15 @@
 # Testing and validation
 
-## 0.9.2-beta.4
+## 0.9.2-beta.5
 
-The unpacked VPM candidate passed 401 in Linear (8 suites per color space) in Unity 6000.0.67f1 on Windows x64 with Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. Fixtures share a lilToon shader across 12 materials in both traversal orders. They check source and copy resolution, property lookup counts, per-slot transforms and mip pixels.
+The unpacked VPM candidate passed 400 in Gamma, 400 in Linear (8 suites per color space) in Unity 6000.0.67f1 on Windows x64 with Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. BC7 tests cover the one-channel tolerance, over-limit changes, block boundaries, partial final windows, readable and unreadable textures, cache hits and repeated inputs.
 
 <details>
 <summary>Earlier versions and validation results</summary>
+
+## 0.9.2-beta.4
+
+The unpacked VPM candidate passed 401 in Linear (8 suites per color space) in Unity 6000.0.67f1 on Windows x64 with Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. Fixtures share a lilToon shader across 12 materials in both traversal orders. They check source and copy resolution, property lookup counts, per-slot transforms and mip pixels.
 
 ## 0.9.2-beta.3
 
