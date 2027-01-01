@@ -177,12 +177,16 @@ namespace AvatarTools.Obfuscation.Editor
             new Dictionary<Transform, BindingPaths>();
         private readonly HashSet<string> usedNames = new HashSet<string>(StringComparer.Ordinal);
 
-        // Only immutable source bindings are shared. Relative roots still resolve their own
-        // paths, and mutable keyframe arrays are always read from the source at rewrite time.
+        // Source analysis is local to Run. Never share mapped paths, output curves or copies
+        // between Animator roots. SDK completion reads the current clip after Run returns.
         private sealed class SourceBindings
         {
             internal readonly EditorCurveBinding[] Floats;
             internal readonly EditorCurveBinding[] Objects;
+            internal AnimationClip AdditivePose;
+            internal bool Proxy;
+            internal int PendingSites;
+            internal ObjectReferenceKeyframe[][] UsageKeys;
 
             internal SourceBindings(AnimationClip clip)
             {
@@ -206,7 +210,11 @@ namespace AvatarTools.Obfuscation.Editor
         {
             public AnimationClip Clip;
             public Transform Root;
+            public bool FirstUse;
         }
+
+        // Per-processor diagnostics for the analysis pass only, never persisted in reports.
+        internal int ControllerClipReads, ClipSettingsReads, ObjectCurveReads;
 
         public GuardProcessor(GameObject buildCopy, GuardSettings configuration, Action<Object> saver = null)
             : this(buildCopy, configuration, saver, true)
@@ -429,16 +437,17 @@ namespace AvatarTools.Obfuscation.Editor
             var proxyPaths = new Dictionary<Transform, HashSet<string>>();
             foreach (var site in clips)
             {
-                if (preserveStrings)
+                // Event strings are global protection hints; proxy paths are root-relative.
+                if (preserveStrings && site.FirstUse)
                     foreach (var evt in AnimationUtility.GetAnimationEvents(site.Clip))
                         if (!string.IsNullOrEmpty(evt.stringParameter)) strings.Add(evt.stringParameter);
-                if (IsProxy(site.Clip))
+                var bindings = ReadBindings(site.Clip);
+                if (bindings.Proxy)
                 {
                     if (!proxyPaths.TryGetValue(site.Root, out var paths))
                         proxyPaths.Add(site.Root, paths = new HashSet<string>(StringComparer.Ordinal));
-                    var bindings = ReadBindings(site.Clip);
-                    foreach (var b in bindings.Floats.Concat(bindings.Objects))
-                        paths.Add(b.path);
+                    foreach (var b in bindings.Floats) paths.Add(b.path);
+                    foreach (var b in bindings.Objects) paths.Add(b.path);
                 }
             }
             foreach (var pair in proxyPaths)
@@ -534,14 +543,22 @@ namespace AvatarTools.Obfuscation.Editor
         {
             var sites = new HashSet<(AnimationClip, Transform)>();
             var controllerSites = new HashSet<(RuntimeAnimatorController, Transform)>();
+            var controllerClips = new Dictionary<RuntimeAnimatorController, AnimationClip[]>();
+            var visitedNodes = new HashSet<Object>();
             Action<RuntimeAnimatorController, Transform> addController = (controller, relativeRoot) =>
             {
                 if (controller == null || !controllerSites.Add((controller, relativeRoot))) return;
-                foreach (var clip in controller.animationClips)
+                if (!controllerClips.TryGetValue(controller, out var motions))
+                {
+                    controllerClips.Add(controller, motions = controller.animationClips);
+                    ControllerClipReads++;
+                }
+                foreach (var clip in motions)
                     AddClip(clip, relativeRoot, sites);
-                // The controller graph is shared, but clip paths above are relative to each animator.
+                // Override controllers can share entire base graphs. Behaviour discovery is
+                // global to the avatar, unlike clip sites and the later per-root graph copies.
                 if (!controllers.Add(controller)) return;
-                foreach (var behaviour in FindBehaviours(controller))
+                foreach (var behaviour in FindBehaviours(controller, visitedNodes))
                     if (behaviour != null)
                     {
                         behaviours.Add(behaviour);
@@ -603,10 +620,22 @@ namespace AvatarTools.Obfuscation.Editor
             for (int siteIndex = 0; siteIndex < clips.Count; siteIndex++)
             {
                 var site = clips[siteIndex];
-                CollectShapeCurves(siteIndex);
-                foreach (var binding in ReadBindings(site.Clip).Objects)
+                var bindings = ReadBindings(site.Clip);
+                CollectShapeCurves(siteIndex, bindings);
+                // Only shared clips need to retain keys. Drop the read-only snapshot on its
+                // final use. RewriteClip always gets a fresh mutable array from the source.
+                if (site.FirstUse && bindings.PendingSites > 1 && bindings.Objects.Length > 0)
+                    bindings.UsageKeys = new ObjectReferenceKeyframe[bindings.Objects.Length][];
+                for (int i = 0; i < bindings.Objects.Length; i++)
                 {
-                    var frames = AnimationUtility.GetObjectReferenceCurve(site.Clip, binding);
+                    var binding = bindings.Objects[i];
+                    var frames = bindings.UsageKeys?[i];
+                    if (frames == null)
+                    {
+                        frames = AnimationUtility.GetObjectReferenceCurve(site.Clip, binding);
+                        ObjectCurveReads++;
+                        if (bindings.UsageKeys != null) bindings.UsageKeys[i] = frames;
+                    }
                     if (settings.ReorderVertices)
                     {
                         foreach (var frame in frames)
@@ -630,6 +659,7 @@ namespace AvatarTools.Obfuscation.Editor
                         foreach (var renderer in ResolveRenderers(site.Root, binding.path)) meshSwaps.Add(renderer);
                     }
                 }
+                if (--bindings.PendingSites == 0) bindings.UsageKeys = null;
             }
         }
 
@@ -637,8 +667,16 @@ namespace AvatarTools.Obfuscation.Editor
         {
             if (clip == null) return;
             if (!seen.Add((clip, relativeRoot))) return;
-            clips.Add(new ClipSite { Clip = clip, Root = relativeRoot });
-            AddClip(AnimationUtility.GetAnimationClipSettings(clip).additiveReferencePoseClip, relativeRoot, seen);
+            var bindings = ReadBindings(clip);
+            bool firstUse = bindings.PendingSites++ == 0;
+            if (firstUse)
+            {
+                bindings.AdditivePose = AnimationUtility.GetAnimationClipSettings(clip).additiveReferencePoseClip;
+                bindings.Proxy = IsProxy(clip);
+                ClipSettingsReads++;
+            }
+            clips.Add(new ClipSite { Clip = clip, Root = relativeRoot, FirstUse = firstUse });
+            AddClip(bindings.AdditivePose, relativeRoot, seen);
         }
 
         private static bool IsKnownNamespace(Type type)
@@ -649,9 +687,8 @@ namespace AvatarTools.Obfuscation.Editor
                 ns.StartsWith("nadena.dev.ndmf", StringComparison.Ordinal);
         }
 
-        private static IEnumerable<StateMachineBehaviour> FindBehaviours(RuntimeAnimatorController controller)
+        private static IEnumerable<StateMachineBehaviour> FindBehaviours(RuntimeAnimatorController controller, HashSet<Object> visited)
         {
-            var visited = new HashSet<Object>();
             var pending = new Stack<Object>(); pending.Push(controller);
             while (pending.Count > 0)
             {

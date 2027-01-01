@@ -60,7 +60,7 @@ namespace AvatarTools.Obfuscation.Editor
             if (!settings.RenameParameters) return;
             if (unknownDriver && settings.GlobalMode == ProtectionMode.Conservative)
             { report.Note("未知驱动：保守模式保留运行参数与动画内部名称"); return; }
-            var all = new HashSet<string>(controllers.SelectMany(BaseControllers).SelectMany(c => c.parameters).Select(p => p.name), StringComparer.Ordinal);
+            var all = new HashSet<string>(controllers.SelectMany(BaseControllers).Distinct().SelectMany(c => c.parameters).Select(p => p.name), StringComparer.Ordinal);
             var synced = new HashSet<string>(StringComparer.Ordinal);
             foreach (var d in root.GetComponentsInChildren<VRC.SDK3.Avatars.Components.VRCAvatarDescriptor>(true))
             {

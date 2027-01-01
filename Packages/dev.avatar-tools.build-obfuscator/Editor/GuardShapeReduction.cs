@@ -37,11 +37,11 @@ namespace AvatarTools.Obfuscation.Editor
             public bool Ambiguous;
         }
 
-        private void CollectShapeCurves(int siteIndex)
+        private void CollectShapeCurves(int siteIndex, SourceBindings bindings)
         {
             var site = clips[siteIndex];
-            bool proxy = IsProxy(site.Clip);
-            foreach (var binding in ReadBindings(site.Clip).Floats)
+            bool proxy = bindings.Proxy;
+            foreach (var binding in bindings.Floats)
             {
                 TrackVertexIdCurve(site.Root, binding);
                 if (!IsShapeBinding(binding)) continue;
@@ -196,30 +196,33 @@ namespace AvatarTools.Obfuscation.Editor
                 var curve = AnimationUtility.GetEditorCurve(clips[item.Site].Clip, item.Binding);
                 if (curve == null) { blocked.Add(item.Name); continue; }
                 if (!settings.MergeShapes) continue;
+                // AnimationCurve.keys copies every key. Use one snapshot for validation
+                // and all three signatures, retaining each site's separate identity.
+                var keys = curve.keys;
                 if (drives != null)
                 {
                     if (!drives.TryGetValue(item.Name, out var drive)) drives[item.Name] = drive = new ScaledDrive();
-                    drive.Add(item.Site, curve);
+                    drive.Add(item.Site, curve, keys);
                 }
                 if (!signatures.TryGetValue(item.Name, out var text)) signatures[item.Name] = text = new StringBuilder();
-                text.Append(item.Site).Append(':').Append(CurveFingerprint(curve)).Append(';');
+                text.Append(item.Site).Append(':').Append(CurveFingerprint(curve, keys)).Append(';');
             }
             return signatures.ToDictionary(x => x.Key, x => x.Value.ToString(), StringComparer.Ordinal);
         }
 
-        private static string CurveFingerprint(AnimationCurve curve, int factor = 1)
+        private static string CurveFingerprint(AnimationCurve curve, Keyframe[] keys, int factor = 1)
         {
             using (var stream = new MemoryStream())
             using (var writer = new BinaryWriter(stream))
             using (var sha = SHA256.Create())
             {
                 writer.Write((int)curve.preWrapMode); writer.Write((int)curve.postWrapMode);
-                foreach (var key in curve.keys)
+                foreach (var key in keys)
                 {
                     writer.Write(key.time); writer.Write(key.value * factor); writer.Write(key.inTangent * factor); writer.Write(key.outTangent * factor);
                     writer.Write(key.inWeight); writer.Write(key.outWeight); writer.Write((int)key.weightedMode);
                 }
-                writer.Flush(); return Convert.ToBase64String(sha.ComputeHash(stream.ToArray()));
+                writer.Flush(); return Convert.ToBase64String(sha.ComputeHash(stream.GetBuffer(), 0, (int)stream.Length));
             }
         }
 
