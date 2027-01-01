@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using UnityEditor;
@@ -75,40 +76,58 @@ namespace AvatarTools.Obfuscation.Editor
                 string key = null;
                 int[] hints = null;
                 bool checkedCache = false, changed = false;
-                var dv = new Vector3[mesh.vertexCount]; var dn = new Vector3[mesh.vertexCount]; var dt = new Vector3[mesh.vertexCount];
+                int vertexCount = mesh.vertexCount;
+                Vector3[] dv = null, dn = null, dt = null;
                 for (int i = 0; i < shapeNames.Length; i++)
                 {
                     if (ProtectedShape(renderer, shapeNames[i]) || float.IsNaN(weights[i]) || float.IsInfinity(weights[i])) continue;
                     int frames = mesh.GetBlendShapeFrameCount(i);
-                    bool zero = frames > 0;
-                    for (int f = 0; zero && f < frames; f++)
+                    if (frames <= 0) continue;
+                    if (dv == null)
                     {
+                        dv = new Vector3[vertexCount]; dn = new Vector3[vertexCount]; dt = new Vector3[vertexCount];
+                    }
+                    // One positive, 1-based index into the frame-major layout. A hit
+                    // on a late frame avoids expanding all preceding empty frames.
+                    int hint = hints == null ? 0 : hints[i];
+                    int hintedFrame = hint > 0 && vertexCount > 0 ? (hint - 1) / vertexCount : -1;
+                    if (hintedFrame >= frames) hintedFrame = -1;
+                    bool zero = true;
+                    for (int pass = 0; pass < frames; pass++)
+                    {
+                        // Visit the suggested frame first, then every other frame once.
+                        int f = pass;
+                        if (hintedFrame > 0 && pass <= hintedFrame) f = pass == 0 ? hintedFrame : pass - 1;
                         mesh.GetBlendShapeFrameVertices(i, f, dv, dn, dt);
-                        // A hint can only prove that the current frame is non-empty.
-                        // Never remove a shape without verifying every vertex of every frame.
-                        int hinted = hints == null || hints[i] <= 0 ? -1 : hints[i] - 1;
-                        if ((uint)hinted < (uint)dv.Length &&
-                            !(ExactZero(dv[hinted]) && ExactZero(dn[hinted]) && ExactZero(dt[hinted])))
+                        if (f == hintedFrame)
                         {
-                            report.ShapeHintHits++;
-                            zero = false;
-                            break;
-                        }
-                        for (int v = 0; v < dv.Length; v++)
-                        {
-                            if (ExactZero(dv[v]) && ExactZero(dn[v]) && ExactZero(dt[v])) continue;
-                            zero = false;
-                            // Dense shapes often prove non-empty at vertex zero. Avoid
-                            // all disk I/O until at least one scan has been expensive.
-                            if (!checkedCache && v >= 512 && shapeNames.Length > i + 1)
+                            int v = (hint - 1) % vertexCount;
+                            if (!ExactZero(dv[v]) || !ExactZero(dn[v]) || !ExactZero(dt[v]))
                             {
-                                checkedCache = true;
-                                key = Cache.ShapeKey(mesh, shapeNames);
-                                if (key != null) hints = Cache.Read(key, shapeNames.Length) ?? new int[shapeNames.Length];
+                                report.ShapeHintHits++;
+                                zero = false;
+                                break;
                             }
-                            if (hints != null && hints[i] != v + 1) { hints[i] = v + 1; changed = true; }
-                            break;
                         }
+                        // A miss must examine the entire live frame, including the
+                        // hinted frame. No removal decision is ever read from disk.
+                        int index = FirstShapeDelta(dv, dn, dt);
+                        if (index < 0) continue;
+                        zero = false;
+                        // Dense shapes still incur no cache lookup.
+                        if (!checkedCache && index >= 512 && shapeNames.Length > i + 1)
+                        {
+                            checkedCache = true;
+                            key = Cache.ShapeKey(mesh, shapeNames);
+                            if (key != null) hints = Cache.Read(key, shapeNames.Length) ?? new int[shapeNames.Length];
+                        }
+                        if (hints != null)
+                        {
+                            long location = (long)f * vertexCount + index + 1;
+                            int next = location <= int.MaxValue ? (int)location : 0;
+                            if (hints[i] != next) { hints[i] = next; changed = true; }
+                        }
+                        break;
                     }
                     empty[i] = zero;
                     if (zero && hints != null && hints[i] != 0) { hints[i] = 0; changed = true; }
@@ -141,6 +160,31 @@ namespace AvatarTools.Obfuscation.Editor
         }
 
         private static bool ExactZero(in Vector3 v) => v.x == 0f && v.y == 0f && v.z == 0f;
+
+        private static int FirstShapeDelta(Vector3[] dv, Vector3[] dn, Vector3[] dt)
+        {
+            if (dv.Length > 0 && (!ExactZero(dv[0]) || !ExactZero(dn[0]) || !ExactZero(dt[0]))) return 0;
+            int v = 0;
+            if (dv.Length >= 512 && Marshal.SizeOf<Vector3>() == 12)
+            {
+                // Two Vector3s occupy three 64-bit words. Skip only pairs of
+                // signed zeros across all nine channels. Check everything else
+                // with the same float comparisons as the scalar tail.
+                var positions = MemoryMarshal.Cast<Vector3, ulong>(dv.AsSpan());
+                var normals = MemoryMarshal.Cast<Vector3, ulong>(dn.AsSpan());
+                var tangents = MemoryMarshal.Cast<Vector3, ulong>(dt.AsSpan());
+                for (int j = 0; v + 1 < dv.Length; v += 2, j += 3)
+                {
+                    ulong bits = positions[j] | positions[j + 1] | positions[j + 2] |
+                        normals[j] | normals[j + 1] | normals[j + 2] |
+                        tangents[j] | tangents[j + 1] | tangents[j + 2];
+                    if ((bits & 0x7fffffff7fffffffUL) != 0) break;
+                }
+            }
+            for (; v < dv.Length; v++)
+                if (!ExactZero(dv[v]) || !ExactZero(dn[v]) || !ExactZero(dt[v])) return v;
+            return -1;
+        }
 
         private Dictionary<string, string> ShapeDriveSignatures(List<ShapeCurve> curves, HashSet<string> blocked,
             Dictionary<string, ScaledDrive> drives)

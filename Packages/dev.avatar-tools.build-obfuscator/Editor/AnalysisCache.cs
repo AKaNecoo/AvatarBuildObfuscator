@@ -98,7 +98,7 @@ namespace AvatarTools.Obfuscation.Editor
             {
                 // Layout only identifies where to start looking. No old verdict is
                 // trusted, including for a generated mesh with no stable asset path.
-                var hash = Hash128.Compute(Algorithm + platform + Application.unityVersion + Dependency(mesh));
+                var hash = Hash128.Compute(Algorithm + "|frame-vertex-v2|" + platform + Application.unityVersion + Dependency(mesh));
                 hash.Append(mesh.vertexCount);
                 hash.Append(names.Length);
                 for (int i = 0; i < names.Length; i++)

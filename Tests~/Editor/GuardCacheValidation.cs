@@ -46,6 +46,8 @@ namespace AvatarTools.Obfuscation.Validation
             results = new Results();
             foreach (string edit in new[] { "unchanged", "moved", "removed", "normal", "tangent", "later-frame", "protected", "renamed", "disabled" })
                 CacheCase("Recheck live shapes: " + edit, folder => CacheShapeChange(folder, edit));
+            CacheCase("Late-frame hints recover from moved and invalid locations", CacheFrameHints);
+            Run("Exact delta scan handles all streams, signed zeros and odd tails", CacheDeltaScan);
             CacheCase("Dense shapes and small inputs need no disk access", CacheDense);
             CacheCase("Disable, re-enable and clear only managed records", CacheControls);
             CacheCase("Platform, algorithm key and fixed slot separation", CacheSlots);
@@ -86,12 +88,14 @@ namespace AvatarTools.Obfuscation.Validation
                 if (i == 7)
                 {
                     if (edit == "later-frame") vertices[30] = Vector3.right;
+                    if (edit == "earlier-only") tangents[index] = Vector3.up;
                     mesh.AddBlendShapeFrame(name, 50, vertices, normals, tangents);
                     vertices[30] = Vector3.zero;
+                    tangents[index] = Vector3.zero;
                     if (edit == "moved" || edit == "later-frame") index = 35;
                     if (edit == "normal") normals[index] = Vector3.right;
                     else if (edit == "tangent") tangents[index] = Vector3.up;
-                    else if (edit != "removed" && edit != "protected") vertices[index] = Vector3.right;
+                    else if (edit != "removed" && edit != "protected" && edit != "earlier-only") vertices[index] = Vector3.right;
                 }
                 else if (i != 15) vertices[index] = Vector3.forward;
                 mesh.AddBlendShapeFrame(name, 100, vertices, normals, tangents);
@@ -117,6 +121,46 @@ namespace AvatarTools.Obfuscation.Validation
             Check(!string.IsNullOrEmpty(next.BuildFingerprint) && first.BuildFingerprint != next.BuildFingerprint,
                 "Reused a build fingerprint");
             if (edit == "moved") Check(CacheMeshPass(folder, edit).ShapeHintHits == 14, "Stale index was not replaced");
+        }
+
+        private static void CacheFrameHints(string folder)
+        {
+            CacheMeshPass(folder, "unchanged");
+            var cache = OpenCache(folder);
+            var record = File.ReadAllBytes(Directory.GetFiles(folder, "wm*.bin").Single());
+            string key = System.Text.Encoding.ASCII.GetString(record, 32, 32);
+            int[] Read() => (int[])CacheCall(cache, "Read", key, 16);
+            Check(Read()[7] == 2 * 4096 - 7, "Missing late-frame location");
+            Check(CacheMeshPass(folder, "earlier-only").ShapeHintHits == 13, "Trusted a stale frame");
+            var hints = Read();
+            Check(hints[7] == 4096 - 7, "Earlier tangent was not recorded");
+            hints[7] = int.MinValue;
+            hints[8] = int.MaxValue;
+            CacheCall(cache, "Write", key, hints);
+            Check(CacheMeshPass(folder, "unchanged").ShapeHintHits == 12, "Invalid locations counted as hits");
+            Check(CacheMeshPass(folder, "unchanged").ShapeHintHits == 14, "Invalid locations were not repaired");
+        }
+
+        private static void CacheDeltaScan()
+        {
+            var method = typeof(GuardProcessor).GetMethod("FirstShapeDelta", BindingFlags.NonPublic | BindingFlags.Static);
+            var scan = (Func<Vector3[], Vector3[], Vector3[], int>)Delegate.CreateDelegate(
+                typeof(Func<Vector3[], Vector3[], Vector3[], int>), method);
+            foreach (int count in new[] { 0, 1, 511, 512, 513, 4097 })
+            {
+                var streams = new[] { new Vector3[count], new Vector3[count], new Vector3[count] };
+                int Scan() => scan(streams[0], streams[1], streams[2]);
+                if (count > 0) streams[0][0] = new Vector3(-0f, +0f, -0f);
+                Check(Scan() == -1, "Zero frame retained at size " + count);
+                foreach (int v in new[] { 0, 1, 510, 511, count - 1 }.Where(i => i >= 0 && i < count))
+                    foreach (var stream in streams)
+                        for (int channel = 0; channel < 3; channel++)
+                        {
+                            stream[v][channel] = channel == 0 ? float.NaN : channel == 1 ? float.PositiveInfinity : -1e-12f;
+                            Check(Scan() == v, "Missed delta at " + v + " of " + count);
+                            stream[v] = Vector3.zero;
+                        }
+            }
         }
 
         private static void CacheDense(string folder)
