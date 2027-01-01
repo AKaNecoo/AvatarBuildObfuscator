@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.3-beta.7 — 2027-01-01
+
+- Optionally compact skin bone tables before shuffling or independently of it.
+
 ## 0.9.3-beta.6 — 2027-01-01
 
 - Optionally merge compatible skinned accessories, including parts with different bone orders.

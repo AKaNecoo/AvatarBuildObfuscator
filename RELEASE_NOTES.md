@@ -1,11 +1,11 @@
 ## 中文
 
-- 新增蒙皮配件合并实验，兼容部分骨骼顺序不同的配件。
+- 新增蒙皮骨骼索引表精简，可单独使用或搭配索引重排。
 
 ## English
 
-- Optionally merge compatible skinned accessories, including parts with different bone orders.
+- Optionally compact skin bone tables before shuffling or independently of it.
 
 ## 日本語
 
-- 条件が合えばボーンの並びが異なるスキン付きアクセサリーも統合できます。
+- スキンのボーン表の未使用項目を削減できます。並べ替えとは別に設定できます。
