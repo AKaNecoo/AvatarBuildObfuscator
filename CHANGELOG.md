@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.2-beta.7 — 2027-01-01
+
+- Avoid empty import batches during SDK completion and limit redundant work on saved subassets and unchanged materials.
+
 ## 0.9.2-beta.6 — 2027-01-01
 
 - Read UV island indices directly and reuse identical color calculations when baking large static layers in Linear space.

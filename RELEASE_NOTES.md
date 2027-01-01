@@ -1,11 +1,11 @@
 ## 中文
 
-- UV 岛分析直接读取网格索引，静态图层合成复用相同的颜色计算。
+- SDK 收尾阶段按需启动资源导入，减少对未变化材质和已保存子资源的重复处理。
 
 ## English
 
-- Read UV island indices directly and reuse identical color calculations when baking large static layers in Linear space.
+- Avoid empty import batches during SDK completion and limit redundant work on saved subassets and unchanged materials.
 
 ## 日本語
 
-- UV アイランドのインデックスを直接読み取り、リニア色空間で大きな静的レイヤーを統合する際に色計算を再利用します。
+- SDK の最終処理で空のインポートを省き、保存済みのアセットと変更のないマテリアルに対する重複処理を減らします。
