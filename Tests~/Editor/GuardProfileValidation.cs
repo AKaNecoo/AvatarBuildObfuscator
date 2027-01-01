@@ -22,6 +22,8 @@ namespace AvatarTools.Obfuscation.Validation
                     Run(profile + " preview and application, watermark=" + consent, () => ProfileChanges(profile, consent));
             foreach (string scope in new[] { "off", "outside", "empty", "material" })
                 Run("Texture selection " + scope, () => ProfileSelection(scope));
+            foreach (var profile in new[] { "RoundTrip", "Legacy", "Quick", "Daily", "Mmd", "Delivery" })
+                Run("Structure switches " + profile, () => StructureOptions(profile));
             Run("Invalid saved mode leaves all values untouched", InvalidProfile);
             Run("Profile edits undo and redo as one change", ProfileUndo);
             foreach (InspectorLanguage language in Enum.GetValues(typeof(InspectorLanguage)))
@@ -48,6 +50,37 @@ namespace AvatarTools.Obfuscation.Validation
         {
             plan.GetType().GetMethod("Apply", PlanMember).Invoke(plan, new object[] { target });
             target.ApplyModifiedProperties();
+        }
+
+        private static void StructureOptions(string profile)
+        {
+            var component = Root().GetComponent<AvatarBuildObfuscator>();
+            var names = new[] { "bakeConstantDrives", "mergeRigidAccessories", "mergeSkinnedAccessories",
+                "compactBonePalette", "reorderAnimator", "deepAccessoryShapes" };
+            var saved = Track(ScriptableObject.CreateInstance<ObfuscationPreset>());
+            using (var target = new SerializedObject(component))
+            {
+                Check(names.All(k => !target.FindProperty(k).boolValue) &&
+                    !component.allowMmdObfuscation && !component.renameMmdObjectNames, "Unsafe defaults");
+                foreach (string key in names) target.FindProperty(key).boolValue = true;
+                target.ApplyModifiedPropertiesWithoutUndo();
+                saved.Capture(component);
+                if (profile == "RoundTrip")
+                {
+                    foreach (string key in names) target.FindProperty(key).boolValue = false;
+                    target.ApplyModifiedPropertiesWithoutUndo();
+                }
+                if (profile == "Legacy") saved.options.RemoveAll(o => names.Contains(o.property));
+                string use = profile == "Legacy" || profile == "RoundTrip" ? "Saved" : profile;
+                ApplyProfile(target, PreviewProfile(target, use, saved));
+                foreach (string key in names)
+                {
+                    bool expected = profile == "RoundTrip" || profile == "Delivery" ||
+                        (profile == "Mmd" && key != "deepAccessoryShapes");
+                    Check(target.FindProperty(key).boolValue == expected, "Unexpected option " + key);
+                }
+                Check(!component.allowMmdObfuscation && !component.renameMmdObjectNames, "MMD opt-in changed");
+            }
         }
 
         private static void ProfileChanges(string profile, bool consent)

@@ -13,16 +13,15 @@ namespace AvatarTools.Obfuscation.Editor
         [Serializable] public sealed class Option { public string property; public bool enabled; }
         public ProtectionMode mode;
         public List<Option> options = new List<Option>();
-        private static readonly HashSet<string> Allowed = new HashSet<string>(StringComparer.Ordinal)
+        private static readonly string[] StructuralOptions =
+        {
+            "bakeConstantDrives", "mergeRigidAccessories", "mergeSkinnedAccessories",
+            "compactBonePalette", "reorderAnimator", "deepAccessoryShapes"
+        };
+        private static readonly HashSet<string> Allowed = new HashSet<string>(StructuralOptions, StringComparer.Ordinal)
         {
             "randomizeEachBuild", "auditBuild", "pruneEmptyBlendShapes", "embedOwnershipNotice", "embedBuildFingerprint",
             "experimentalUvTransform", "experimentalIslandLayout", "bakeStaticLayers", "mergeSynchronizedBlendShapes",
-            "bakeConstantDrives",
-            "mergeRigidAccessories",
-            "mergeSkinnedAccessories",
-            "compactBonePalette",
-            "reorderAnimator",
-            "deepAccessoryShapes",
             "mergeProportionalBlendShapes", "renameAssets", "freezeUnusedBlendShapes",
             "renameDynamicBlendShapes", "allowMmdObfuscation", "shuffleBlendShapeOrder", "renameGameObjects", "renameMmdObjectNames", "shuffleGameObjectOrder",
             "renameParameters", "renameAnimatorInternals", "renameBones", "reorderMeshVertices", "reorderBonePalette"
@@ -74,12 +73,7 @@ namespace AvatarTools.Obfuscation.Editor
                     return new Plan { Error = "presetInvalid" };
                 if (target.FindProperty("mode").intValue != (int)saved.mode) plan.Mode = saved.mode;
                 // Older presets never opt into new experiments. Last known entry wins.
-                values["bakeConstantDrives"] = false;
-                values["mergeRigidAccessories"] = false;
-                values["mergeSkinnedAccessories"] = false;
-                values["compactBonePalette"] = false;
-                values["reorderAnimator"] = false;
-                values["deepAccessoryShapes"] = false;
+                foreach (string option in StructuralOptions) values[option] = false;
                 values["mergeProportionalBlendShapes"] = false;
                 foreach (var option in saved.options)
                     if (option != null && Allowed.Contains(option.property)) values[option.property] = option.enabled;
@@ -107,12 +101,7 @@ namespace AvatarTools.Obfuscation.Editor
                 else
                 {
                     values["experimentalUvTransform"] = values["experimentalIslandLayout"] = values["bakeStaticLayers"] = false;
-                    values["bakeConstantDrives"] = false;
-                    values["mergeRigidAccessories"] = false;
-                    values["mergeSkinnedAccessories"] = false;
-                    values["compactBonePalette"] = false;
-                    values["reorderAnimator"] = false;
-                    values["deepAccessoryShapes"] = false;
+                    foreach (string option in StructuralOptions) values[option] = false;
                     values["mergeSynchronizedBlendShapes"] = values["mergeProportionalBlendShapes"] = false;
                 }
             }
