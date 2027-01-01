@@ -1,8 +1,10 @@
 # Testing and validation
 
-## 0.9.2-beta.10
+## 0.9.2
 
-The unpacked VPM candidate passed 868 tests in Gamma and 868 tests in Linear (27 suites per color space) in Unity 6000.0.67f1 on Windows x64 with Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. The reference checks combine dense float curves, object curves, an event and a skinned renderer. The SDK save fixture reloads three distinct files and checks that an unrelated dirty source material was not saved.
+The stable package matches 0.9.2-beta.10 in code, default settings, shaders and Unity asset GUIDs. Only the version and two release URLs in `package.json` changed. The Unity and performance results below apply to beta.10. The stable package was checked separately with the Python, .NET and archive tests.
+
+The unpacked beta.10 VPM candidate passed 868 tests in Gamma and 868 tests in Linear (27 suites per color space) in Unity 6000.0.67f1 on Windows x64 with Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. The reference checks combine dense float curves, object curves, an event and a skinned renderer. The SDK save fixture reloads three distinct files and checks that an unrelated dirty source material was not saved.
 
 The Inspector pre-check logged one known Unity TextCore font atlas assertion in each color space. The three language checks completed. The package also compiled against Unity 2022.3.22f1 API references using the SDK and NDMF assemblies from the Unity 6 fixture. The compiler reported 17 CS0649 warnings for fields populated by deserialization and no errors. This was a compile-only check. No Unity 2022.3 Editor or client session was run for this release.
 
@@ -42,6 +44,10 @@ These processor-only timings include analysis and audit output but exclude the S
 
 <details>
 <summary>Earlier versions and validation results</summary>
+
+## 0.9.2-beta.10
+
+See [0.9.2](#092) for this candidate’s validation results and the paired comparison against 0.9.1.
 
 ## 0.9.2-beta.9
 

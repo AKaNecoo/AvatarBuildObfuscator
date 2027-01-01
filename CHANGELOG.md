@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.2 — 2027-01-01
+
+- Reuse hierarchy, animation and shader analysis during a build. Recheck the last nonzero frame and vertex first on large BlendShapes.
+- Reduce temporary allocations for mesh and bone reordering, UV island analysis and BC7 validation. Rotate large DXT1, DXT5, BC4 and BC5 mips with up to four workers.
+- Skip redundant imports and batch saves of generated assets during SDK completion. In one five-pair avatar comparison, the median reduction was 11.7% for tracked ABO stages and 2.1% for the local build. See [the measurements and limits](TESTING.md#performance-against-091).
+
 ## 0.9.2-beta.10 — 2027-01-01
 
 - Reduce repeated mesh and animation scans, accelerate texture rotation and batch saves of generated assets during SDK completion. Actual timings depend on the avatar and import settings.
