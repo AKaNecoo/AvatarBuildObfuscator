@@ -1,11 +1,11 @@
 ## 中文
 
-- 减少顶点重排、蒙皮和骨骼表处理时的大型临时数组，保留骨骼表首项。
+- 加快 DXT1、DXT5、BC4 和 BC5 贴图旋转，大型贴图可使用最多四路并行计算。
 
 ## English
 
-- Reduce temporary vertex, skinning and bone palette arrays while preserving the first bone slot.
+- Rotate complete DXT1, DXT5, BC4 and BC5 blocks in larger units and use up to four workers for large mips.
 
 ## 日本語
 
-- 頂点とスキニングの並べ替えで一時配列を減らし、ボーン配列の先頭を保持します。
+- DXT1、DXT5、BC4、BC5 の回転を高速化し、大きなミップレベルを最大4並列で処理します。

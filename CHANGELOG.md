@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.2-beta.9 — 2027-01-01
+
+- Rotate complete DXT1, DXT5, BC4 and BC5 blocks in larger units and use up to four workers for large mips.
+
 ## 0.9.2-beta.8 — 2027-01-01
 
 - Reduce temporary vertex, skinning and bone palette arrays while preserving the first bone slot.
