@@ -53,6 +53,9 @@ namespace AvatarTools.Obfuscation.Validation
             ProportionalFrames();
             CancellationFrames();
             ConstantDrives();
+            foreach (var mode in new[] { ProtectionMode.Conservative, ProtectionMode.Aggressive })
+                foreach (bool experiments in new[] { false, true })
+                    Run("Index-addressed shape isolation " + mode + " " + experiments, () => IndexShapeIsolation(mode, experiments));
             Directory.CreateDirectory(Path.GetDirectoryName(output));
             var json = JsonUtility.ToJson(results, true);
             File.WriteAllText(output, json);
@@ -193,6 +196,34 @@ namespace AvatarTools.Obfuscation.Validation
                 copied.SampleAnimation(root, t);
                 MatchFrames(Baked(reference), Baked(r), "animated " + t);
             }
+        }
+
+        private static void IndexShapeIsolation(ProtectionMode mode, bool experiments)
+        {
+            var root = Root();
+            var options = root.GetComponent<AvatarBuildObfuscator>();
+            options.shuffleBlendShapeOrder = options.pruneEmptyBlendShapes = options.auditBuild = true;
+            options.bakeConstantDrives = options.mergeSynchronizedBlendShapes = options.deepAccessoryShapes = experiments;
+            options.mergeProportionalBlendShapes = options.reorderAnimator = experiments;
+            var mesh = Mesh("Sleeve", "Fit", "Trim");
+            var targeted = Renderer(root, "Controlled", mesh);
+            var other = Renderer(root, "Other", mesh);
+            targeted.SetBlendShapeWeight(1, 31);
+            var clip = Track(new AnimationClip { name = "Indexed" });
+            const string property = "m_BlendShapeWeights.Array.data[1]";
+            AnimationUtility.SetEditorCurve(clip, EditorCurveBinding.FloatCurve("Controlled",
+                typeof(SkinnedMeshRenderer), property), AnimationCurve.Linear(0, 31, 1, 65));
+            Controller(root, clip);
+            string before = EditorJsonUtility.ToJson(clip);
+            var report = Process(root, mode);
+            var copy = root.GetComponent<Animator>().runtimeAnimatorController.animationClips.Single();
+            var binding = AnimationUtility.GetCurveBindings(copy).Single();
+            Check(binding.path == targeted.name && binding.propertyName == property &&
+                AnimationUtility.GetEditorCurve(copy, binding).Evaluate(1) == 65, "Lost indexed animation");
+            Check(targeted.sharedMesh.blendShapeCount == 3 && targeted.GetBlendShapeWeight(1) == 31 &&
+                targeted.sharedMesh.GetBlendShapeName(1) == "Fit", "Indexed shape changed");
+            Check(other.sharedMesh.blendShapeCount == 0 && report.FrozenShapes == 3, "Protection leaked to the other mesh user");
+            Check(before == EditorJsonUtility.ToJson(clip) && mesh.blendShapeCount == 3, "Source changed");
         }
 
         private static void FrameRatioOverlap(float ratio)

@@ -375,6 +375,7 @@ namespace AvatarTools.Obfuscation.Editor
                 case RetentionReason.ManualObject: return T("手动保留的子树或祖先", reason, "手動で保持したサブツリーまたは祖先");
                 case RetentionReason.Unknown: return T("保守模式遇到未知驱动", reason, "保守モードの未知の制御");
                 case RetentionReason.MeshSwap: return T("动画切换网格", reason, "アニメーションによるメッシュ切替");
+                case RetentionReason.IndexedWeights: return T("动画按索引驱动形变", reason, "インデックス指定の形状アニメーション");
                 case RetentionReason.DuplicatePath: return T("Renderer 路径重复", reason, "Renderer パスの重複");
                 case RetentionReason.Proxy: return T("SDK 代理动画绑定", reason, "SDK プロキシアニメーションの参照");
                 case RetentionReason.Disabled: return T("形变改名已关闭", reason, "形状の改名が無効");

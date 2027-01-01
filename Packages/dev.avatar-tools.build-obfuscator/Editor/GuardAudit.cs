@@ -41,6 +41,7 @@ namespace AvatarTools.Obfuscation.Editor
         public const string ManualObject = "Explicit preserved subtree or ancestor";
         public const string Unknown = "Conservative unknown-driver preservation";
         public const string MeshSwap = "Animated mesh swap";
+        public const string IndexedWeights = "Animation addresses shape weights by index";
         public const string DuplicatePath = "Ambiguous renderer path";
         public const string Proxy = "SDK proxy animation binding";
         public const string Crunch = "Crunch texture without a verified independent copy";

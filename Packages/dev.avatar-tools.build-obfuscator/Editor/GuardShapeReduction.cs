@@ -16,6 +16,7 @@ namespace AvatarTools.Obfuscation.Editor
     public sealed partial class GuardProcessor
     {
         private enum ShapeRemoval { Empty, Merged }
+        private readonly HashSet<SkinnedMeshRenderer> indexedShapeDrivers = new HashSet<SkinnedMeshRenderer>();
         private readonly Dictionary<SkinnedMeshRenderer, Dictionary<string, ShapeRemoval>> removedShapeCurves =
             new Dictionary<SkinnedMeshRenderer, Dictionary<string, ShapeRemoval>>();
         private readonly Dictionary<SkinnedMeshRenderer, HashSet<string>> fixedShapeNames = new Dictionary<SkinnedMeshRenderer, HashSet<string>>();
@@ -44,15 +45,13 @@ namespace AvatarTools.Obfuscation.Editor
             foreach (var binding in bindings.Floats)
             {
                 TrackVertexIdCurve(site.Root, binding);
-                if (settings.BakeConstantDrives) CheckIndexedShapeDriver(site.Root, binding);
                 if (!IsShapeBinding(binding))
                 {
                     // An indexed weight curve cannot be remapped by the name-based writer.
-                    if (settings.DeepAccessoryShapes && settings.AccessoryNames.Count != 0 &&
-                        binding.type == typeof(SkinnedMeshRenderer) &&
+                    if (binding.type == typeof(SkinnedMeshRenderer) &&
                         binding.propertyName.StartsWith("m_BlendShapeWeights", StringComparison.Ordinal))
                         foreach (var renderer in ResolveRenderers(site.Root, binding.path))
-                            uncertainAccessoryBindings.Add(renderer);
+                            indexedShapeDrivers.Add(renderer);
                     continue;
                 }
                 string name = binding.propertyName.Substring(11);

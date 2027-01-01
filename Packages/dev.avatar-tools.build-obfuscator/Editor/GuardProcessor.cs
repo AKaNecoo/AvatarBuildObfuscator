@@ -842,6 +842,7 @@ namespace AvatarTools.Obfuscation.Editor
                 string reason = null;
                 if (settings.Exclusions.Contains(renderer)) reason = RetentionReason.ExcludedRenderer;
                 else if (meshSwaps.Contains(renderer)) reason = RetentionReason.MeshSwap;
+                else if (indexedShapeDrivers.Contains(renderer)) reason = RetentionReason.IndexedWeights;
                 else if (unknownDriver && settings.ModeFor(renderer) == ProtectionMode.Conservative) reason = RetentionReason.Unknown;
                 else if (ResolveRenderers(root.transform, AnimationUtility.CalculateTransformPath(renderer.transform, root.transform)).Count() != 1)
                     reason = RetentionReason.DuplicatePath;
@@ -850,7 +851,7 @@ namespace AvatarTools.Obfuscation.Editor
                     preservedShapeTables[renderer] = reason;
                     report.ShapesAfter += source.blendShapeCount;
                     if (mmdRenderers.Contains(renderer)) report.PreservedMmdShapeNames += source.blendShapeCount;
-                    report.Note(renderer.name + "：未知驱动、手动排除、网格替换或重复路径，形变保留");
+                    report.Note(renderer.name + "：形变表保留，原因 " + reason);
                     continue;
                 }
                 ProcessRenderer(renderer, source);

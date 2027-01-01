@@ -16,17 +16,6 @@ namespace AvatarTools.Obfuscation.Editor
         // A name alone is insufficient. A clip can be shared by different Animator
         // roots with different defaults, or first appear during SDK completion.
         private HashSet<(AnimationClip, Transform, EditorCurveBinding)> constantDriveBindings;
-        private HashSet<SkinnedMeshRenderer> indexedShapeDrivers;
-
-        // A raw array binding addresses slots, so even a different shape on the
-        // same renderer must keep its index. Never use it as evidence of duration.
-        private void CheckIndexedShapeDriver(Transform relativeRoot, EditorCurveBinding binding)
-        {
-            if (binding.type != typeof(SkinnedMeshRenderer) ||
-                !binding.propertyName.StartsWith("m_BlendShapeWeights", StringComparison.Ordinal)) return;
-            if (indexedShapeDrivers == null) indexedShapeDrivers = new HashSet<SkinnedMeshRenderer>();
-            indexedShapeDrivers.UnionWith(ResolveRenderers(relativeRoot, binding.path));
-        }
 
         private void AnalyzeConstantDriveSources(VRCAvatarDescriptor descriptor)
         {
@@ -89,7 +78,7 @@ namespace AvatarTools.Obfuscation.Editor
             string[] names, float[] weights, bool[] empty, Dictionary<int, List<int>> merges,
             HashSet<int> mergedAway, FrameSpan[] spans)
         {
-            if (unknownDriver || indexedShapeDrivers?.Contains(renderer) == true || !shapeCurves.TryGetValue(renderer, out var curves) ||
+            if (unknownDriver || !shapeCurves.TryGetValue(renderer, out var curves) ||
                 !mesh.isReadable || !FloatBakeStreams(mesh) || AmbiguousShapePath(renderer.transform) ||
                 renderer.GetComponent<Cloth>() != null || nativeShapes.ContainsKey(renderer) ||
                 names.Any(n => string.IsNullOrEmpty(n) || PotentialFaceDrive(n) ||
