@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.3-beta.4 — 2027-01-01
+
+- Optionally bake animated shapes whose eligible curves always match their initial weight.
+
 ## 0.9.3-beta.3 — 2027-01-01
 
 - Remove fully cancelled synchronized shapes when another curve preserves the entire clip.

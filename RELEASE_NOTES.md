@@ -1,11 +1,11 @@
 ## 中文
 
-- 清理同步合并后完全抵消的形变，保留动画时长和事件。
+- 新增可选的恒定动画形变烘焙，覆盖始终与初始值一致的部分外观调整。
 
 ## English
 
-- Remove fully cancelled synchronized shapes when another curve preserves the entire clip.
+- Optionally bake animated shapes whose eligible curves always match their initial weight.
 
 ## 日本語
 
-- 同期統合で完全に相殺する形状を、アニメーションの長さを保てる場合に削除します。
+- 初期値から変化しないアニメーション形状を条件付きでベイクできるようになりました。
