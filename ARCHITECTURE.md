@@ -298,6 +298,8 @@ With both empty-shape pruning and synchronized merging enabled, a group can disa
 
 **Compact skin bone tables** drops only unreferenced slots. Slot zero and every index present in the variable-length weight table survive, even on explicit zero-weight entries. All renderers sharing a mesh must qualify. Compacting alone preserves the retained order. Optional shuffling permutes the surviving tail. Neither operation removes hierarchy bones.
 
+**Reorder Animator graphs** changes editor positions and eligible state or child-machine arrays on owned controller copies. The pass leaves layers, synced overrides, transition order, default states, behaviours and BlendTree inputs in place. Duplicate short-name hashes restrict permutations. Nested Any State transitions retain the child order. Unresolved ownership or entry state skips the layer.
+
 ## Profiles and saved presets
 
 The Inspector builds a field-level diff against its current serialized values. Preview and Apply use the same allowlist and change list. The selection lives on the editor instance. Applying is an undoable edit to the source component, just like changing its switches manually. Merely previewing and building never apply a profile.
