@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.2-beta.8 — 2027-01-01
+
+- Reduce temporary vertex, skinning and bone palette arrays while preserving the first bone slot.
+
 ## 0.9.2-beta.7 — 2027-01-01
 
 - Avoid empty import batches during SDK completion and limit redundant work on saved subassets and unchanged materials.
