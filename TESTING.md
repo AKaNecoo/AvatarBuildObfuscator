@@ -1,5 +1,9 @@
 # Testing and validation
 
+## 0.9.3-beta.1
+
+The unpacked VPM candidate passed 312 tests in Linear (6 suites per color space) in Unity 6000.0.67f1 on Windows x64 with Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. Multi-frame checks compare positions, normals and tangents at the original and intermediate weights. They also cover differing end weights, excessive frame counts and proportional groups. No client upload was performed.
+
 ## 0.9.2
 
 The stable package matches 0.9.2-beta.10 in code, default settings, shaders and Unity asset GUIDs. Only the version and two release URLs in `package.json` changed. The Unity and performance results below apply to beta.10. The stable package was checked separately with the Python, .NET and archive tests.
