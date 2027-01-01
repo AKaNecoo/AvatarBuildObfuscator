@@ -1,11 +1,11 @@
 ## 中文
 
-- 降低 BC7 画质检查的临时内存开销，命中已知画质失败记录时省去额外贴图上传。
+- UV 岛分析直接读取网格索引，静态图层合成复用相同的颜色计算。
 
 ## English
 
-- Use smaller buffers for BC7 validation and skip the extra texture upload for known quality rejections.
+- Read UV island indices directly and reuse identical color calculations when baking large static layers in Linear space.
 
 ## 日本語
 
-- BC7 の画質検証に使う一時メモリを減らし、前回と同じ画質エラーを確認したときは余分な転送を省きます。
+- UV アイランドのインデックスを直接読み取り、リニア色空間で大きな静的レイヤーを統合する際に色計算を再利用します。

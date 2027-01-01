@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.2-beta.6 — 2027-01-01
+
+- Read UV island indices directly and reuse identical color calculations when baking large static layers in Linear space.
+
 ## 0.9.2-beta.5 — 2027-01-01
 
 - Use smaller buffers for BC7 validation and skip the extra texture upload for known quality rejections.
