@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.2-beta.1 — 2027-01-01
+
+- Reuse hierarchy scans during avatar analysis and avoid redundant animation lookups on built-in mesh components.
+
 ## 0.9.1 — 2027-01-01
 
 - Combine rotation and half-tile shifts on eligible lilToon main and secondary color maps. Support more local UV island layouts and static layers with a 2× size difference on both axes.
