@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.2-beta.4 — 2027-01-01
+
+- Share shader package and property lookups across materials while checking current texture bindings and overrides separately.
+
 ## 0.9.2-beta.3 — 2027-01-01
 
 - Read shared animation clips, object curves and reference poses once during analysis while resolving each Animator root separately.
