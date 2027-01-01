@@ -75,7 +75,7 @@ namespace AvatarTools.Obfuscation.Editor
             // Also preserve the base of any PhysBone parameter family that uses one.
             bool KeepName(string name) => synced.Contains(name) || KeepParameter(name);
             var prefixes = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var component in root.GetComponentsInChildren<Component>(true))
+            foreach (var component in AnalysisComponents)
             {
                 if (component == null) continue;
                 var type = component.GetType().FullName ?? "";

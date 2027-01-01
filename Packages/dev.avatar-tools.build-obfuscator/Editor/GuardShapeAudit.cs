@@ -42,7 +42,7 @@ namespace AvatarTools.Obfuscation.Editor
             tracesByName = new Dictionary<(SkinnedMeshRenderer, string), ShapeTrace>();
             tracedSites = new Dictionary<int, int>();
             var descriptor = root.GetComponent<VRCAvatarDescriptor>();
-            var renderers = root.GetComponentsInChildren<SkinnedMeshRenderer>(true);
+            var renderers = AnalysisSkins;
             for (int r = 0; r < renderers.Length; r++)
             {
                 var renderer = renderers[r];

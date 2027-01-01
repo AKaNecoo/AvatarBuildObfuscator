@@ -272,7 +272,23 @@ namespace AvatarTools.Obfuscation.Editor
                 throw new InvalidOperationException("Avatar Guard accepts a build copy, not a prefab asset.");
             bindingsByClip = new Dictionary<AnimationClip, SourceBindings>();
             try { return RunBuildPass(); }
-            finally { bindingsByClip = null; buildCache = null; }
+            finally { bindingsByClip = null; buildCache = null; ClearAnalysisIndex(); }
+        }
+
+        // Only share membership during the read-only analysis. Import preparation,
+        // asset callbacks, reordered siblings and SDK completion can change the graph.
+        private Component[] analysisComponents;
+        private Animator[] analysisAnimators;
+        private SkinnedMeshRenderer[] analysisSkins;
+        private Component[] AnalysisComponents => analysisComponents ?? (analysisComponents = root.GetComponentsInChildren<Component>(true));
+        private Animator[] AnalysisAnimators => analysisAnimators ?? (analysisAnimators = root.GetComponentsInChildren<Animator>(true));
+        private SkinnedMeshRenderer[] AnalysisSkins => analysisSkins ?? (analysisSkins = root.GetComponentsInChildren<SkinnedMeshRenderer>(true));
+
+        private void ClearAnalysisIndex()
+        {
+            analysisComponents = null;
+            analysisAnimators = null;
+            analysisSkins = null;
         }
 
         private GuardReport RunBuildPass()
@@ -283,9 +299,11 @@ namespace AvatarTools.Obfuscation.Editor
                 CollectUsage(); CollectMmdRenderers(); PlanParameterNames();
                 if (settings.ShuffleHierarchy) PlanSiblingOrder();
             });
+            var skins = AnalysisSkins;
+            ClearAnalysisIndex();
             TimeStage("blendshapes", () => {
-                if (settings.FreezeShapes || settings.RenameShapes || settings.ShuffleShapes || settings.PruneEmptyShapes || settings.MergeShapes) ProcessShapes();
-                else foreach (var r in root.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+                if (settings.FreezeShapes || settings.RenameShapes || settings.ShuffleShapes || settings.PruneEmptyShapes || settings.MergeShapes) ProcessShapes(skins);
+                else foreach (var r in skins)
                     if (r.sharedMesh != null) report.ShapesBefore += r.sharedMesh.blendShapeCount;
             });
             if (settings.AuditBuild) FinishShapeAudit();
@@ -361,13 +379,14 @@ namespace AvatarTools.Obfuscation.Editor
                 if (t.name.Contains("/") || t.name.StartsWith("$", StringComparison.Ordinal) ||
                     t.name == "_AvatarMirrorReflection" || t.name == "_AvatarShadowClone") ProtectTree(t, RetentionReason.ReservedPath);
 
-            var rigs = root.GetComponentsInChildren<Animator>(true).Where(a => a.avatar != null).ToArray();
+            var animators = root.GetComponentsInChildren<Animator>(true);
+            var rigs = animators.Where(a => a.avatar != null).ToArray();
             var resolvedBones = new Dictionary<string, Transform>(StringComparer.Ordinal);
             foreach (var animator in rigs)
             {
                 if (!animator.avatar.isHuman || !animator.avatar.isValid)
                 { ProtectTree(animator.transform, RetentionReason.GenericRig); report.Note("Generic/无效 Avatar 的内部骨架路径无法可靠重建，保留对应层级"); continue; }
-                var descendants = animator.GetComponentsInChildren<Transform>(true);
+                var descendants = animator.transform == root.transform ? all : animator.GetComponentsInChildren<Transform>(true);
                 var description = animator.avatar.humanDescription;
                 var skeleton = description.skeleton.ToLookup(b => b.name, StringComparer.Ordinal);
                 var slots = description.human.ToLookup(b => b.boneName, StringComparer.Ordinal);
@@ -385,7 +404,7 @@ namespace AvatarTools.Obfuscation.Editor
                 }
             }
 
-            var relativeRoots = clips.Select(x => x.Root).Concat(root.GetComponentsInChildren<Animator>(true).Select(x => x.transform))
+            var relativeRoots = clips.Select(x => x.Root).Concat(animators.Select(x => x.transform))
                 .Concat(new[] { root.transform }).Distinct().ToArray();
             // Keep path strings used outside regular animation bindings (e.g. SDK audio
             // behaviours and animation events) instead of guessing how they are resolved.
@@ -424,11 +443,11 @@ namespace AvatarTools.Obfuscation.Editor
             }
             foreach (var pair in proxyPaths)
                 if (pair.Value.Count != 0)
-                    foreach (var t in pair.Key.GetComponentsInChildren<Transform>(true))
+                    foreach (var t in pair.Key == root.transform ? all : pair.Key.GetComponentsInChildren<Transform>(true))
                         if (pair.Value.Contains(AnimationUtility.CalculateTransformPath(t, pair.Key))) ProtectPath(t, RetentionReason.Proxy);
             if (strings.Count != 0)
                 foreach (var relativeRoot in relativeRoots)
-                    foreach (var t in relativeRoot.GetComponentsInChildren<Transform>(true))
+                    foreach (var t in relativeRoot == root.transform ? all : relativeRoot.GetComponentsInChildren<Transform>(true))
                         if (strings.Contains(t.name) || strings.Contains(AnimationUtility.CalculateTransformPath(t, relativeRoot))) ProtectPath(t, RetentionReason.StringPath);
 
             foreach (var t in all) if (!blocked.Contains(t)) objectNames[t] = NewName();
@@ -545,9 +564,9 @@ namespace AvatarTools.Obfuscation.Editor
                             Mark(nativeShapes, eye.eyelidsSkinnedMesh,
                                 eye.eyelidsSkinnedMesh.sharedMesh.GetBlendShapeName(index));
             }
-            foreach (var animator in root.GetComponentsInChildren<Animator>(true))
+            foreach (var animator in AnalysisAnimators)
                 addController(animator.runtimeAnimatorController, animator.transform);
-            foreach (var component in root.GetComponentsInChildren<Component>(true))
+            foreach (var component in AnalysisComponents)
             {
                 if (component == null) { unknownDriver = true; report.Note("发现 Missing Script，形变数据保留"); continue; }
                 if (component is Animation) { unknownDriver = true; report.Note("发现 Legacy Animation，形变数据保留"); }
@@ -556,8 +575,11 @@ namespace AvatarTools.Obfuscation.Editor
                     unknownDriver = true;
                     report.Note("未知组件 " + component.GetType().FullName + "，形变数据保留");
                 }
-                // Direct clip references in SDK components also count as potential animation drivers.
-                if (component is Transform) continue;
+                // Exact stock mesh components only store mesh, rendering and bone data.
+                // Animation events, custom components and unknown subclasses still use
+                // the serialized walk. Asset rewriting always visits every component.
+                if (component is Transform || component.GetType() == typeof(MeshFilter) ||
+                    component.GetType() == typeof(MeshRenderer) || component.GetType() == typeof(SkinnedMeshRenderer)) continue;
                 using (var serialized = new SerializedObject(component))
                 {
                     var property = serialized.GetIterator();
@@ -703,7 +725,7 @@ namespace AvatarTools.Obfuscation.Editor
         private void CollectMmdRenderers()
         {
             if (!settings.PreserveMmdCompatibility) return;
-            foreach (var renderer in root.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+            foreach (var renderer in AnalysisSkins)
             {
                 var mesh = renderer.sharedMesh;
                 if (mesh != null && Enumerable.Range(0, mesh.blendShapeCount)
@@ -711,9 +733,9 @@ namespace AvatarTools.Obfuscation.Editor
             }
         }
 
-        private void ProcessShapes()
+        private void ProcessShapes(SkinnedMeshRenderer[] skins)
         {
-            foreach (var renderer in root.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+            foreach (var renderer in skins)
             {
                 var source = renderer.sharedMesh;
                 if (source == null) continue;

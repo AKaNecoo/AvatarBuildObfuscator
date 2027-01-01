@@ -53,7 +53,7 @@ namespace AvatarTools.Obfuscation.Editor
             foreach (var renderer in mmdRenderers)
                 for (var t = renderer.transform; t != null && t != root.transform && t.IsChildOf(root.transform); t = t.parent)
                     fixedIndices.Add(t);
-            foreach (var animator in root.GetComponentsInChildren<Animator>(true))
+            foreach (var animator in AnalysisAnimators)
                 if (animator.avatar != null && (!animator.avatar.isValid || !animator.avatar.isHuman))
                 { blockTree(animator.transform); report.Note("同级重排：Generic/无效 Avatar 层级保持顺序"); }
             foreach (var t in root.GetComponentsInChildren<Transform>(true))

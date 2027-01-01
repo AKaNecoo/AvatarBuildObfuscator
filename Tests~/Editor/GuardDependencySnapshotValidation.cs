@@ -15,9 +15,30 @@ namespace AvatarTools.Obfuscation.Validation
 {
     public static partial class GuardValidation
     {
+        private static void AnalysisMembership()
+        {
+            var root = Root();
+            var marker = root.GetComponent<AvatarBuildObfuscator>();
+            marker.auditBuild = true;
+            var processor = new GuardProcessor(root, new GuardSettings(marker), o => Track(o));
+            var mesh = Mesh();
+            var delta = new Vector3[mesh.vertexCount];
+            delta[0] = Vector3.up;
+            mesh.AddBlendShapeFrame("Later", 100f, delta, null, null);
+            var skin = Renderer(root, "LaterChild", mesh);
+            skin.gameObject.SetActive(false);
+            var report = processor.Run();
+            Check(report.ShapesBefore == mesh.blendShapeCount && report.ShapeTraces.Any(s => s.name == "Later"),
+                "Analysis missed the inactive renderer");
+            foreach (string field in new[] { "analysisComponents", "analysisSkins", "analysisAnimators" })
+                Check(typeof(GuardProcessor).GetField(field, BindingFlags.Instance | BindingFlags.NonPublic)
+                    .GetValue(processor) == null, "Analysis retained " + field);
+        }
+
         public static string RunDependencySnapshots(string output)
         {
             results = new Results(); Directory.CreateDirectory(Folder + "/Fixtures"); AssetDatabase.Refresh();
+            Run("Analysis discovers inactive skins added after construction", AnalysisMembership);
             Run("Dependency traversal handles cyclic managed data and repeated IDs on separate hosts", ManagedReferenceGraph);
             Run("A UV replacement keeps the same full mip cost", () => ResourceUvCosts(false));
             Run("A surviving shared menu copy accounts for the UV increase", () => ResourceUvCosts(true));
