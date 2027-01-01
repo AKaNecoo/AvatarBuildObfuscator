@@ -46,8 +46,10 @@ namespace AvatarTools.Obfuscation.Validation
             marker.randomizeEachBuild = randomized;
             var animator = root.AddComponent<Animator>();
             animator.runtimeAnimatorController = original;
-            Process(root);
+            var report = Process(root);
             var result = (AnimatorController)animator.runtimeAnimatorController;
+            if (!enabled)
+                Check(report.MovedStateSlots == 0 && report.MovedMachineSlots == 0, "Disabled reordering reported moves");
             Check(result != original && result.layers[0].stateMachine != original.layers[0].stateMachine,
                 "Controller or machine is shared");
             return result;

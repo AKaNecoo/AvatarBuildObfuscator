@@ -164,6 +164,9 @@ namespace AvatarTools.Obfuscation.Editor
                     summary.text += "\n" + T("恒定形变／移除曲线", "Constant shapes / removed curves", "一定値の形状／削除したカーブ") +
                         "  " + report.BakedConstantDrives + " / " + report.RemovedConstantDriveCurves;
             }
+            if (report.MovedStateSlots + report.MovedMachineSlots > 0)
+                summary.text += "\n" + T("顺序变化的状态／子状态机", "Reordered states / sub-state machines",
+                    "順序が変わったステート／サブステートマシン") + "  " + report.MovedStateSlots + " / " + report.MovedMachineSlots;
             if (report.MergedRigidAccessories > 0)
                 summary.text += "\n" + T("减少静态配件渲染器", "Rigid renderers removed", "削減した固定レンダラー") + "  " + report.MergedRigidAccessories;
             if (report.MergedSkinnedAccessories > 0)

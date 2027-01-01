@@ -124,6 +124,7 @@ namespace AvatarTools.Obfuscation.Editor
         public string AvatarName, SourceAvatarId, CreatedUtc;
         public int ReorderedBonePalettes, RemappedBoneEntries, OutputObjects, OutputMaterials, OutputTextures, OutputMeshes;
         public int CompactedBonePalettes, RemovedBoneEntries;
+        public int MovedStateSlots, MovedMachineSlots;
         public int NoticeMaterials, FingerprintMaterials, MetadataMismatches;
         public int NameCoverageVersion, NamedObjects, NamedResources, NamedShapeSlots;
         public int MappedObjects, MappedResources, MappedShapeSlots, SourceResourceReferences;

@@ -96,6 +96,8 @@ namespace AvatarTools.Obfuscation.Editor
                         ? ShuffledIndices(states.Length).Select(i => states[i]).ToArray() : states;
                     for (int i = 0; i < reordered.Length; i++) reordered[i].position = Position(i);
                     machine.states = reordered;
+                    for (int i = 0; i < reordered.Length; i++)
+                        if (reordered[i].state != states[i].state) report.MovedStateSlots++;
                 }
                 if (children.Length != 0)
                 {
@@ -104,6 +106,8 @@ namespace AvatarTools.Obfuscation.Editor
                         ? ShuffledIndices(children.Length).Select(i => children[i]).ToArray() : children;
                     for (int i = 0; i < reordered.Length; i++) reordered[i].position = Position(states.Length + i);
                     machine.stateMachines = reordered;
+                    for (int i = 0; i < reordered.Length; i++)
+                        if (reordered[i].stateMachine != children[i].stateMachine) report.MovedMachineSlots++;
                 }
                 if (machine.defaultState != entry) machine.defaultState = entry;
                 EditorUtility.SetDirty(machine);
