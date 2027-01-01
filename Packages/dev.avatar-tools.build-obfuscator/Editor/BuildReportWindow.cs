@@ -159,6 +159,8 @@ namespace AvatarTools.Obfuscation.Editor
                         report.ExtendedFrozenShapes + " / " + report.MultiFrameMerges + " / " + report.ProportionalMerges;
                 if (report.MergedRigidAccessories > 0)
                     summary.text += "\n" + T("减少静态配件渲染器", "Rigid renderers removed", "削減した固定レンダラー") + "  " + report.MergedRigidAccessories;
+                if (report.MergedSkinnedAccessories > 0)
+                    summary.text += "\n" + T("减少蒙皮配件渲染器", "Skinned renderers removed", "削減したスキンレンダラー") + "  " + report.MergedSkinnedAccessories;
                 if (report.BakedConstantDrives > 0)
                     summary.text += "\n" + T("恒定形变／移除曲线", "Constant shapes / removed curves", "一定値の形状／削除したカーブ") +
                         "  " + report.BakedConstantDrives + " / " + report.RemovedConstantDriveCurves;

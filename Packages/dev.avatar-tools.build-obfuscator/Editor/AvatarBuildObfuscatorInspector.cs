@@ -287,6 +287,7 @@ namespace AvatarTools.Obfuscation.Editor
                 }
                 Field("bakeConstantDrives");
                 Field("mergeRigidAccessories");
+                Field("mergeSkinnedAccessories");
                 DrawAccessoryShapes();
                 Help("experimentsHelp", MessageType.Warning);
             }

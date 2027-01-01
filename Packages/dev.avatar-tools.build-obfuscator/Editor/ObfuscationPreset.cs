@@ -19,6 +19,7 @@ namespace AvatarTools.Obfuscation.Editor
             "experimentalUvTransform", "experimentalIslandLayout", "bakeStaticLayers", "mergeSynchronizedBlendShapes",
             "bakeConstantDrives",
             "mergeRigidAccessories",
+            "mergeSkinnedAccessories",
             "mergeProportionalBlendShapes", "renameAssets", "freezeUnusedBlendShapes",
             "renameDynamicBlendShapes", "allowMmdObfuscation", "shuffleBlendShapeOrder", "renameGameObjects", "renameMmdObjectNames", "shuffleGameObjectOrder",
             "renameParameters", "renameAnimatorInternals", "renameBones", "reorderMeshVertices", "reorderBonePalette"
@@ -72,6 +73,7 @@ namespace AvatarTools.Obfuscation.Editor
                 // Older presets never opt into new experiments. Last known entry wins.
                 values["bakeConstantDrives"] = false;
                 values["mergeRigidAccessories"] = false;
+                values["mergeSkinnedAccessories"] = false;
                 values["mergeProportionalBlendShapes"] = false;
                 foreach (var option in saved.options)
                     if (option != null && Allowed.Contains(option.property)) values[option.property] = option.enabled;
@@ -100,6 +102,7 @@ namespace AvatarTools.Obfuscation.Editor
                     values["experimentalUvTransform"] = values["experimentalIslandLayout"] = values["bakeStaticLayers"] = false;
                     values["bakeConstantDrives"] = false;
                     values["mergeRigidAccessories"] = false;
+                    values["mergeSkinnedAccessories"] = false;
                     values["mergeSynchronizedBlendShapes"] = values["mergeProportionalBlendShapes"] = false;
                 }
             }

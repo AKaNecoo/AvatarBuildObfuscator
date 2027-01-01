@@ -24,6 +24,7 @@ namespace AvatarTools.Obfuscation.Editor
         internal readonly long TextureBudgetBytes;
         public bool BakeConstantDrives;
         public bool MergeRigidAccessories;
+        public bool MergeSkinnedAccessories;
         public string RightsHolder, RightsContact, UsageRestrictions;
         internal bool EmbedDelivery;
         internal string DeliveryCreator;
@@ -60,6 +61,7 @@ namespace AvatarTools.Obfuscation.Editor
             MergeProportional = MergeShapes && component.mergeProportionalBlendShapes;
             BakeConstantDrives = component.bakeConstantDrives;
             MergeRigidAccessories = component.mergeRigidAccessories;
+            MergeSkinnedAccessories = component.mergeSkinnedAccessories;
             RightsHolder = component.rightsHolder;
             EmbedDelivery = component.embedDeliveryWatermark;
             DeliveryCreator = component.useRightsHolderForDelivery ? RightsHolder : component.deliveryCreator;
@@ -106,6 +108,7 @@ namespace AvatarTools.Obfuscation.Editor
         public int PreservedMmdRenderers, PreservedMmdShapeNames, RenamedMmdShapeNames;
         public int SelectedAccessoryShapes, RenamedAccessoryShapes;
         public int MergedRigidAccessories;
+        public int MergedSkinnedAccessories;
         public int TransformedUvMaterials, TransformedUvTextures, DecodedUvTextures;
         public int LosslessCompressedUvTextures, RecompressedUvTextures;
         public int SubtreeOverrides, ConservativeScopeRenderers, AggressiveScopeRenderers, ScopeFallbackRenderers;
@@ -316,10 +319,11 @@ namespace AvatarTools.Obfuscation.Editor
                 CollectUsage(); CollectMmdRenderers(); PlanParameterNames();
                 if (settings.ShuffleHierarchy) PlanSiblingOrder();
             });
-            if (settings.MergeRigidAccessories)
+            if (settings.MergeRigidAccessories || settings.MergeSkinnedAccessories)
                 TimeStage("accessory-merges", () => {
                     var blocked = AccessoryBlocks();
                     if (settings.MergeRigidAccessories) MergeRigidAccessories(blocked);
+                    if (settings.MergeSkinnedAccessories) MergeSkinnedAccessories(blocked);
                     renderersByPath.Clear();
                     ClearAnalysisIndex();
                 });

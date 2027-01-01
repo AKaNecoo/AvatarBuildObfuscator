@@ -46,6 +46,7 @@ namespace AvatarTools.Obfuscation.Validation
             Run("Vertex reordering preserves packed streams, base vertices and submesh bounds", ReorderedStreams);
             Run("Vertex and palette remaps preserve variable weights across distinct skeletons", ReorderedSharedSkin);
             Run("Invalid skinning tables remain ineligible for palette remapping", InvalidPaletteWeights);
+            RunSkinnedAccessories();
             Run("Synchronized groups retain independent curves in Conservative", () => SynchronizedGroups(ProtectionMode.Conservative));
             Run("Synchronized groups retain independent curves in Aggressive", () => SynchronizedGroups(ProtectionMode.Aggressive));
             Run("Shared clips obey each Animator root and excluded renderer", ScopedSynchronizedShapes);
