@@ -58,6 +58,8 @@ A non-variant material can start with a previously resolved, owned shader copy. 
 
 - SDK completion reads current shader and texture references before skipping redundant material rewrites. It starts asset editing only for eligible copies and checks each owned subasset for dirtiness before grouping save paths. External references and late material assignments still require full handling.
 
+- Vertex block shuffles write directly to the final permutation. Skinning offsets and the inverse index share a buffer at different times. The index data returned for each submesh is remapped in place. Owned native stream copies are released even on exceptions.
+
 ### Local build cache
 
 `AnalysisCache` stores two types of records under `Library/AvatarBuildObfuscator/AnalysisCache`. The Inspector toggle controls this project only. Disabling creates a local marker and stops reading and writing records. Clearing removes managed records for all three targets and preserves the toggle, reports and unrelated files. Removing Library resets the preference.

@@ -1,11 +1,15 @@
 # Testing and validation
 
-## 0.9.2-beta.7
+## 0.9.2-beta.8
 
-The unpacked VPM candidate passed 132 in Linear (9 suites per color space) in Unity 6000.0.67f1 on Windows x64 with Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. Late-resource fixtures save materials in shared files, then replace references and verify the next callback. Bundle tests include repeated builds with different texture budgets.
+The unpacked VPM candidate passed 441 in Linear (8 suites per color space) in Unity 6000.0.67f1 on Windows x64 with Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. Mesh fixtures check seeded order, multiple streams and submeshes, skin weights and shared bone palettes. The first palette entry remains fixed.
 
 <details>
 <summary>Earlier versions and validation results</summary>
+
+## 0.9.2-beta.7
+
+The unpacked VPM candidate passed 132 in Linear (9 suites per color space) in Unity 6000.0.67f1 on Windows x64 with Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. Late-resource fixtures save materials in shared files, then replace references and verify the next callback. Bundle tests include repeated builds with different texture budgets.
 
 ## 0.9.2-beta.6
 
