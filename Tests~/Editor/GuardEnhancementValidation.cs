@@ -5,6 +5,7 @@ using System;
 using System.IO;
 using System.Linq;
 using AvatarTools.Obfuscation.Editor;
+using Unity.Collections;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -40,6 +41,10 @@ namespace AvatarTools.Obfuscation.Validation
             Run("Manual zero shapes and SDK proxy-bound shapes retain names", PreservedEmptyShapes);
             Run("An Animator parameter with a shape-like name survives zero pruning", ShapeLikeAnimatorParameter);
             Run("Removing zero-weight shapes preserves split vertex streams", PreserveSplitStreams);
+            Run("Vertex shuffling keeps the original seeded block order", SeededVertexOrder);
+            Run("Vertex reordering preserves packed streams, base vertices and submesh bounds", ReorderedStreams);
+            Run("Vertex and palette remaps preserve variable weights across distinct skeletons", ReorderedSharedSkin);
+            Run("Invalid skinning tables remain ineligible for palette remapping", InvalidPaletteWeights);
             Run("Synchronized groups retain independent curves in Conservative", () => SynchronizedGroups(ProtectionMode.Conservative));
             Run("Synchronized groups retain independent curves in Aggressive", () => SynchronizedGroups(ProtectionMode.Aggressive));
             Run("Shared clips obey each Animator root and excluded renderer", ScopedSynchronizedShapes);
@@ -297,6 +302,157 @@ namespace AvatarTools.Obfuscation.Validation
                 for (int i = 0; i < source.vertexBufferCount; i++)
                     Check(original[0].GetVertexData<byte>(i).ToArray().SequenceEqual(copied[0].GetVertexData<byte>(i).ToArray()),
                         "Vertex stream bytes changed");
+        }
+
+        private static void SeededVertexOrder()
+        {
+            var method = typeof(GuardProcessor).GetMethod("VertexOrder",
+                System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic);
+            foreach (int count in new[] { 2, 127, 128, 129, 256, 259, 65539 })
+            foreach (int seed in new[] { 0, -43, 7291 })
+            {
+                var random = new System.Random(seed);
+                int[] Shuffle(int start, int length)
+                {
+                    var values = Enumerable.Range(start, length).ToArray();
+                    for (int i = length - 1; i > 0; i--)
+                    {
+                        int j = random.Next(i + 1);
+                        int old = values[i]; values[i] = values[j]; values[j] = old;
+                    }
+                    return values;
+                }
+                var expected = Shuffle(0, (count + 127) / 128)
+                    .SelectMany(block => Shuffle(block * 128, Math.Min(128, count - block * 128)));
+                var actual = (int[])method.Invoke(null, new object[] { count, seed });
+                Check(actual.SequenceEqual(expected), "Seeded permutation changed for " + count + " vertices");
+            }
+        }
+
+        private static void ReorderedStreams()
+        {
+            const int count = 65539;
+            var root = Root();
+            root.GetComponent<AvatarBuildObfuscator>().reorderMeshVertices = true;
+            var source = Track(new Mesh());
+            var vertices = Enumerable.Range(0, count).Select(i => new Vector3(i, i % 5, i % 7)).ToArray();
+            source.SetVertexBufferParams(count,
+                new VertexAttributeDescriptor(VertexAttribute.Position, VertexAttributeFormat.Float32, 3),
+                new VertexAttributeDescriptor(VertexAttribute.Color, VertexAttributeFormat.UNorm8, 4, 1),
+                new VertexAttributeDescriptor(VertexAttribute.TexCoord7, VertexAttributeFormat.UInt16, 2, 2));
+            source.SetVertexBufferData(vertices, 0, 0, count, 0);
+            for (int stream = 1; stream <= 2; stream++)
+                source.SetVertexBufferData(Enumerable.Range(0, count).Select(i => (uint)(i * 137 + stream)).ToArray(),
+                    0, 0, count, stream);
+            source.subMeshCount = 2;
+            source.SetIndices(new[] { 0, 1, 5 }, MeshTopology.Triangles, 0, false);
+            source.SetIndices(new[] { 0, 2 }, MeshTopology.Lines, 1, false, 65536);
+            for (int i = 0; i < 2; i++)
+            {
+                var descriptor = source.GetSubMesh(i);
+                descriptor.bounds = new Bounds(Vector3.right * (i * 65536), Vector3.one * 20);
+                source.SetSubMesh(i, descriptor, MeshUpdateFlags.DontRecalculateBounds);
+            }
+            var renderer = Renderer(root, "Packed", source);
+            var report = Process(root, ProtectionMode.Aggressive);
+            var output = renderer.sharedMesh;
+            Check(report.ReorderedMeshes == 1 && output != source && output.subMeshCount == 2 &&
+                source.indexFormat == IndexFormat.UInt16 && output.indexFormat == IndexFormat.UInt32, report.Summary);
+            Check(source.vertices.SequenceEqual(vertices) && output.GetVertexAttributes().SequenceEqual(source.GetVertexAttributes()),
+                "Source vertices or packed layout changed");
+            var order = output.vertices.Select(p => (int)p.x).ToArray();
+            Check(order.Distinct().Count() == count && !order.SequenceEqual(Enumerable.Range(0, count)), "Missing or repeated vertices");
+            using (var before = UnityEngine.Mesh.AcquireReadOnlyMeshData(source))
+            using (var after = UnityEngine.Mesh.AcquireReadOnlyMeshData(output))
+                for (int stream = 0; stream < source.vertexBufferCount; stream++)
+                {
+                    int stride = source.GetVertexBufferStride(stream);
+                    var input = before[0].GetVertexData<byte>(stream).ToArray();
+                    var result = after[0].GetVertexData<byte>(stream).ToArray();
+                    for (int i = 0; i < count; i++)
+                        for (int b = 0; b < stride; b++)
+                            Check(result[i * stride + b] == input[order[i] * stride + b], "Packed vertex bytes changed");
+                }
+            for (int i = 0; i < 2; i++)
+                Check(output.GetTopology(i) == source.GetTopology(i) && output.GetSubMesh(i).bounds.Equals(source.GetSubMesh(i).bounds) &&
+                    output.GetIndices(i).Select(j => order[j]).SequenceEqual(source.GetIndices(i)), "Submesh association changed");
+        }
+
+        private static void ReorderedSharedSkin()
+        {
+            var root = Root();
+            var marker = root.GetComponent<AvatarBuildObfuscator>();
+            marker.reorderMeshVertices = marker.reorderBonePalette = true;
+            var mesh = Track(new Mesh());
+            var counts = new byte[] { 1, 3, 5, 1, 5, 3, 1, 5, 1 };
+            var vertices = Enumerable.Range(0, counts.Length).Select(i => new Vector3(i, i % 2, 0)).ToArray();
+            mesh.vertices = vertices;
+            mesh.triangles = Enumerable.Range(0, counts.Length).ToArray();
+            var poses = Enumerable.Range(0, 5).Select(i => Matrix4x4.Translate(Vector3.left * i)).ToArray();
+            mesh.bindposes = poses;
+            var weights = counts.SelectMany((n, vertex) => Enumerable.Range(0, n).Select(j => new BoneWeight1
+            {
+                boneIndex = (vertex + j) % 5,
+                weight = (j + 1 == n ? (65535 >> j) : (32768 >> j)) / 65535f
+            })).ToArray();
+            using (var c = new NativeArray<byte>(counts, Allocator.Temp))
+            using (var w = new NativeArray<BoneWeight1>(weights, Allocator.Temp)) mesh.SetBoneWeights(c, w);
+            var original = mesh.GetAllBoneWeights().ToArray();
+            var users = new[] { Renderer(root, "Left", mesh), Renderer(root, "Right", mesh) };
+            var skeletons = users.Select(user => Enumerable.Range(0, 5).Select(i =>
+            {
+                var bone = new GameObject(user.name + i).transform;
+                bone.SetParent(root.transform, false);
+                bone.localPosition = Vector3.right * i;
+                return bone;
+            }).ToArray()).ToArray();
+            for (int u = 0; u < users.Length; u++)
+            {
+                users[u].bones = skeletons[u];
+                users[u].rootBone = skeletons[u][2];
+            }
+            var report = Process(root, ProtectionMode.Aggressive);
+            var output = users[0].sharedMesh;
+            Check(report.ReorderedMeshes == 1 && report.ReorderedBonePalettes == 1 && output != mesh &&
+                users[1].sharedMesh == output, report.Summary);
+            var oldBones = users[0].bones.Select(b => Array.IndexOf(skeletons[0], b)).ToArray();
+            Check(oldBones[0] == 0 && report.RemappedBoneEntries == oldBones.Where((b, i) => b != i).Count() &&
+                output.bindposes.SequenceEqual(oldBones.Select(b => poses[b])), "Padding slot or bind pose changed");
+            for (int u = 0; u < users.Length; u++)
+                Check(users[u].rootBone == skeletons[u][2] && users[u].bones.SequenceEqual(oldBones.Select(b => skeletons[u][b])),
+                    "Shared renderer used another skeleton");
+            var mapped = output.GetAllBoneWeights().ToArray();
+            var mappedCounts = output.GetBonesPerVertex().ToArray();
+            int position = 0;
+            foreach (var pair in output.vertices.Select((v, i) => new { original = (int)v.x, index = i }))
+            {
+                int start = counts.Take(pair.original).Sum(n => (int)n);
+                Check(mappedCounts[pair.index] == counts[pair.original], "Influence count changed");
+                for (int j = 0; j < counts[pair.original]; j++)
+                {
+                    var value = mapped[position++];
+                    Check(oldBones[value.boneIndex] == original[start + j].boneIndex && value.weight == original[start + j].weight,
+                        "Influence identity, order or weight changed");
+                }
+            }
+            Check(position == mapped.Length && mesh.vertices.SequenceEqual(vertices) && mesh.bindposes.SequenceEqual(poses) &&
+                mesh.GetBonesPerVertex().ToArray().SequenceEqual(counts) && mesh.GetAllBoneWeights().ToArray().SequenceEqual(original),
+                "Source skinning or vertices changed");
+        }
+
+        private static void InvalidPaletteWeights()
+        {
+            var method = typeof(GuardProcessor).GetMethod("ValidPaletteWeights",
+                System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic);
+            bool Valid(byte count, int index, float weight)
+            {
+                using (var c = new NativeArray<byte>(new[] { count }, Allocator.Temp))
+                using (var w = new NativeArray<BoneWeight1>(new[] { new BoneWeight1 { boneIndex = index, weight = weight } }, Allocator.Temp))
+                    return (bool)method.Invoke(null, new object[] { c, w, 3 });
+            }
+            Check(Valid(1, 0, 1) && !Valid(2, 0, 1) && !Valid(1, -1, 1) && !Valid(1, 3, 1) &&
+                !Valid(1, 0, float.NaN) && !Valid(1, 0, float.PositiveInfinity) && !Valid(1, 0, -1),
+                "Invalid skinning table accepted or padding slot rejected");
         }
 
         private static void SynchronizedGroups(ProtectionMode mode)
