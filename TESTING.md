@@ -1,11 +1,15 @@
 # Testing and validation
 
-## 0.9.2-beta.1
+## 0.9.2-beta.2
 
-The unpacked VPM candidate passed 209 in Linear (6 suites per color space) in Unity 6000.0.67f1 on Windows x64 with Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. The analysis fixture adds an inactive skinned renderer after processor construction. It checks the shape count and audit trace, then checks that the temporary membership arrays were released.
+The unpacked VPM candidate passed 214 in Linear (5 suites per color space) in Unity 6000.0.67f1 on Windows x64 with Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. Cache checks include moved frame deltas, invalid hints, signed zero and odd-sized arrays. The unchanged, edited and disabled paths are checked alongside protected and multi-frame shapes.
 
 <details>
 <summary>Earlier versions and validation results</summary>
+
+## 0.9.2-beta.1
+
+The unpacked VPM candidate passed 209 in Linear (6 suites per color space) in Unity 6000.0.67f1 on Windows x64 with Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. The analysis fixture adds an inactive skinned renderer after processor construction. It checks the shape count and audit trace, then checks that the temporary membership arrays were released.
 
 ## 0.9.1
 

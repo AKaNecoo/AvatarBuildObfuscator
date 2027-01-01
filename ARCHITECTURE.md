@@ -46,6 +46,8 @@ A non-variant material can start with a previously resolved, owned shader copy. 
 
 - The analysis pass shares component, Animator and skinned renderer membership, including inactive children. It discards these arrays before writing assets. Exact mesh component types skip the initial clip search only. Asset copying and the SDK still traverse their references.
 
+- Shape hints store a checked one-based frame and vertex position. A hint is only a starting point. Removal requires a full scan of all current frames, including normals and tangents. The new key leaves BC7 records intact.
+
 ### Local build cache
 
 `AnalysisCache` stores two types of records under `Library/AvatarBuildObfuscator/AnalysisCache`. The Inspector toggle controls this project only. Disabling creates a local marker and stops reading and writing records. Clearing removes managed records for all three targets and preserves the toggle, reports and unrelated files. Removing Library resets the preference.
