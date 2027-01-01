@@ -3,6 +3,8 @@
 
 using System;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using Unity.Collections;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.Experimental.Rendering;
@@ -81,24 +83,40 @@ namespace AvatarTools.Obfuscation.Editor
             var reader = CreateMipReader();
             try
             {
+                var scratch = VerificationBuffer(source);
                 for (int mip = 0; mip < source.mipmapCount; mip++)
                 {
+                    var output = ReadRgbaMip(copy, mip, reader);
                     if (source.streamingMipmaps && source.loadedMipmapLevel != 0)
                         throw new InvalidOperationException("Streaming mip residency changed");
-                    var input = ReadRgbaMip(source, mip, reader);
-                    var output = ReadRgbaMip(copy, mip, reader);
-                    int byteMask = 4 * TextureBlockRotation.ShiftMask(Math.Max(1, source.width >> mip),
+                    int mask = TextureBlockRotation.ShiftMask(Math.Max(1, source.width >> mip),
                         Math.Max(1, source.height >> mip), shiftAxes);
-                    for (int i = 0; i < input.Length; i += 4)
-                    {
-                        int opposite = (input.Length - i - 4) ^ byteMask;
-                        for (int channel = 0; channel < 4; channel++)
-                            if (input[i + channel] != output[opposite + channel])
-                                throw new InvalidOperationException("Compressed texture GPU samples differ after rotation");
-                    }
+                    if (!WithRgbaMip(source, mip, reader, input => MatchesRotation(input, output, mask, scratch)))
+                        throw new InvalidOperationException("Compressed texture GPU samples differ after rotation");
                 }
             }
             finally { Object.DestroyImmediate(reader); }
+        }
+
+        // Keep a single bounded window for the second side of a GPU comparison.
+        // The readback itself is still a full, explicit-LOD RGBA32 mip.
+        private static byte[] VerificationBuffer(Texture2D source) =>
+            new byte[(int)Math.Min(64 * 1024, 4L * source.width * source.height)];
+
+        private static bool MatchesRotation(NativeArray<byte> input, byte[] output, int mask, byte[] scratch)
+        {
+            if (input.Length != output.Length) throw new InvalidOperationException("Compressed mip size changed");
+            var rotated = MemoryMarshal.Cast<byte, uint>(output.AsSpan());
+            for (int offset = 0; offset < input.Length; offset += scratch.Length)
+            {
+                int count = Math.Min(scratch.Length, input.Length - offset);
+                NativeArray<byte>.Copy(input, offset, scratch, 0, count);
+                var pixels = MemoryMarshal.Cast<byte, uint>(scratch.AsSpan(0, count));
+                int last = rotated.Length - 1 - offset / 4;
+                for (int i = 0; i < pixels.Length; i++)
+                    if (pixels[i] != rotated[(last - i) ^ mask]) return false;
+            }
+            return true;
         }
 
         private sealed class Bc7QualityException : InvalidOperationException
@@ -109,20 +127,37 @@ namespace AvatarTools.Obfuscation.Editor
         private static void RecompressBc7(Texture2D source, Texture2D copy, List<byte[]> expected, Material reader)
         {
             EditorUtility.CompressTexture(copy, source.format, TextureCompressionQuality.Best);
-            copy.Apply(false, false);
-            if (copy.format != source.format || copy.mipmapCount != source.mipmapCount)
+            // Verification samples the GPU copy. Finalize readability on this upload.
+            copy.Apply(false, !source.isReadable);
+            if (copy.format != source.format || copy.mipmapCount != source.mipmapCount || expected.Count != copy.mipmapCount)
                 throw new InvalidOperationException("Compression changed the format or mip chain");
-            for (int mip = 0; mip < source.mipmapCount; mip++)
+            var scratch = VerificationBuffer(source);
+            for (int mip = 0; mip < expected.Count; mip++)
             {
-                var actual = ReadRgbaMip(copy, mip, reader);
-                if (actual.Length != expected[mip].Length) throw new InvalidOperationException("Compressed mip size changed");
-                for (int i = 0; i < actual.Length; i++)
-                    if (Math.Abs(actual[i] - expected[mip][i]) > 1)
-                        throw new Bc7QualityException();
+                var reference = expected[mip];
+                if (!WithRgbaMip(copy, mip, reader, data => MatchesBc7(data, reference, scratch)))
+                    throw new Bc7QualityException();
             }
         }
 
-        private static byte[] ReadRgbaMip(Texture2D source, int mip, Material reader)
+        private static bool MatchesBc7(NativeArray<byte> actual, byte[] expected, byte[] scratch)
+        {
+            if (actual.Length != expected.Length) throw new InvalidOperationException("Compressed mip size changed");
+            for (int offset = 0; offset < actual.Length; offset += scratch.Length)
+            {
+                int count = Math.Min(scratch.Length, actual.Length - offset);
+                NativeArray<byte>.Copy(actual, offset, scratch, 0, count);
+                if (scratch.AsSpan(0, count).SequenceEqual(expected.AsSpan(offset, count))) continue;
+                for (int i = 0; i < count; i++)
+                    if (Math.Abs(scratch[i] - expected[offset + i]) > 1) return false;
+            }
+            return true;
+        }
+
+        private static byte[] ReadRgbaMip(Texture2D source, int mip, Material reader) =>
+            WithRgbaMip(source, mip, reader, data => data.ToArray());
+
+        private static T WithRgbaMip<T>(Texture2D source, int mip, Material reader, Func<NativeArray<byte>, T> consume)
         {
             int width = Math.Max(1, source.width >> mip), height = Math.Max(1, source.height >> mip);
             bool srgb = GraphicsFormatUtility.IsSRGBFormat(source.graphicsFormat);
@@ -136,7 +171,9 @@ namespace AvatarTools.Obfuscation.Editor
                 Graphics.Blit(source, rt, reader); RenderTexture.active = rt;
                 staging = new Texture2D(width, height, TextureFormat.RGBA32, false, !srgb);
                 staging.ReadPixels(new Rect(0, 0, width, height), 0, 0, false);
-                return staging.GetRawTextureData<byte>().ToArray();
+                var data = staging.GetRawTextureData<byte>();
+                if (data.Length != (long)width * height * 4) throw new InvalidOperationException("Unexpected RGBA mip size");
+                return consume(data);
             }
             finally
             {
@@ -149,24 +186,31 @@ namespace AvatarTools.Obfuscation.Editor
         private static byte[] PackRgba(byte[] rgba, TextureFormat format)
         {
             if (format == TextureFormat.RGBA32) return rgba;
-            int stride = BytesPerPixel(format);
-            if (stride != 3 && stride != 4) throw new InvalidOperationException("Unsupported readback packing");
-            var packed = new byte[rgba.Length / 4 * stride];
-            for (int i = 0; i < rgba.Length / 4; i++)
+            // ReadRgbaMip handed us a private array. Four-byte formats can be packed in place.
+            switch (format)
             {
-                int from = i * 4, to = i * stride;
-                switch (format)
-                {
-                    case TextureFormat.ARGB32:
-                        packed[to] = rgba[from + 3]; packed[to + 1] = rgba[from]; packed[to + 2] = rgba[from + 1]; packed[to + 3] = rgba[from + 2]; break;
-                    case TextureFormat.BGRA32:
-                        packed[to] = rgba[from + 2]; packed[to + 1] = rgba[from + 1]; packed[to + 2] = rgba[from]; packed[to + 3] = rgba[from + 3]; break;
-                    case TextureFormat.RGB24:
-                        Buffer.BlockCopy(rgba, from, packed, to, 3); break;
-                    default: throw new InvalidOperationException("Unsupported readback packing");
-                }
+                case TextureFormat.ARGB32:
+                    for (int i = 0; i < rgba.Length; i += 4)
+                    {
+                        byte alpha = rgba[i + 3];
+                        rgba[i + 3] = rgba[i + 2]; rgba[i + 2] = rgba[i + 1]; rgba[i + 1] = rgba[i]; rgba[i] = alpha;
+                    }
+                    return rgba;
+                case TextureFormat.BGRA32:
+                    for (int i = 0; i < rgba.Length; i += 4)
+                    {
+                        byte red = rgba[i]; rgba[i] = rgba[i + 2]; rgba[i + 2] = red;
+                    }
+                    return rgba;
+                case TextureFormat.RGB24:
+                    var packed = new byte[rgba.Length / 4 * 3];
+                    for (int i = 0, to = 0; i < rgba.Length; i += 4, to += 3)
+                    {
+                        packed[to] = rgba[i]; packed[to + 1] = rgba[i + 1]; packed[to + 2] = rgba[i + 2];
+                    }
+                    return packed;
+                default: throw new InvalidOperationException("Unsupported readback packing");
             }
-            return packed;
         }
 
         private void ConfigureRotatedTexture(Texture2D source, Texture2D copy)

@@ -27,6 +27,11 @@ namespace AvatarTools.Obfuscation.Validation
                 Run("Texture budget " + test, () => RotationBudget(test));
             foreach (string test in new[] { "budget", "excluded", "raw", "blocks", "shared", "composite" })
                 Run("Streaming inputs staged on demand " + test, () => DeferredStreaming(test));
+            Run("BC7 checks every channel across verification windows and the final partial window", Bc7VerificationEdges);
+            Run("Block rotations use full mip coordinates across verification windows", RotationVerificationWindows);
+            foreach (bool readable in new[] { false, true })
+                CacheCase("Cold BC7 rotation preserves every GPU mip, readable=" + readable,
+                    folder => ColdBc7Rotation(folder, readable));
             Run("Rotation commit restores all previous references and transforms", RotationRollback);
             Run("UV0 rotation preserves packed neighbours", () => PackedRotation(false));
             Run("UV0 rotation preserves separate vertex streams", () => PackedRotation(true));
@@ -36,6 +41,92 @@ namespace AvatarTools.Obfuscation.Validation
             var json = JsonUtility.ToJson(results, true);
             File.WriteAllText(output, json);
             return json;
+        }
+
+        private static void Bc7VerificationEdges()
+        {
+            var texture = Track(new Texture2D(257, 65, TextureFormat.RGBA32, false, true));
+            var expected = Enumerable.Repeat((byte)127, 257 * 65 * 4).ToArray();
+            texture.SetPixelData(expected, 0);
+            var actual = texture.GetRawTextureData<byte>();
+            var scratch = new byte[64 * 1024];
+            var check = typeof(GuardProcessor).GetMethod("MatchesBc7", BindingFlags.NonPublic | BindingFlags.Static);
+            bool Match() => (bool)check.Invoke(null, new object[] { actual, expected, scratch });
+            Check(Match(), "Identical mip rejected");
+            foreach (int pixel in new[] { 0, scratch.Length - 4, scratch.Length, expected.Length - 4 })
+                for (int c = 0; c < 4; c++)
+                {
+                    expected[pixel + c] = (byte)(c % 2 == 0 ? 126 : 128);
+                    Check(Match(), "Rejected one-step delta");
+                    expected[pixel + c] = (byte)(c % 2 == 0 ? 125 : 129);
+                    Check(!Match(), "Accepted two-step delta at byte " + (pixel + c));
+                    expected[pixel + c] = 127;
+                }
+        }
+
+        private static void RotationVerificationWindows()
+        {
+            const int width = 256, height = 128;
+            var texture = Track(new Texture2D(width, height, TextureFormat.RGBA32, false, true));
+            var pixels = new byte[width * height * 4];
+            new System.Random(73).NextBytes(pixels);
+            texture.SetPixelData(pixels, 0);
+            var input = texture.GetRawTextureData<byte>();
+            var output = new byte[pixels.Length];
+            var scratch = new byte[64 * 1024];
+            var check = typeof(GuardProcessor).GetMethod("MatchesRotation", BindingFlags.NonPublic | BindingFlags.Static);
+            for (int axes = 0; axes <= 3; axes++)
+            {
+                int dx = (axes & 1) * width / 2, dy = ((axes >> 1) & 1) * height / 2;
+                for (int y = 0; y < height; y++)
+                    for (int x = 0; x < width; x++)
+                    {
+                        int tx = (width - 1 - x + dx) % width, ty = (height - 1 - y + dy) % height;
+                        Buffer.BlockCopy(pixels, (y * width + x) * 4, output, (ty * width + tx) * 4, 4);
+                    }
+                bool Match() => (bool)check.Invoke(null, new object[] { input, output, dy * width + dx, scratch });
+                Check(Match(), "Wrong cross-window coordinates for axes " + axes);
+                output[output.Length - 1] ^= 1;
+                Check(!Match(), "Ignored a one-step alpha change");
+            }
+        }
+
+        private static void ColdBc7Rotation(string folder, bool readable)
+        {
+            // Binary, block-aligned colors make an exact BC7 result attainable even in the mip tail.
+            var source = Track(new Texture2D(256, 128, TextureFormat.RGBA32, true, readable));
+            for (int mip = 0; mip < source.mipmapCount; mip++)
+            {
+                int w = Math.Max(1, source.width >> mip), h = Math.Max(1, source.height >> mip);
+                var pixels = new Color32[w * h];
+                for (int i = 0; i < pixels.Length; i++)
+                {
+                    int code = (i % w / 4 + 3 * (i / w / 4) + mip) & 7;
+                    pixels[i] = new Color32((byte)((code & 1) * 255), (byte)((code >> 1 & 1) * 255),
+                        (byte)((code >> 2) * 255), 255);
+                }
+                source.SetPixels32(pixels, mip);
+            }
+            source.Apply(false, false);
+            EditorUtility.CompressTexture(source, TextureFormat.BC7, TextureCompressionQuality.Best);
+            source.Apply(false, !readable);
+            var before = EditorJsonUtility.ToJson(source);
+            var root = Root();
+            var processor = new GuardProcessor(root, new GuardSettings(root.GetComponent<AvatarBuildObfuscator>()), obj => Track(obj));
+            CacheField.SetValue(processor, OpenCache(folder));
+            var rotate = typeof(GuardProcessor).GetMethod("RotateProfileTexture", BindingFlags.NonPublic | BindingFlags.Instance);
+            var previous = RenderTexture.active;
+            bool previousSrgb = GL.sRGBWrite;
+            var copy = Track((Texture2D)rotate.Invoke(processor, new object[] { source }));
+            Check(RenderTexture.active == previous && GL.sRGBWrite == previousSrgb, "Readback leaked GPU state");
+            Check(copy != source && copy.format == TextureFormat.BC7 && copy.graphicsFormat == source.graphicsFormat &&
+                copy.mipmapCount == source.mipmapCount && copy.isReadable == readable && copy.streamingMipmaps,
+                "BC7 format, mip chain, streaming or readability changed");
+            for (int mip = 0; mip < source.mipmapCount; mip++)
+                Check(PixelDifference(ReadProfileMip(source, mip), ReadProfileMip(copy, mip).Reverse().ToArray()) <= 1,
+                    "BC7 mismatch at mip " + mip);
+            Check(EditorJsonUtility.ToJson(source) == before && !Directory.EnumerateFiles(folder).Any(),
+                "Source changed or a successful rotation wrote a cache record");
         }
 
         private static SkinnedMeshRenderer BudgetRenderer(GameObject root, string name, Texture2D source,
