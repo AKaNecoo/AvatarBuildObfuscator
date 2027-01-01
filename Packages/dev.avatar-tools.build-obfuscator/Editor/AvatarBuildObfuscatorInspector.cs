@@ -286,6 +286,7 @@ namespace AvatarTools.Obfuscation.Editor
                     if (Property("mergeProportionalBlendShapes").boolValue) Help("proportionalHelp", MessageType.Warning);
                 }
                 Field("bakeConstantDrives");
+                Field("mergeRigidAccessories");
                 DrawAccessoryShapes();
                 Help("experimentsHelp", MessageType.Warning);
             }

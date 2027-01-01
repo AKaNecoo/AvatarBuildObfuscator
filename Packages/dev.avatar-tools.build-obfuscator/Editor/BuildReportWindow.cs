@@ -157,6 +157,8 @@ namespace AvatarTools.Obfuscation.Editor
                         "Of these: nonstandard frames baked away / multi-frame merges / proportional merges",
                         "内訳：非標準フレームのベイク削除／複数フレームの統合削減／比例統合の削減") + ": " +
                         report.ExtendedFrozenShapes + " / " + report.MultiFrameMerges + " / " + report.ProportionalMerges;
+                if (report.MergedRigidAccessories > 0)
+                    summary.text += "\n" + T("减少静态配件渲染器", "Rigid renderers removed", "削減した固定レンダラー") + "  " + report.MergedRigidAccessories;
                 if (report.BakedConstantDrives > 0)
                     summary.text += "\n" + T("恒定形变／移除曲线", "Constant shapes / removed curves", "一定値の形状／削除したカーブ") +
                         "  " + report.BakedConstantDrives + " / " + report.RemovedConstantDriveCurves;

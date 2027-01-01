@@ -122,6 +122,7 @@ namespace AvatarTools.Obfuscation.Editor
         {
             int count = mesh.vertexCount;
             var order = VertexOrder(count, names.NextSeed());
+            BuildComparison.RecordVertexOrder(mesh, order);
             var scratch = new int[count];
             // These two views belong to the mesh. Gather into independent buffers
             // before the first vertex/index write can invalidate either view.

@@ -48,13 +48,13 @@ namespace AvatarTools.Obfuscation.Editor
         }
 
         internal Transform PreviewTransform(string key, bool obfuscated) =>
-            key != null && sites.Count == 2 && sites[obfuscated ? 1 : 0].TryGetValue(key, out var item) &&
+            key != null && sites.Count == 2 && sites[obfuscated ? 1 : 0].TryGetValue(obfuscated ? OutputKey(key) : key, out var item) &&
             item.renderer != null ? item.renderer.transform : null;
 
         public void RenderTarget(string pose, string key, out Texture2D left, out Texture2D right)
         {
             if (sites.Count != 2 || key == null || !sites[0].TryGetValue(key, out var a) ||
-                !sites[1].TryGetValue(key, out var b) || RenderMesh(a.renderer) == null || RenderMesh(b.renderer) == null)
+                !sites[1].TryGetValue(OutputKey(key), out var b) || RenderMesh(a.renderer) == null || RenderMesh(b.renderer) == null)
                 throw new ArgumentException("Renderer pair unavailable.", nameof(key));
             RenderSample(pose, null, a.renderer, b.renderer, out left, out right);
         }
@@ -168,7 +168,9 @@ namespace AvatarTools.Obfuscation.Editor
                 {
                     // Keep shape-only fixtures visible, but never fill in a missing material on just one side.
                     bool geometryOnly = first.sharedMaterials.Length == 0 && second.sharedMaterials.Length == 0;
-                    groups[0] = new[] { Isolate(first, stage.transform, baked, geometryOnly) };
+                    groups[0] = rendererKeys.TryGetValue(second, out var key) && accessoryGroups.TryGetValue(key, out var group)
+                        ? group.keys.Select(k => Isolate(sites[0][k].renderer, stage.transform, baked, geometryOnly)).ToArray()
+                        : new[] { Isolate(first, stage.transform, baked, geometryOnly) };
                     groups[1] = new[] { Isolate(second, stage.transform, baked, geometryOnly) };
                 }
 

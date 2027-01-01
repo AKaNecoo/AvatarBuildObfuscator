@@ -21,6 +21,7 @@ namespace AvatarTools.Obfuscation.Validation
         {
             Directory.CreateDirectory(Folder + "/Fixtures"); AssetDatabase.Refresh();
             results = new Results();
+            RunRigidAccessories();
             foreach (string scenario in new[] { "default", "uv", "mask", "compile", "animated", "material", "mesh",
                          "shared", "block", "indexed", "fur", "fur-default", "fur-animated" })
                 Run("Vertex ID guard: " + scenario, () => VertexIdGuard(scenario));
