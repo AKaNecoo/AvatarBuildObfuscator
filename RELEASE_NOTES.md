@@ -1,14 +1,17 @@
 ## 中文
 
-- 同时开启两项 UV 实验时，部分 lilToon 第二、第三层贴图也能在旋转时平移半幅。
-- 修复无工程路径的 Shader 可能中断贴图处理的问题。
+- 扩展 UV 岛换位和贴图平移，支持部分分辨率相差一倍的静态图层合成。
+- 新增 lilToon 和 Poiyomi 发光贴图与遮罩的独立旋转。
+- 修复描边错位和无路径 Shader 构建异常，改善换装、顶点遮罩与毛发兼容性。
 
 ## English
 
-- Enable both UV experiments to shift eligible lilToon second and third color maps by half a tile during rotation.
-- Skip shaders without an asset path to prevent build errors.
+- Expand UV island shifts, half-tile offsets and static layer baking for eligible 2× size differences.
+- Rotate supported lilToon and Poiyomi emission maps and masks independently.
+- Fix outline alignment and build errors with pathless shaders. Improve compatibility with material swaps, vertex masks and fur.
 
 ## 日本語
 
-- UV 実験機能を両方有効にすると、対象の lilToon 第2・第3レイヤーも回転時に半タイル移動できます。
-- アセットパスがないシェーダーでビルドが中断する問題を修正しました。
+- UV アイランドとテクスチャの移動範囲を拡張し、縦横がともに2倍の静的レイヤーの統合に一部対応しました。
+- lilToon と Poiyomi の発光マップとマスクを条件に応じて個別に回転できるようになりました。
+- 輪郭線のずれとアセットパスのないシェーダーによるビルドエラーを修正し、着せ替え、頂点マスク、ファーとの互換性を改善しました。

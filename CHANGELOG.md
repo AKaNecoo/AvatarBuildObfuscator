@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.1 — 2027-01-01
+
+- Combine rotation and half-tile shifts on eligible lilToon main and secondary color maps. Support more local UV island layouts and static layers with a 2× size difference on both axes.
+- Rotate eligible emission maps and masks independently on lilToon 2.4.1 and unlocked Poiyomi Toon 10.0.27.
+- Keep outline sampling aligned and preserve vertex order for ID masks and randomized fur. Protect materials swapped into a different slot and skip shaders without an asset path.
+
 ## 0.9.1-beta.5 — 2026-12-31
 
 - Extend optional half-tile shifts to independent lilToon second and third color maps. Keep one result for shared inputs and fall back to rotation alone when their transforms conflict.

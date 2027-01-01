@@ -1,8 +1,10 @@
 # Testing and validation
 
-## 0.9.1-beta.5
+## 0.9.1
 
-The unpacked VPM candidate passed 845 cases in 27 suites per color space (Gamma and Linear) on Windows x64, Unity 6000.0.67f1, Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. The same Inspector pre-check as beta.1 logged one Unity TextCore font atlas assertion per color space. The three language checks completed. The additional pose checks passed in both modes and verified that the source rig, hierarchy and 72 skinned meshes remained unchanged.
+The stable package matches 0.9.1-beta.5 in code, defaults, shaders and Unity asset GUIDs. Only the version and two release URLs changed in `package.json`. The Unity results below are from beta.5. The stable build was checked separately with the packaging, Python and .NET tests.
+
+The unpacked beta.5 VPM candidate passed 845 cases in 27 suites per color space (Gamma and Linear) on Windows x64, Unity 6000.0.67f1, Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. The same Inspector pre-check as beta.1 logged one Unity TextCore font atlas assertion per color space. The three language checks completed. The additional pose checks passed in both modes and verified that the source rig, hierarchy and 72 skinned meshes remained unchanged.
 
 Additional fixtures exercise independent lilToon second and third color layers, two layers sharing one image, conflicting transforms, non-repeating addressing, animated or projected layers, decals and rotation alone. Each positive case checks the compensated image and mip data. The two UV options remain opt-in. VRChat client behavior is unverified.
 
@@ -22,6 +24,10 @@ The fixture uses a previously built Windows avatar archive with 113 renderers, 9
 
 <details>
 <summary>Earlier versions and validation results</summary>
+
+## 0.9.1-beta.5
+
+The texture, rendering and bundle checks for this candidate are summarized under [0.9.1](#091).
 
 ## 0.9.1-beta.4
 
