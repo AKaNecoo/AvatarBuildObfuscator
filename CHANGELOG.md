@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.2-beta.3 — 2027-01-01
+
+- Read shared animation clips, object curves and reference poses once during analysis while resolving each Animator root separately.
+
 ## 0.9.2-beta.2 — 2027-01-01
 
 - Recheck the last known nonzero frame and vertex first on large BlendShapes and scan empty ranges in pairs.

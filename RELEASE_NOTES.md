@@ -1,11 +1,11 @@
 ## 中文
 
-- 重复构建时先检查大型多帧形变上次发生变化的帧和顶点，减少重复扫描。
+- 多个 Animator 共用控制器和动画片段时，减少重复读取曲线和参考姿势。
 
 ## English
 
-- Recheck the last known nonzero frame and vertex first on large BlendShapes and scan empty ranges in pairs.
+- Read shared animation clips, object curves and reference poses once during analysis while resolving each Animator root separately.
 
 ## 日本語
 
-- 大きな BlendShape では前回変化があったフレームと頂点を先に確認し、再検索を減らします。
+- 複数の Animator が同じクリップを使う場合、カーブや参照ポーズの重複読み込みを減らします。
