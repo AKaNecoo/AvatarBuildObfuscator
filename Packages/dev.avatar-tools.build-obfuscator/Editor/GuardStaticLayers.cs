@@ -22,54 +22,50 @@ namespace AvatarTools.Obfuscation.Editor
         }
 
         private List<BakedLayer> baked;
-        private readonly Dictionary<Shader, HashSet<string>> layerFeatures = new Dictionary<Shader, HashSet<string>>();
 
         private bool StandardLilPass(Shader shader, out string source)
         {
-            var originalShader = shader;
             source = null;
-            foreach (var pair in sharedAssets)
-                if (pair.Value == shader && pair.Key is Shader original) { originalShader = original; break; }
-            if (originalShader == null || !originalShader.isSupported) return false;
-            var path = AssetDatabase.GetAssetPath(originalShader);
-            if (string.IsNullOrEmpty(path)) return false;
-            var package = UnityEditor.PackageManager.PackageInfo.FindForAssetPath(path);
+            var info = SamplingFor(shader);
+            if (info == null || !info.Source.isSupported) return false;
+            if (info.LilPassSource != null) { source = info.LilPassSource; return true; }
+            var originalShader = info.Source;
+            var path = info.Path;
+            var package = info.Package;
             if (package == null || package.name != "jp.lilxyzw.liltoon" || package.version != "2.4.1") return false;
             string pass = originalShader.name == "lilToon" ? "opaque" :
                 originalShader.name == "Hidden/lilToonCutout" ? "cutout" :
                 originalShader.name == "Hidden/lilToonTransparent" ? "transparent" : null;
             string file = pass == "opaque" ? "lts" : pass == "cutout" ? "lts_cutout" : "lts_trans";
             if (pass == null || path != "Packages/jp.lilxyzw.liltoon/Shader/" + file + ".shader") return false;
-            source = Path.Combine(package.resolvedPath, "Shader", "ltspass_" + pass + ".shader");
+            source = info.LilPassSource = Path.Combine(package.resolvedPath, "Shader", "ltspass_" + pass + ".shader");
             return true;
         }
 
         private bool HasLayerPass(Shader shader, string layer)
         {
-            if (shader == null) return false;
-            if (!layerFeatures.TryGetValue(shader, out var flags))
+            var info = SamplingFor(shader);
+            if (info == null) return false;
+            if (info.LayerFeatures == null)
             {
                 if (!StandardLilPass(shader, out string source)) return false;
-                flags = new HashSet<string>(File.ReadLines(source).Select(s => s.Trim()), StringComparer.Ordinal);
-                layerFeatures.Add(shader, flags);
+                info.LayerFeatures = new HashSet<string>(File.ReadLines(source).Select(s => s.Trim()), StringComparer.Ordinal);
             }
+            var flags = info.LayerFeatures;
             return flags.Contains("#define LIL_FEATURE_MAIN" + layer.ToUpperInvariant()) &&
                 flags.Contains("#define LIL_FEATURE_Main" + layer + "Tex");
         }
 
-        private static bool OrdinaryLayer(Material material, string layer)
+        private static bool OrdinaryLayer(Material material, string layer, out Texture2D overlay)
         {
             string prefix = "_Main" + layer, slot = prefix + "Tex";
-            var groups = new List<List<UvSlot>>();
-            LilLayer(groups, material, layer);
-            if (groups.Count != 1 || material.GetFloat("_UseMain" + layer + "Tex") != 1 ||
+            if (!LilLayerSampling(material, layer, slot, out overlay) || material.GetFloat("_UseMain" + layer + "Tex") != 1 ||
                 material.GetFloat(prefix + "EnableLighting") != 1 ||
                 material.GetTexture(prefix + "BlendMask") != null ||
                 material.GetVector(prefix + "DistanceFade").z != 0 ||
                 material.GetVector(prefix + "DissolveParams").x != 0 ||
                 !material.GetVector("_MainTexHSVG").Equals(new Vector4(0, 1, 1, 1)) ||
                 !material.GetVector("_MainTex_ScrollRotate").Equals(Vector4.zero) ||
-                !material.GetVector(slot + "_ScrollRotate").Equals(Vector4.zero) ||
                 Active(material, slot + "BlendMode", slot + "AlphaMode", slot + "_Cull", "_UseAudioLink",
                     "_UseParallax", "_UsePOM", "_MainGradationStrength", "_ShiftBackfaceUV", "_UseBacklight") ||
                 !material.GetColor("_Color").Equals(Color.white) ||
@@ -108,10 +104,9 @@ namespace AvatarTools.Obfuscation.Editor
                 Texture2D basis, overlay;
                 try
                 {
-                    if (!HasLayerPass(material.shader, layer) || !OrdinaryLayer(material, layer))
+                    if (!HasLayerPass(material.shader, layer) || !OrdinaryLayer(material, layer, out overlay))
                     { report.Note("静态图层：" + slot + " 的 Shader、颜色、遮罩、混合或采样条件不支持"); continue; }
                     basis = material.GetTexture("_MainTex") as Texture2D;
-                    overlay = material.GetTexture(slot) as Texture2D;
                     if (!LayerGrid(basis, overlay, out var target))
                     { report.Note("静态图层：" + slot + " 与底图的分辨率、Mip 或采样不匹配，保留原图"); continue; }
                     if (!BakeInputsSupported(basis, overlay))

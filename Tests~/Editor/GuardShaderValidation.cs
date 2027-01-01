@@ -47,6 +47,8 @@ namespace AvatarTools.Obfuscation.Validation
             Run("One clip and two animator roots end at different targets", RelativeAnimationIndex);
             Run("Source clip edits are observed in the next build", FreshAnimationIndex);
             Run("Repeated slots keep indexed property block checks", RepeatedMaterialSlot);
+            Run("One schema scan for twelve materials with mixed overrides", () => SamplingSchemaReuse(false));
+            Run("Copied shader resolves once with reversed material order", () => SamplingSchemaReuse(true));
             Run("Shared BC7 quality checks do not leak across builds or sampling groups", SharedBc7Quality);
             Run("A shared animated user protects the entire material", SharedAnimatedUser);
             Run("The mesh route still rejects a shared material on separate meshes", SeparateMeshes);
@@ -130,6 +132,60 @@ namespace AvatarTools.Obfuscation.Validation
             Check(Process(f.Item1).TransformedUvMaterials == 0, "Later indexed override ignored");
             var slots = f.Item2.sharedMaterials;
             Check(slots.Length == 3 && slots[1] == null && slots[0] == slots[2], "Repeated or empty slot lost");
+        }
+
+        private static void SamplingSchemaReuse(bool copied)
+        {
+            var f = ProfileFixture("lilToon", "_MainTex");
+            var marker = f.Item1.GetComponent<AvatarBuildObfuscator>();
+            marker.renameAssets = copied;
+            var clip = Track(new AnimationClip());
+            var users = new SkinnedMeshRenderer[12];
+            var sources = new Material[users.Length];
+            var transformed = new bool[users.Length];
+            for (int i = 0; i < users.Length; i++)
+            {
+                int mode = (copied ? users.Length - 1 - i : i) % 4;
+                var renderer = users[i] = i == 0 ? f.Item2 : Renderer(f.Item1, "Part" + i, Mesh());
+                var material = sources[i] = Track(new Material(f.Item3));
+                material.SetTextureOffset("_MainTex", new Vector2(.03f * i, .27f));
+                material.SetTexture("_EmissionMap", mode == 1 || mode == 2 ? f.Item4 : null);
+                renderer.sharedMaterial = material;
+
+                // Exact same property can be safe on one material and unsafe on another.
+                // Probe both animation and block branches, plus an indexed texture uniform.
+                var block = new MaterialPropertyBlock();
+                if (mode == 3)
+                {
+                    block.SetVector("_MainTex_TexelSize", Vector4.one);
+                    renderer.SetPropertyBlock(block, 0);
+                }
+                else
+                {
+                    if (mode == 2) block.SetColor("_Color", Color.white);
+                    else block.SetFloat("_UseEmission", 1);
+                    renderer.SetPropertyBlock(block);
+                }
+                AnimationUtility.SetEditorCurve(clip, EditorCurveBinding.FloatCurve(renderer.name,
+                    typeof(SkinnedMeshRenderer), "material._UseEmission"), AnimationCurve.Linear(0, 0, 1, 1));
+                transformed[i] = mode == 0;
+            }
+            Controller(f.Item1, clip);
+            var processor = new GuardProcessor(f.Item1, new GuardSettings(marker), value => Track(value));
+            var report = processor.Run();
+            Check(report.TransformedUvMaterials == transformed.Count(t => t), "A sampling decision leaked across materials");
+            for (int i = 0; i < users.Length; i++)
+            {
+                Check((users[i].sharedMaterial.shader != sources[i].shader) == copied, "Unexpected shader identity");
+                VerifyGroupSlot(sources[i], users[i].sharedMaterial, "_MainTex", transformed[i]);
+            }
+            const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+            foreach (string field in new[] { "samplingPackageQueries", "samplingBlockScans", "samplingAnimationQueries" })
+            {
+                int count = (int)typeof(GuardProcessor).GetField(field, flags).GetValue(processor);
+                Check(count == 1, field + " expected once per shader, observed " + count);
+            }
+            Check(typeof(GuardProcessor).GetField("sampling", flags).GetValue(processor) == null, "Shader index escaped its UV stage");
         }
 
         private static void SharedAnimatedUser()
