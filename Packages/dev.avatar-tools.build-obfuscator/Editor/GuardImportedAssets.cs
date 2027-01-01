@@ -58,7 +58,7 @@ namespace AvatarTools.Obfuscation.Editor
                 foreach (var deferred in deferredShaders) sharedAssets.Remove(deferred);
                 deferredShaders.Clear();
             }
-            dependencies = dependencies ?? WalkReferencedAssets().ToArray();
+            dependencies = dependencies ?? BuildMetadataInspection.Dependencies(root);
             var sources = dependencies.Where(x => x is Texture || x is AudioClip).ToArray();
             // The Windows NDMF saver can lose audio subassets when both native routes
             // write to its generated assets in one build. Prefer native audio on a
@@ -75,7 +75,9 @@ namespace AvatarTools.Obfuscation.Editor
             // CopyAsset normally refreshes and imports for every single file. Hundreds
             // of avatar textures/audio then repeatedly enter import/postprocessor work.
             // Queue copies as one batch and load the new objects only after imports.
-            AssetDatabase.StartAssetEditing();
+            // A normal SDK pass often finds only existing copies. Do not enter
+            // Unity's import/postprocessor cycle until a copy is actually eligible.
+            bool editing = false;
             try
             {
                 for (int i = 0; i < sources.Length; i++)
@@ -89,6 +91,11 @@ namespace AvatarTools.Obfuscation.Editor
                     string path = AssetDatabase.GetAssetPath(asset);
                     var importer = main ? AssetImporter.GetAtPath(path) : null;
                     if (main && !(importer is TextureImporter || importer is AudioImporter)) continue;
+                    if (!editing)
+                    {
+                        AssetDatabase.StartAssetEditing();
+                        editing = true;
+                    }
                     if (watch.ElapsedMilliseconds >= nextProgressUpdate)
                     {
                         if (EditorUtility.DisplayCancelableProgressBar("Avatar Build Obfuscator",
@@ -153,8 +160,11 @@ namespace AvatarTools.Obfuscation.Editor
             finally
             {
                 // Always release import suspension, including user cancellation/errors.
-                try { AssetDatabase.StopAssetEditing(); }
-                finally { EditorUtility.ClearProgressBar(); }
+                if (editing)
+                {
+                    try { AssetDatabase.StopAssetEditing(); }
+                    finally { EditorUtility.ClearProgressBar(); }
+                }
             }
             // In an Editor callback StopAssetEditing can defer discovery until the
             // next refresh. Complete that single batch before loading replacements.
@@ -382,9 +392,6 @@ namespace AvatarTools.Obfuscation.Editor
             return Path.GetFullPath(path).Length <= maxPath ? path : null;
         }
 
-        private IEnumerable<Object> WalkReferencedAssets()
-            => BuildMetadataInspection.Dependencies(root);
-
         // SDK callbacks and late NDMF passes can add resources after the main pass.
         // Revisit only asset references, retaining the existing path/parameter maps;
         // do not run geometry, shape, UV or hierarchy transformations a second time.
@@ -427,30 +434,53 @@ namespace AvatarTools.Obfuscation.Editor
         {
             // An owned menu/material may have received a new source reference.
             // Never write into unowned source objects reached through the graph.
-            foreach (var asset in WalkReferencedAssets().Where(owned.Contains).ToArray())
+            foreach (var asset in BuildMetadataInspection.Dependencies(root))
             {
-                if (asset is Material material) RewriteMaterialReferences(material, material, root.transform);
+                if (!owned.Contains(asset)) continue;
+                if (asset is Material material)
+                {
+                    if (NeedsMaterialRefresh(material)) RewriteMaterialReferences(material, material, root.transform);
+                }
                 else if (!(asset is Texture || asset is Mesh || asset is Avatar || asset is AudioClip || asset is Shader))
                     RewriteOwnedAssetReferences(asset);
             }
         }
 
+        private bool NeedsMaterialRefresh(Material material)
+        {
+            // Mirror only the identity cases of CloneAsset. Read the current
+            // shader and all live slots on every pass, even for clean materials.
+            // Any other reference needs the full shader/texture/transform rewrite.
+            bool Unchanged(Object value) => value == null || owned.Contains(value) ||
+                sharedAssets.TryGetValue(value, out var mapped) && mapped == value;
+
+            if (!Unchanged(material.shader)) return true;
+            foreach (int property in material.GetTexturePropertyNameIDs())
+                if (!Unchanged(material.GetTexture(property))) return true;
+            return false;
+        }
+
         private void SaveDirtyAssets()
         {
-            // Thousands of subassets can share one generated file. Save each
-            // dirty file once, rather than serializing that file for every child.
-            var persisted = owned.Concat(new Object[] { sdkResourceContainer })
-                .Where(a => a != null && EditorUtility.IsPersistent(a));
-            foreach (var group in persisted.GroupBy(AssetDatabase.GetAssetPath))
+            // NDMF has already saved most files. Check every owned object, including
+            // late edits by other plugins, but resolve paths only for dirty assets.
+            // Never assume the container's own dirty flag covers its subassets.
+            var saved = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var asset in owned) SaveIfDirty(asset);
+            SaveIfDirty(sdkResourceContainer);
+
+            void SaveIfDirty(Object asset)
             {
-                var dirty = group.FirstOrDefault(EditorUtility.IsDirty);
-                if (dirty != null) AssetDatabase.SaveAssetIfDirty(dirty);
+                if (asset == null || !EditorUtility.IsPersistent(asset) || !EditorUtility.IsDirty(asset)) return;
+                string path = AssetDatabase.GetAssetPath(asset);
+                if (string.IsNullOrEmpty(path) || saved.Add(path)) AssetDatabase.SaveAssetIfDirty(asset);
             }
         }
 
         private void RewriteOwnedAssetReferences(Object asset)
         {
             bool expressionGraph = asset is VRCExpressionsMenu || asset is VRCExpressionParameters;
+            var relativeRoot = copiedAnimationRoots.TryGetValue(asset, out var animatorRoot) ? animatorRoot : root.transform;
             using (var serialized = new SerializedObject(asset))
             {
                 var p = serialized.GetIterator(); bool changed = false;
@@ -464,10 +494,11 @@ namespace AvatarTools.Obfuscation.Editor
                         if (mapped != p.stringValue) { p.stringValue = mapped; changed = true; }
                         continue;
                     }
-                    if (p.propertyType != SerializedPropertyType.ObjectReference || p.propertyPath == "m_Script") continue;
+                    if (p.propertyType != SerializedPropertyType.ObjectReference) continue;
                     var source = p.objectReferenceValue;
-                    if (source == null || source is GameObject || source is Component || source is MonoScript) continue;
-                    var replacement = CloneAsset(source, copiedAnimationRoots.TryGetValue(asset, out var animatorRoot) ? animatorRoot : root.transform);
+                    if (source == null || source is GameObject || source is Component || source is MonoScript ||
+                        owned.Contains(source) || p.propertyPath == "m_Script") continue;
+                    var replacement = CloneAsset(source, relativeRoot);
                     if (replacement != source) { p.objectReferenceValue = replacement; changed = true; }
                 }
                 if (changed) serialized.ApplyModifiedPropertiesWithoutUndo();
