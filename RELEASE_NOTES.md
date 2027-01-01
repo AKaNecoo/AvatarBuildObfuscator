@@ -1,11 +1,14 @@
 ## 中文
 
-- 加快 DXT1、DXT5、BC4 和 BC5 贴图旋转，大型贴图可使用最多四路并行计算。
+- 减少网格和动画的重复分析，优化贴图旋转、临时内存和 SDK 批量保存。
+- 测试模型的 ABO 处理耗时降低约 12%，本地构建总耗时降低约 2%。实际效果因模型而异。
 
 ## English
 
-- Rotate complete DXT1, DXT5, BC4 and BC5 blocks in larger units and use up to four workers for large mips.
+- Reduce repeated mesh and animation scans, accelerate texture rotation and batch saves of generated assets during SDK completion.
+- In one avatar comparison, tracked ABO time fell by about 12% and total local build time by about 2%. Results vary.
 
 ## 日本語
 
-- DXT1、DXT5、BC4、BC5 の回転を高速化し、大きなミップレベルを最大4並列で処理します。
+- メッシュとアニメーションの重複解析を減らし、テクスチャ回転と生成アセットの一括保存を高速化しました。
+- 検証用アバターでは ABO の処理時間が約12%、ローカルビルド全体が約2%短縮されました。効果は環境によって異なります。

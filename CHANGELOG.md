@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.2-beta.10 — 2027-01-01
+
+- Reduce repeated mesh and animation scans, accelerate texture rotation and batch saves of generated assets during SDK completion. Actual timings depend on the avatar and import settings.
+
 ## 0.9.2-beta.9 — 2027-01-01
 
 - Rotate complete DXT1, DXT5, BC4 and BC5 blocks in larger units and use up to four workers for large mips.
