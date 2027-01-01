@@ -131,7 +131,15 @@ namespace AvatarTools.Obfuscation.Editor
                         min[j] = Math.Min(min[j], delta);
                         max[j] = Math.Max(max[j], delta);
                     }
+                    // Ranges can only grow. Reject strong edges early without
+                    // losing bounds needed by later mips of an accepted layer.
+                    if ((i & 1023) == 1020 && !WithinTolerance(opacity)) return false;
                 }
+                return WithinTolerance(opacity);
+            }
+
+            private bool WithinTolerance(float opacity)
+            {
                 for (int j = 0; j < 3; j++)
                     if ((max[3] - min[3]) * opacity * (max[j] - min[j]) > 2f) return false;
                 return true;
@@ -176,6 +184,37 @@ namespace AvatarTools.Obfuscation.Editor
         private static float Range(float a, float b, float c, float d) =>
             Math.Max(Math.Max(a, b), Math.Max(c, d)) - Math.Min(Math.Min(a, b), Math.Min(c, d));
 
+        // Each table belongs to one composite, so the opacity and color space
+        // are fixed. The two channel bytes index the table. Alpha + 1 tags
+        // the value, reserving zero for an uncomputed entry (including alpha 0).
+        private static void BlendLayerPixels(byte[] rgba, byte[] pixels, float opacity, float[] channels,
+            bool linearize, int[] table)
+        {
+            for (int i = 0; i < rgba.Length; i += 4)
+            {
+                int alpha = pixels[i + 3];
+                float weight = alpha * (opacity / 255f);
+                for (int c = i; c < i + 3; c++)
+                {
+                    int pair = 0;
+                    if (table != null)
+                    {
+                        pair = (rgba[c] << 8) | pixels[c];
+                        int cached = table[pair];
+                        if ((cached >> 8) == alpha + 1)
+                        {
+                            rgba[c] = (byte)(cached & 255);
+                            continue;
+                        }
+                    }
+                    float value = channels[rgba[c]] * (1f - weight) + channels[pixels[c]] * weight;
+                    if (linearize) value = Mathf.LinearToGammaSpace(value);
+                    rgba[c] = (byte)Math.Min(255, Math.Max(0, (int)(value * 255f + .5f)));
+                    if (table != null) table[pair] = ((alpha + 1) << 8) | rgba[c];
+                }
+            }
+        }
+
         private Texture2D CompositeLayer(Texture2D basis, Texture2D layer, float opacity)
         {
             bool linearize = QualitySettings.activeColorSpace == ColorSpace.Linear &&
@@ -184,6 +223,7 @@ namespace AvatarTools.Obfuscation.Editor
             var bounds = new TapRanges();
             if (!LayerGrid(basis, layer, out var target)) throw new InvalidOperationException("Layer grid changed");
             var expected = new byte[target.mipmapCount][];
+            int[] table = null;
             byte[] coarseTop = null;
             Material reader = null;
             Texture2D output = null;
@@ -208,16 +248,8 @@ namespace AvatarTools.Obfuscation.Editor
                     if (!FilterSafe(rgba, pixels, opacity, channels, Math.Max(1, target.width >> mip),
                         Math.Max(1, target.height >> mip), basis, bounds))
                         throw new InvalidOperationException("Filtered layer edges exceed the tolerance");
-                    for (int i = 0; i < rgba.Length; i += 4)
-                    {
-                        float weight = pixels[i + 3] * (opacity / 255f);
-                        for (int c = i; c < i + 3; c++)
-                        {
-                            float value = channels[rgba[c]] * (1f - weight) + channels[pixels[c]] * weight;
-                            if (linearize) value = Mathf.LinearToGammaSpace(value);
-                            rgba[c] = (byte)Math.Min(255, Math.Max(0, (int)(value * 255f + .5f)));
-                        }
-                    }
+                    if (mip == 0 && linearize && rgba.Length >= 4 * 65536) table = new int[65536];
+                    BlendLayerPixels(rgba, pixels, opacity, channels, linearize, table);
                     output.SetPixelData(rgba, mip);
                     expected[mip] = rgba;
                 }

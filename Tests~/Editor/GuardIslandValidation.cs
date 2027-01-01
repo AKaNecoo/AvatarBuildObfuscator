@@ -16,6 +16,8 @@ namespace AvatarTools.Obfuscation.Validation
         {
             results = new Results();
             RotationShiftCases();
+            foreach (var format in new[] { UnityEngine.Rendering.IndexFormat.UInt16, UnityEngine.Rendering.IndexFormat.UInt32 })
+                Run("Island topology: " + format, () => IslandIndexRange(format));
             foreach (var test in new[] { "local", "tail", "vertical", "horizontal", "flat", "no-mips", "collider", "linked", "custom-uv", "global", "negative-bias", "seam", "unlit", "rotate", "off", "empty",
                 "middle-x", "middle-y", "middle-gap", "middle-mask", "edge-low", "edge-high", "edge-repeat", "edge-cross", "edge-tail",
                 "selected", "shared", "partial", "excluded", "animated", "swap", "outside", "block", "clamp", "alias",
@@ -32,6 +34,45 @@ namespace AvatarTools.Obfuscation.Validation
             var json = JsonUtility.ToJson(results, true);
             File.WriteAllText(output, json);
             return json;
+        }
+
+        private static void IslandIndexRange(UnityEngine.Rendering.IndexFormat format)
+        {
+            var mesh = Track(new Mesh { vertices = new Vector3[11] });
+            var uv = Enumerable.Repeat(new Vector2(-2, -2), 11).ToArray();
+            for (int i = 2; i < 10; i++)
+                uv[i] = new Vector2(i < 7 ? .125f : .75f, i < 7 ? .25f : .875f);
+            uv[6].x = .625f; // The connected panel moves together across the midline.
+            mesh.uv = uv;
+            int[] indices = { 0, 5, 6,  2, 1, 0,  4, 2, 3,  7, 6, 5,  5, 5, 5,  2, 6, 7 };
+            mesh.SetIndexBufferParams(indices.Length, format);
+            if (format == UnityEngine.Rendering.IndexFormat.UInt16)
+                mesh.SetIndexBufferData(indices.Select(i => (ushort)i).ToArray(), 0, 0, indices.Length);
+            else mesh.SetIndexBufferData(indices, 0, 0, indices.Length);
+            mesh.subMeshCount = 1;
+            void SetRange(int count) => mesh.SetSubMesh(0,
+                new UnityEngine.Rendering.SubMeshDescriptor(3, count, MeshTopology.Triangles) { baseVertex = 2 });
+            SetRange(12);
+            var type = typeof(GuardProcessor).Assembly.GetType("AvatarTools.Obfuscation.Editor.IslandMeshLayout", true);
+            const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+            object Layout() => Activator.CreateInstance(type, flags, null, new object[] { mesh }, null);
+            var layout = Layout();
+            var islands = (Rect[])type.GetField("Islands", flags).GetValue(layout);
+            Check(islands.Length == 2 && islands[0].xMin == .125f && islands[0].xMax == .625f &&
+                islands[1].xMin == .75f, "Index range, base vertex or island order changed");
+            var translate = type.GetMethod("Translate", flags);
+            var band = Activator.CreateInstance(translate.GetParameters()[1].ParameterType);
+            var moved = (Vector2[])translate.Invoke(layout, new[] { (object)3, band });
+            for (int i = 0; i < uv.Length; i++)
+            {
+                float shift = i < 2 || i == 10 ? 0 : i < 7 ? .5f : -.5f;
+                Check(moved[i].Equals(uv[i] + Vector2.one * shift), "Incorrect shift at vertex " + i);
+            }
+            SetRange(15); // The final triangle joins both panels without changing the buffer.
+            Check(((Rect[])type.GetField("Islands", flags).GetValue(Layout())).Length == 1, "Stale submesh range");
+            uv[2].x = .0625f;
+            mesh.uv = uv;
+            Check(((Rect[])type.GetField("Islands", flags).GetValue(Layout()))[0].xMin == .0625f, "Stale UV bounds");
         }
 
         private static Mesh IslandMesh(string mode)

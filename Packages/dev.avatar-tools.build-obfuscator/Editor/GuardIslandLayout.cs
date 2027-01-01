@@ -37,8 +37,11 @@ namespace AvatarTools.Obfuscation.Editor
                         inputs.Animated.ContainsKey(r.transform) || inputs.Swaps.Contains(r.transform))) continue;
 
                 var meshes = users.Select(RenderMesh).Distinct().ToArray();
+                // Keep first-use order in meshes. Membership probes need no ordering.
+                ICollection<Renderer> members = users;
+                if (users.Count > 8) members = new HashSet<Renderer>(users);
                 if (meshes.Any(m => !IslandMeshLayout.Supports(m) || !owned.Contains(m) || streams.Contains(m) ||
-                    index.ByMesh[m].Any(r => !users.Contains(r))) || meshes.Sum(m => (long)m.vertexCount) > 500000) continue;
+                    index.ByMesh[m].Any(r => !members.Contains(r))) || meshes.Sum(m => (long)m.vertexCount) > 500000) continue;
                 var staged = new Dictionary<Texture2D, Texture2D>();
                 Dictionary<string, Texture2D> slots;
                 IslandMeshLayout[] layouts;
@@ -65,10 +68,10 @@ namespace AvatarTools.Obfuscation.Editor
                     layouts = meshes.Select(m => new IslandMeshLayout(m)).ToArray();
                     move = ChooseIslandMove(layouts, textures);
                     if (move == null) continue;
-                    uv = layouts.Select(l => l.Translate(move.Axes, move.Band)).ToArray();
                     bool changed = false;
                     foreach (var texture in textures) staged.Add(texture, MoveIslandTexture(texture, move, ref changed));
                     if (!changed) { foreach (var t in staged.Values) Object.DestroyImmediate(t); continue; }
+                    uv = layouts.Select(l => l.Translate(move.Axes, move.Band)).ToArray();
                 }
                 catch (Exception e)
                 {
@@ -185,16 +188,11 @@ namespace AvatarTools.Obfuscation.Editor
 
         private IslandMove ChooseIslandMove(IslandMeshLayout[] layouts, Texture2D[] textures)
         {
-            var islands = layouts.SelectMany(l => l.Islands).ToArray();
-            if (islands.Length < 2) return null;
+            if (layouts.Sum(l => l.Islands.Length) < 2) return null;
             var rng = new System.Random(names.NextSeed());
-            int first = rng.Next(2) + 1, possible = 0;
+            int first = rng.Next(2) + 1;
             var axes = new[] { first, 3 - first };
-            foreach (int axis in axes)
-            {
-                bool Low(Rect r) => (axis == 1 ? r.center.x : r.center.y) < .5f;
-                if (islands.Any(Low) && !islands.All(Low)) possible |= axis;
-            }
+            int possible = IslandAxes(layouts);
             if (possible == 0) return null;
             if (textures.All(t => t.anisoLevel <= 1 && t.mipMapBias >= 0))
             {
@@ -209,7 +207,7 @@ namespace AvatarTools.Obfuscation.Editor
                     int ties = 0;
                     foreach (var band in candidates)
                     {
-                        float gap = IslandGap(islands, axis, band);
+                        float gap = IslandGap(layouts, axis, band);
                         if (gap <= rejectedGap[axis] || best != null && gap < best.Gap) continue;
                         if (best == null || gap > best.Gap) ties = 0;
                         if (++ties == 1 || rng.Next(ties) == 1)
@@ -223,12 +221,28 @@ namespace AvatarTools.Obfuscation.Editor
             return new IslandMove { Axes = possible == 3 ? rng.Next(1, 4) : possible };
         }
 
-        private static float IslandGap(Rect[] islands, int axis, IslandBand band)
+        private static int IslandAxes(IslandMeshLayout[] layouts)
+        {
+            int low = 0, high = 0;
+            foreach (var layout in layouts)
+            foreach (var island in layout.Islands)
+            {
+                var center = island.center;
+                int mask = (center.x < .5f ? 1 : 0) | (center.y < .5f ? 2 : 0);
+                low |= mask;
+                high |= 3 ^ mask;
+                if ((low & high) == 3) return 3;
+            }
+            return low & high;
+        }
+
+        private static float IslandGap(IslandMeshLayout[] layouts, int axis, IslandBand band)
         {
             float gap = .25f;
             bool stationary = false;
             int occupied = 0;
-            foreach (var r in islands)
+            foreach (var layout in layouts)
+            foreach (var r in layout.Islands)
             {
                 float min = axis == 1 ? r.yMin : r.xMin, max = axis == 1 ? r.yMax : r.xMax;
                 gap = Mathf.Min(gap, band.Clearance(min, max));
