@@ -48,6 +48,8 @@ A non-variant material can start with a previously resolved, owned shader copy. 
 
 - Shape hints store a checked one-based frame and vertex position. A hint is only a starting point. Removal requires a full scan of all current frames, including normals and tangents. The new key leaves BC7 records intact.
 
+- The animation cache lasts for one analysis pass. Shared controllers and source clips reuse controller lists, object reference arrays and additive settings. A separate mapping stays attached to each root. Mutable output keys are fetched afresh.
+
 ### Local build cache
 
 `AnalysisCache` stores two types of records under `Library/AvatarBuildObfuscator/AnalysisCache`. The Inspector toggle controls this project only. Disabling creates a local marker and stops reading and writing records. Clearing removes managed records for all three targets and preserves the toggle, reports and unrelated files. Removing Library resets the preference.

@@ -1,11 +1,15 @@
 # Testing and validation
 
-## 0.9.2-beta.2
+## 0.9.2-beta.3
 
-The unpacked VPM candidate passed 214 in Linear (5 suites per color space) in Unity 6000.0.67f1 on Windows x64 with Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. Cache checks include moved frame deltas, invalid hints, signed zero and odd-sized arrays. The unchanged, edited and disabled paths are checked alongside protected and multi-frame shapes.
+The unpacked VPM candidate passed 273 in Linear (8 suites per color space) in Unity 6000.0.67f1 on Windows x64 with Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. Both modes are tested with eight Animator roots sharing one controller, an object curve and a reference pose. The second build edits the input path and removes the pose to check that no stale analysis carries over.
 
 <details>
 <summary>Earlier versions and validation results</summary>
+
+## 0.9.2-beta.2
+
+The unpacked VPM candidate passed 214 in Linear (5 suites per color space) in Unity 6000.0.67f1 on Windows x64 with Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. Cache checks include moved frame deltas, invalid hints, signed zero and odd-sized arrays. The unchanged, edited and disabled paths are checked alongside protected and multi-frame shapes.
 
 ## 0.9.2-beta.1
 
