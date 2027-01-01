@@ -39,6 +39,8 @@ namespace AvatarTools.Obfuscation.Validation
                 Run("Late clip on an owned nested Animator retains its binding root: " + mode, () => LateNestedClip(selected));
                 Run("Late controls use the local parameter map with both naming switches off: " + mode,
                     () => LateLocalParameter(selected));
+                Run("SDK flushes multiple generated files without saving unrelated assets: " + mode,
+                    () => LateFileBatch(selected));
                 Run("SDK saves shared material subassets and rechecks late bindings: " + mode,
                     () => LateMaterialSaves(selected));
             }
@@ -75,6 +77,56 @@ namespace AvatarTools.Obfuscation.Validation
         {
             string path = Folder + "/Fixtures/Late_" + Guid.NewGuid().ToString("N");
             Directory.CreateDirectory(path + "/Generated"); AssetDatabase.Refresh(); return path;
+        }
+
+        private static void LateFileBatch(ProtectionMode mode)
+        {
+            var folder = LateFolder();
+            var root = Root();
+            var marker = root.GetComponent<AvatarBuildObfuscator>();
+            marker.mode = mode;
+            marker.renameAssets = true;
+            var shader = Shader.Find("Unlit/Texture");
+            var untouched = new Material(shader);
+            string unrelated = folder + "/Source.mat";
+            AssetDatabase.CreateAsset(untouched, unrelated);
+            AssetDatabase.SaveAssetIfDirty(untouched);
+            var before = File.ReadAllBytes(unrelated);
+            var r = root.AddComponent<MeshRenderer>();
+            r.sharedMaterials = new[] { Track(new Material(shader)), Track(new Material(shader)), Track(new Material(shader)) };
+            int count = 0;
+            var others = ScriptableObject.CreateInstance<nadena.dev.ndmf.runtime.SubAssetContainer>();
+            AssetDatabase.CreateAsset(others, folder + "/Generated/Other.asset");
+            var processor = new GuardProcessor(root, new GuardSettings(marker), value =>
+            {
+                if (EditorUtility.IsPersistent(value)) return;
+                if (value is Material)
+                    AssetDatabase.CreateAsset(value, folder + "/Generated/M" + count++ + ".mat");
+                else AssetDatabase.AddObjectToAsset(value, others);
+            });
+            processor.PrepareImportedAssets(folder + "/Generated");
+            processor.Run();
+            var copies = r.sharedMaterials;
+            Check(count == 3 && copies.Distinct().Count() == 3, "Expected three generated materials");
+            for (int i = 0; i < copies.Length; i++)
+            {
+                copies[i].SetOverrideTag("ABOBatch", "changed" + i);
+                EditorUtility.SetDirty(copies[i]);
+            }
+            untouched.SetOverrideTag("ABOBatch", "source");
+            EditorUtility.SetDirty(untouched);
+            Check(new BuildAuditCompletion().OnPreprocessAvatar(root), "SDK completion failed");
+            Check(EditorUtility.IsDirty(untouched) && before.SequenceEqual(File.ReadAllBytes(unrelated)),
+                "Batch saved a non-owned asset");
+            for (int i = 0; i < copies.Length; i++)
+            {
+                var reload = folder + "/Read" + i + ".mat";
+                File.Copy(AssetDatabase.GetAssetPath(copies[i]), reload);
+                AssetDatabase.ImportAsset(reload, ImportAssetOptions.ForceSynchronousImport);
+                var loaded = AssetDatabase.LoadAssetAtPath<Material>(reload);
+                Check(loaded != null && loaded.GetTag("ABOBatch", false, "") == "changed" + i &&
+                    !EditorUtility.IsDirty(copies[i]), "Missing saved file " + i);
+            }
         }
 
         private static void LateMaterialSaves(ProtectionMode mode)

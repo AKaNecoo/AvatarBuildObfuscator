@@ -466,14 +466,29 @@ namespace AvatarTools.Obfuscation.Editor
             // late edits by other plugins, but resolve paths only for dirty assets.
             // Never assume the container's own dirty flag covers its subassets.
             var saved = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var asset in owned) SaveIfDirty(asset);
-            SaveIfDirty(sdkResourceContainer);
+            var pending = new List<Object>();
+            foreach (var asset in owned) QueueDirty(asset);
+            QueueDirty(sdkResourceContainer);
 
-            void SaveIfDirty(Object asset)
+            // Saving several separate NDMF files can trigger a full import cycle
+            // for each one. Delay imports only while writing this fixed set of
+            // owned files. Never flush unrelated dirty assets in the project.
+            bool batch = pending.Count > 1;
+            if (batch) AssetDatabase.StartAssetEditing();
+            try
+            {
+                foreach (var asset in pending) AssetDatabase.SaveAssetIfDirty(asset);
+            }
+            finally
+            {
+                if (batch) AssetDatabase.StopAssetEditing();
+            }
+
+            void QueueDirty(Object asset)
             {
                 if (asset == null || !EditorUtility.IsPersistent(asset) || !EditorUtility.IsDirty(asset)) return;
                 string path = AssetDatabase.GetAssetPath(asset);
-                if (string.IsNullOrEmpty(path) || saved.Add(path)) AssetDatabase.SaveAssetIfDirty(asset);
+                if (string.IsNullOrEmpty(path) || saved.Add(path)) pending.Add(asset);
             }
         }
 
