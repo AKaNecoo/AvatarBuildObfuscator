@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.3-beta.5 — 2027-01-01
+
+- Optionally combine compatible rigid accessories sharing one opaque built-in Unlit material.
+
 ## 0.9.3-beta.4 — 2027-01-01
 
 - Optionally bake animated shapes whose eligible curves always match their initial weight.
