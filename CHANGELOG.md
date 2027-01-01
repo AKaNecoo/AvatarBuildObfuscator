@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.3-beta.2 — 2027-01-01
+
+- Support fixed integer ratios from 2:1 to 100:1 when merging proportional single-frame shapes.
+
 ## 0.9.3-beta.1 — 2027-01-01
 
 - Merge eligible synchronized BlendShapes across different intermediate frame weights while retaining their breakpoints.
