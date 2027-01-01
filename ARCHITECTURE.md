@@ -60,6 +60,8 @@ A non-variant material can start with a previously resolved, owned shader copy. 
 
 - Vertex block shuffles write directly to the final permutation. Skinning offsets and the inverse index share a buffer at different times. The index data returned for each submesh is remapped in place. Owned native stream copies are released even on exceptions.
 
+- On little-endian hosts, complete blocks use word operations. A mip with at least 262,144 blocks and at least four logical processors can use up to four workers. Only private byte arrays are touched off the main thread. Partial blocks and within-block shifts keep the scalar selector logic.
+
 ### Local build cache
 
 `AnalysisCache` stores two types of records under `Library/AvatarBuildObfuscator/AnalysisCache`. The Inspector toggle controls this project only. Disabling creates a local marker and stops reading and writing records. Clearing removes managed records for all three targets and preserves the toggle, reports and unrelated files. Removing Library resets the preference.

@@ -1,11 +1,17 @@
 # Testing and validation
 
-## 0.9.2-beta.8
+## 0.9.2-beta.9
 
-The unpacked VPM candidate passed 441 in Linear (8 suites per color space) in Unity 6000.0.67f1 on Windows x64 with Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. Mesh fixtures check seeded order, multiple streams and submeshes, skin weights and shared bone palettes. The first palette entry remains fixed.
+A separate Unity Editor microbenchmark compared the 0.9.1 block rotation method, the new serial implementation and the bounded parallel implementation on identical synthetic byte arrays. All 72 trials matched byte for byte across DXT1, DXT5, BC4 and BC5 at 2048² and 4096². After two warm-ups, the seven timed trials rotated the execution order. For the 4096² DXT5 mip, median CPU-method wall times were 68.58 ms, 4.95 ms and 1.90 ms respectively. This isolates the block calculation and excludes texture imports, GPU verification and packaging.
+
+The unpacked VPM candidate passed 276 in Linear (6 suites per color space) in Unity 6000.0.67f1 on Windows x64 with Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. Block checks compare selector bytes and decoded results across formats, shifts, partial mips and the parallel threshold. The Unity checks also sample GPU output and reload a rotated bundle.
 
 <details>
 <summary>Earlier versions and validation results</summary>
+
+## 0.9.2-beta.8
+
+The unpacked VPM candidate passed 441 in Linear (8 suites per color space) in Unity 6000.0.67f1 on Windows x64 with Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. Mesh fixtures check seeded order, multiple streams and submeshes, skin weights and shared bone palettes. The first palette entry remains fixed.
 
 ## 0.9.2-beta.7
 
