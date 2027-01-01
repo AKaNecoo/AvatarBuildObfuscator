@@ -1,11 +1,11 @@
 ## 中文
 
-- 新增 Animator 内部重排实验，保留默认状态、层顺序和过渡优先级。修正配件与骨骼表统计的显示条件。
+- 可单独放开已确认配件的形态键处理，保留模型的 MMD 表情与对象路径保护。
 
 ## English
 
-- Optionally rearrange Animator states and sub-state machines while preserving entry states, layer order and transition priority. Show accessory and palette counts even when shape processing is off.
+- Allow deeper processing for explicitly confirmed accessory shapes while retaining MMD path protection.
 
 ## 日本語
 
-- Animator のデフォルトステート、レイヤー順、遷移優先度を維持しながら内部配置を変更できます。アクセサリーとボーン表の処理件数の表示も修正しました。
+- 確認済みのアクセサリーに限り、MMD のパス保護を維持しながら形状を追加処理できます。

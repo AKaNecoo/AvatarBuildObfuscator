@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.3-beta.9 — 2027-01-01
+
+- Allow deeper processing for explicitly confirmed accessory shapes while retaining MMD path protection.
+
 ## 0.9.3-beta.8 — 2027-01-01
 
 - Optionally rearrange Animator states and sub-state machines while preserving entry states, layer order and transition priority. Show accessory and palette counts even when shape processing is off.
