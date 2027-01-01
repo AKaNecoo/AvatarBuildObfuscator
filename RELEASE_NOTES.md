@@ -1,11 +1,11 @@
 ## 中文
 
-- 可单独放开已确认配件的形态键处理，保留模型的 MMD 表情与对象路径保护。
+- 保护由索引驱动的形态键，统一新实验开关的预设处理，显示实际重排的动画状态数。
 
 ## English
 
-- Allow deeper processing for explicitly confirmed accessory shapes while retaining MMD path protection.
+- Preserve index-driven shape tables, keep structure experiments off for older presets and show Animator reorder counts.
 
 ## 日本語
 
-- 確認済みのアクセサリーに限り、MMD のパス保護を維持しながら形状を追加処理できます。
+- インデックス指定の形状を保持し、旧プリセットでは新しい実験機能を無効にします。Animator の並べ替え件数も表示します。

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.3-beta.10 — 2027-01-02
+
+- Preserve index-driven shape tables, keep structure experiments off for older presets and show Animator reorder counts.
+
 ## 0.9.3-beta.9 — 2027-01-01
 
 - Allow deeper processing for explicitly confirmed accessory shapes while retaining MMD path protection.
