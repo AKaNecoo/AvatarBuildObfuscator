@@ -11,17 +11,91 @@ namespace AvatarTools.Obfuscation.Editor
 {
     public sealed partial class GuardProcessor
     {
+        // The smaller texture samples mip zero until the larger one reaches LOD 1.
+        // All coarser samples then land on the same grid, one level apart.
+        private static bool LayerGrid(Texture2D basis, Texture2D layer, out Texture2D target)
+        {
+            target = basis;
+            if (basis == null || layer == null) return false;
+            if (basis.width == layer.width && basis.height == layer.height)
+                return basis.mipmapCount == layer.mipmapCount;
+
+            target = basis.width > layer.width ? basis : layer;
+            var small = target == basis ? layer : basis;
+            return target.width == small.width * 2 && target.height == small.height * 2 &&
+                Mathf.IsPowerOfTwo(target.width) && Mathf.IsPowerOfTwo(target.height) &&
+                (target.mipmapCount == 1 && small.mipmapCount == 1 ||
+                 target.mipmapCount == small.mipmapCount + 1 && small.mipmapCount > 1) &&
+                target.graphicsFormat == basis.graphicsFormat && target.format == basis.format &&
+                target.anisoLevel <= 1 && target.mipMapBias == 0;
+        }
+
+        // A bilinear 2x grid samples at +/- 1/4 of a coarse texel. Interpolating
+        // back at an original center introduces one eighth of its second difference.
+        // Between grid breaks the error is linear. Bound each axis independently,
+        // including the repeat seam, before quantization. Keep cutout and blend alpha exact.
+        private static byte[] ExpandLayerTop(byte[] src, Texture2D small, float[] channels, bool linearize)
+        {
+            int w = small.width, h = small.height;
+            bool point = small.filterMode == FilterMode.Point;
+            bool repeatX = small.wrapModeU == TextureWrapMode.Repeat;
+            bool repeatY = small.wrapModeV == TextureWrapMode.Repeat;
+            var dst = new byte[checked(src.Length * 4)];
+            for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++)
+            {
+                int center = (y * w + x) * 4;
+                int left = x > 0 ? -4 : repeatX ? (w - 1) * 4 : 0;
+                int right = x + 1 < w ? 4 : repeatX ? -(w - 1) * 4 : 0;
+                int down = y > 0 ? -4 * w : repeatY ? (h - 1) * 4 * w : 0;
+                int up = y + 1 < h ? 4 * w : repeatY ? -(h - 1) * 4 * w : 0;
+                int start = (y * 4 * w + 2 * x) * 4;
+                for (int c = 0; c < 4; c++)
+                {
+                    int i = center + c, j = start + c;
+                    if (point)
+                    {
+                        dst[j] = dst[j + 4] = dst[j + 8 * w] = dst[j + 8 * w + 4] = src[i];
+                        continue;
+                    }
+                    // A half-step rounded up in alpha can lift black by 13 sRGB
+                    // codes in a Linear project. Keep all variable filtered alpha.
+                    if (c == 3 && src[i] != src[3])
+                        throw new InvalidOperationException("Mixed-resolution alpha varies");
+                    float Read(int offset) => c == 3 ? src[i + offset] / 255f : channels[src[i + offset]];
+                    float v = Read(0);
+                    if (linearize && c != 3 &&
+                        (Math.Abs(src[i + left] + src[i + right] - 2 * src[i]) > 2 ||
+                         Math.Abs(src[i + down] + src[i + up] - 2 * src[i]) > 2))
+                        throw new InvalidOperationException("Mixed-resolution encoded edge");
+                    if (Math.Abs(Read(left) + Read(right) - 2 * v) > 2.001f / 255 ||
+                        Math.Abs(Read(down) + Read(up) - 2 * v) > 2.001f / 255)
+                        throw new InvalidOperationException("Mixed-resolution filter error");
+                    byte Sample(int dx, int dy)
+                    {
+                        float value = (9 * v + 3 * (Read(dx) + Read(dy)) + Read(dx + dy)) / 16;
+                        if (linearize && c != 3) value = Mathf.LinearToGammaSpace(value);
+                        return (byte)Math.Min(255, (int)(value * 255f + .5f));
+                    }
+                    dst[j] = Sample(left, down);
+                    dst[j + 4] = Sample(right, down);
+                    dst[j + 8 * w] = Sample(left, up);
+                    dst[j + 8 * w + 4] = Sample(right, up);
+                }
+            }
+            return dst;
+        }
+
         private bool BakeInputsSupported(Texture2D basis, Texture2D layer)
         {
             if (basis == layer || !ProfileTextureSupported(basis) || !ProfileTextureSupported(layer) ||
-                basis.width != layer.width || basis.height != layer.height || basis.mipmapCount != layer.mipmapCount ||
                 basis.filterMode != layer.filterMode || basis.anisoLevel != layer.anisoLevel ||
                 basis.mipMapBias != layer.mipMapBias || basis.wrapModeU != layer.wrapModeU || basis.wrapModeV != layer.wrapModeV ||
                 basis.isDataSRGB != layer.isDataSRGB || basis.streamingMipmaps != layer.streamingMipmaps ||
                 basis.streamingMipmapsPriority != layer.streamingMipmapsPriority ||
                 basis.streamingMipmaps && (!CanStageStream(basis) || !CanStageStream(layer) ||
                     basis.loadedMipmapLevel != 0 || layer.loadedMipmapLevel != 0) ||
-                RgbaWorkingBytes(basis) > 32L * 1024 * 1024) return false;
+                Math.Max(RgbaWorkingBytes(basis), RgbaWorkingBytes(layer)) > 32L * 1024 * 1024) return false;
             bool Supported(Texture2D t) => t.format == TextureFormat.RGBA32 || t.format == TextureFormat.BC7 ||
                 t.format == TextureFormat.DXT5 || t.format == TextureFormat.DXT1;
             return Supported(basis) && Supported(layer);
@@ -108,21 +182,31 @@ namespace AvatarTools.Obfuscation.Editor
                 GraphicsFormatUtility.IsSRGBFormat(basis.graphicsFormat);
             var channels = ChannelTable(linearize);
             var bounds = new TapRanges();
-            var expected = new byte[basis.mipmapCount][];
+            if (!LayerGrid(basis, layer, out var target)) throw new InvalidOperationException("Layer grid changed");
+            var expected = new byte[target.mipmapCount][];
+            byte[] coarseTop = null;
             Material reader = null;
             Texture2D output = null;
             try
             {
                 reader = CreateMipReader();
-                output = new Texture2D(basis.width, basis.height, TextureFormat.RGBA32, basis.mipmapCount, !basis.isDataSRGB);
+                output = new Texture2D(target.width, target.height, TextureFormat.RGBA32, target.mipmapCount, !basis.isDataSRGB);
                 for (int mip = 0; mip < expected.Length; mip++)
                 {
                     if (basis.streamingMipmaps && (basis.loadedMipmapLevel != 0 || layer.loadedMipmapLevel != 0))
                         throw new InvalidOperationException("Streaming residency changed");
-                    byte[] rgba = ReadRgbaMip(basis, mip, reader);
-                    byte[] pixels = ReadRgbaMip(layer, mip, reader);
-                    if (!FilterSafe(rgba, pixels, opacity, channels, Math.Max(1, basis.width >> mip),
-                        Math.Max(1, basis.height >> mip), basis, bounds))
+                    byte[] Read(Texture2D input)
+                    {
+                        if (input.width == target.width) return ReadRgbaMip(input, mip, reader);
+                        if (mip == 1) return coarseTop;
+                        if (mip > 1) return ReadRgbaMip(input, mip - 1, reader);
+                        coarseTop = ReadRgbaMip(input, 0, reader);
+                        return ExpandLayerTop(coarseTop, input, channels, linearize);
+                    }
+                    byte[] rgba = Read(basis);
+                    byte[] pixels = Read(layer);
+                    if (!FilterSafe(rgba, pixels, opacity, channels, Math.Max(1, target.width >> mip),
+                        Math.Max(1, target.height >> mip), basis, bounds))
                         throw new InvalidOperationException("Filtered layer edges exceed the tolerance");
                     for (int i = 0; i < rgba.Length; i += 4)
                     {
@@ -152,7 +236,8 @@ namespace AvatarTools.Obfuscation.Editor
                             throw new InvalidOperationException("Layer storage error");
                 }
                 output.Apply(false, !basis.isReadable);
-                ConfigureRotatedTexture(basis, output);
+                ConfigureRotatedTexture(target, output);
+                if (!settings.RenameAssets) output.name = basis.name;
                 return output;
             }
             catch

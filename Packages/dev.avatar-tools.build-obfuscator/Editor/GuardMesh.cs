@@ -42,6 +42,7 @@ namespace AvatarTools.Obfuscation.Editor
             if (!settings.HasSubtreeOverrides && settings.Mode == ProtectionMode.Conservative && !AuditedVertexShaders(renderers, index))
             { report.Note("顶点重排：保守模式保留未确认顶点 ID 依赖的自定义 Shader 网格"); return; }
             var usersByMesh = index.ByMesh;
+            var idMeshes = VertexIdMeshes(index);
             var extraStreams = new HashSet<Mesh>();
             foreach (var renderer in renderers.OfType<MeshRenderer>())
             {
@@ -63,6 +64,8 @@ namespace AvatarTools.Obfuscation.Editor
                 if (settings.HasSubtreeOverrides && users.Any(r => settings.ModeFor(r) == ProtectionMode.Conservative) &&
                     !AuditedVertexShaders(users, index))
                 { report.Note("顶点重排：共享网格的保守子树保留未验证Shader索引依赖"); continue; }
+                if (idMeshes.Contains(mesh))
+                { report.Note("顶点重排：保留依赖顶点编号的 ID 遮罩、毛发或动画所用网格"); continue; }
                 if (users.Any(settings.PreserveVertexOrder.Contains))
                 { report.Note("顶点重排：共享网格中存在手动保留的 Renderer"); continue; }
                 if (mesh.vertexCount < 2) continue;

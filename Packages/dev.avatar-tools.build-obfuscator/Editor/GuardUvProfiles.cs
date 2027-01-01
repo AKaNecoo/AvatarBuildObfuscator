@@ -32,18 +32,24 @@ namespace AvatarTools.Obfuscation.Editor
             if (GraphicsSettings.currentRenderPipeline != null || unknownDriver && !settings.HasSubtreeOverrides && settings.Mode == ProtectionMode.Conservative)
             { report.Note("实验 UV：Shader适配仅支持内置渲染管线；保守模式保留未知驱动"); return; }
             var meshes = new HashSet<Mesh>();
+            var deferred = CanShiftProfiles(inputs)
+                ? new List<(string family, List<List<UvSlot>> groups, List<Renderer> users)>() : null;
+            if (deferred != null) cache.Shifts = new RotationShifts(this, inputs);
             foreach (var material in inputs.Materials)
             {
                 if (!owned.Contains(material) || laidOutMaterials != null && laidOutMaterials.Contains(material)) continue;
                 var users = inputs.Users[material];
                 if (!TextureTarget(material, users)) continue;
+                if (inputs.ExtraSwapUsers.Contains(material))
+                { report.Note("实验 UV：换入不同材质槽的共享材质保留，避免动画或属性块覆盖采样补偿"); continue; }
                 if (unknownDriver && users.Any(r => settings.ModeFor(r) == ProtectionMode.Conservative))
                 { report.Note("实验 UV：共享材质包含保守子树且存在未知驱动，保留"); continue; }
                 string family, reason;
                 var groups = new List<List<UvSlot>>();
                 try
                 {
-                    var primary = ProfilePlan(material, groups, out family, out reason);
+                    var primary = ProfilePlan(material, groups, out family, out reason,
+                        !unknownDriver && !inputs.UnresolvedMaterialCurve);
                     if (primary != null) groups.Insert(0, primary);
                 }
                 catch (InvalidOperationException)
@@ -55,15 +61,39 @@ namespace AvatarTools.Obfuscation.Editor
                     r is ParticleSystemRenderer || r.GetComponent<Cloth>() != null || ProfilePropertyBlock(r, material, family, renderers) ||
                     MaterialAnimated(inputs, r, material, family)))
                 { report.Note("实验 UV：" + family + "材质存在排除、属性块、Cloth、粒子或材质动画，保留所有共享使用者"); continue; }
+                if (deferred == null) ApplyProfile(family, groups, users);
+                else
+                {
+                    // The on-mesh island pass has priority. Static color layers
+                    // have their own final ST and sampler, independent of uvMain.
+                    // Layer masks stay attached to the main sampling group.
+                    bool allow = family == "lilToon" && !inputs.SwapMaterials.Contains(material) &&
+                        !users.Any(r => inputs.Swaps.Contains(r.transform) || r.HasPropertyBlock() ||
+                            inputs.Animated.TryGetValue(r.transform, out var curves) && curves.Any(ChangesShiftContract)) &&
+                        !Active(material, ShiftControls);
+                    foreach (var group in groups)
+                    {
+                        string property = group[0].Property;
+                        bool color = property == "_MainTex" || property == "_Main2ndTex" || property == "_Main3rdTex";
+                        cache.Shifts.Include(group, allow && color && group[0].Texture != null);
+                    }
+                    deferred.Add((family, groups, users));
+                }
+            }
+            if (deferred != null)
+                foreach (var item in deferred) ApplyProfile(item.family, item.groups, item.users);
+            report.TransformedUvMeshes += meshes.Count;
+
+            void ApplyProfile(string family, List<List<UvSlot>> groups, List<Renderer> users)
+            {
                 bool changed = false;
                 foreach (var group in groups)
                     changed |= TryRotateGroup(family + " " + group[0].Property, group, cache);
-                if (!changed) continue;
+                if (!changed) return;
                 report.TransformedUvMaterials++;
                 foreach (var renderer in users) { var mesh = RenderMesh(renderer); if (mesh != null) meshes.Add(mesh); }
                 report.Note("实验 UV：已转换" + family + "材质采样及关联贴图；未修改网格UV、未添加运行时解密");
             }
-            report.TransformedUvMeshes += meshes.Count;
         }
 
         private static void IndependentSlot(List<List<UvSlot>> groups, Material material, string property)
@@ -89,7 +119,45 @@ namespace AvatarTools.Obfuscation.Editor
             IndependentSlot(groups, material, tex);
         }
 
-        private List<UvSlot> ProfilePlan(Material material, List<List<UvSlot>> groups, out string family, out string reason)
+        // Point samples at exact texel boundaries and asymmetric addressing do not
+        // commute with a half-turn. Check the actual sampler, not just the image.
+        private static bool EmissionSampler(Texture sampler) => sampler is Texture2D &&
+            sampler.filterMode != FilterMode.Point && sampler.wrapModeU != TextureWrapMode.MirrorOnce &&
+            sampler.wrapModeV != TextureWrapMode.MirrorOnce;
+
+        private static void LilEmission(List<List<UvSlot>> groups, Material material, string layer, bool keepMain)
+        {
+            if (!Active(material, "_UseEmission" + layer)) return;
+            string prefix = "_Emission" + layer;
+            string map = prefix + "Map", mask = prefix + "BlendMask";
+            var main = material.GetTexture("_MainTex");
+            var image = material.GetTexture(map);
+            // Do not generate a second copy of a texture that must stay on the main slot.
+            if ((!keepMain || image != main) && EmissionSampler(image) && !VectorActive(material, map + "_ScrollRotate") &&
+                !Active(material, map + "_UVMode", prefix + "ParallaxDepth"))
+                IndependentSlot(groups, material, map);
+
+            // LIL_FEATURE_ANIMATE_EMISSION_MASK_UV chooses uv0 or uvMain. Both
+            // branches apply the mask's own ST last when ScrollRotate is zero.
+            // The input is unchanged only because the main group is retained.
+            if (keepMain && EmissionSampler(main) && material.GetTexture(mask) != main &&
+                !VectorActive(material, mask + "_ScrollRotate"))
+                IndependentSlot(groups, material, mask);
+        }
+
+        private static void PoiyomiEmission(List<List<UvSlot>> groups, Material material, string layer)
+        {
+            if (!Active(material, "_EnableEmission" + layer)) return;
+            string map = "_EmissionMap" + layer, mask = "_EmissionMask" + layer;
+            // Center Out ignores the map offset. Its mask still uses ordinary poiUV.
+            if (!Active(material, "_EmissionCenterOutEnabled" + layer, map + "UV") && !VectorActive(material, map + "Pan"))
+                IndependentSlot(groups, material, map);
+            if (!Active(material, mask + "UV") && !VectorActive(material, mask + "Pan"))
+                IndependentSlot(groups, material, mask);
+        }
+
+        private List<UvSlot> ProfilePlan(Material material, List<List<UvSlot>> groups, out string family, out string reason,
+            bool allowEmission = false)
         {
             family = null; reason = null;
             var shader = material.shader;
@@ -97,6 +165,7 @@ namespace AvatarTools.Obfuscation.Editor
                 if (pair.Value == shader && pair.Key is Shader original) { shader = original; break; }
             if (shader == null) return null;
             string path = AssetDatabase.GetAssetPath(shader);
+            if (string.IsNullOrEmpty(path)) return null;
             var package = UnityEditor.PackageManager.PackageInfo.FindForAssetPath(path);
             if (package == null) return null;
             var plan = new List<UvSlot>();
@@ -112,14 +181,28 @@ namespace AvatarTools.Obfuscation.Editor
                 LilLayer(groups, material, "3rd");
                 if (VectorActive(material, "_MainTex_ScrollRotate") || VectorActive(material, "_OutlineTex_ScrollRotate") ||
                     Active(material, "_UseParallax", "_UsePOM", "_UseAudioLink", "_UseGlitter") ||
-                    VectorXActive(material, "_DissolveParams", "_Main2ndDissolveParams", "_Main3rdDissolveParams") ||
-                    VectorActive(material, "_EmissionBlendMask_ScrollRotate") || VectorActive(material, "_Emission2ndBlendMask_ScrollRotate"))
+                    VectorXActive(material, "_DissolveParams", "_Main2ndDissolveParams", "_Main3rdDissolveParams"))
                 { reason = "滚动/旋转、视差、AudioLink、Glitter或溶解契约"; return null; }
-                if (Active(material, "_UseEmission") && material.GetTexture("_EmissionBlendMask") != null ||
-                    Active(material, "_UseEmission2nd") && material.GetTexture("_Emission2ndBlendMask") != null)
+                bool keepMain = Active(material, "_UseEmission") && material.GetTexture("_EmissionBlendMask") != null ||
+                    Active(material, "_UseEmission2nd") && material.GetTexture("_Emission2ndBlendMask") != null ||
+                    VectorActive(material, "_EmissionBlendMask_ScrollRotate") || VectorActive(material, "_Emission2ndBlendMask_ScrollRotate");
+                if (allowEmission)
+                {
+                    LilEmission(groups, material, "", keepMain);
+                    LilEmission(groups, material, "2nd", keepMain);
+                }
+                if (keepMain)
                 { reason = "发光遮罩坐标受lilToon全局编译优化切换影响"; return null; }
                 AddSlot(plan, material, "_MainTex", UvCompensation.Primary);
                 AddSlot(plan, material, "_OutlineTex", UvCompensation.Primary);
+                // The vertex pass reads the width mask from the main UV, not the
+                // outline color UV. The direction map can select UV1, UV2 or UV3.
+                if (name.EndsWith("Outline", StringComparison.Ordinal))
+                {
+                    AddSlot(plan, material, "_OutlineWidthMask", UvCompensation.None);
+                    if (!Active(material, "_OutlineVectorUVMode"))
+                        AddSlot(plan, material, "_OutlineVectorTex", UvCompensation.None);
+                }
                 foreach (string property in new[] { "_MainColorAdjustMask", "_Main2ndBlendMask", "_Main3rdBlendMask", "_ShadowStrengthMask",
                     "_ShadowBlurMask", "_ShadowBorderMask", "_ShadowColorTex", "_Shadow2ndColorTex", "_Shadow3rdColorTex", "_RimShadeMask" })
                     if (!(material.GetFloat("_ShadowColorType") == 1 && property.EndsWith("ColorTex", StringComparison.Ordinal)))
@@ -153,6 +236,9 @@ namespace AvatarTools.Obfuscation.Editor
                         if (!VectorActive(material, property + "Pan") && !Active(material, property + "Stochastic", property + "UV"))
                             IndependentSlot(groups, material, property);
                 }
+                if (allowEmission && EmissionSampler(material.GetTexture("_MainTex")))
+                    foreach (string layer in new[] { "", "1", "2", "3" })
+                        PoiyomiEmission(groups, material, layer);
                 if (VectorActive(material, "_MainTexPan") || Active(material, "_MainTexStochastic", "_MainPixelMode", "_VideoEffectsEnable", "_ScreenSpaceMesh"))
                 { reason = "主贴图滚动、随机采样、像素化、视频或屏幕空间契约"; return null; }
                 AddSlot(plan, material, "_MainTex", UvCompensation.Primary);
@@ -191,7 +277,7 @@ namespace AvatarTools.Obfuscation.Editor
         private static bool Active(Material material, params string[] properties)
             => properties.Any(p => material.HasProperty(p) && material.GetFloat(p) != 0);
         private static bool VectorActive(Material material, string property)
-            => material.HasProperty(property) && material.GetVector(property) != Vector4.zero;
+            => material.HasProperty(property) && !material.GetVector(property).Equals(Vector4.zero);
         private static bool VectorXActive(Material material, params string[] properties)
             => properties.Any(p => material.HasProperty(p) && material.GetVector(p).x != 0);
 
@@ -232,13 +318,19 @@ namespace AvatarTools.Obfuscation.Editor
         private static bool LilScalarSafe(Material material, string property, ShaderPropertyType type)
         {
             if (type != ShaderPropertyType.Float && type != ShaderPropertyType.Range && type != ShaderPropertyType.Int) return false;
+            if (property == "_OutlineVectorUVMode" && material.HasProperty("_OutlineVectorTex") &&
+                material.GetTexture("_OutlineVectorTex") != null) return false;
             if (property.StartsWith("_Main2ndTex", StringComparison.Ordinal) ||
                 property.StartsWith("_Main3rdTex", StringComparison.Ordinal)) return false;
             // These controls can invalidate the reviewed texture-coordinate/compile-branch
             // contract. Other scalar lighting/blending/feature controls use compensated samples.
             if (new[] { "_UseParallax", "_UsePOM", "_UseAudioLink", "_UseGlitter", "_ShadowColorType" }.Contains(property)) return false;
             if (property == "_UseEmission" && material.GetTexture("_EmissionBlendMask") != null ||
-                property == "_UseEmission2nd" && material.GetTexture("_Emission2ndBlendMask") != null) return false;
+                property == "_UseEmission2nd" && material.GetTexture("_Emission2ndBlendMask") != null ||
+                (property == "_UseEmission" || property == "_EmissionMap_UVMode" || property == "_EmissionParallaxDepth") &&
+                    material.GetTexture("_EmissionMap") != null ||
+                (property == "_UseEmission2nd" || property == "_Emission2ndMap_UVMode" || property == "_Emission2ndParallaxDepth") &&
+                    material.GetTexture("_Emission2ndMap") != null) return false;
             return true;
         }
 
@@ -250,6 +342,7 @@ namespace AvatarTools.Obfuscation.Editor
             internal bool HasMaterialCurves;
             internal readonly HashSet<Transform> Swaps = new HashSet<Transform>();
             internal readonly HashSet<Material> SwapMaterials = new HashSet<Material>();
+            internal readonly HashSet<Material> ExtraSwapUsers = new HashSet<Material>();
             internal bool UnresolvedMaterialCurve;
 
             internal UvInputs(RendererIndex renderers)
@@ -270,7 +363,7 @@ namespace AvatarTools.Obfuscation.Editor
             }
         }
 
-        private void IndexMaterialCurves(UvInputs inputs)
+        private void IndexMaterialCurves(UvInputs inputs, RendererIndex renderers)
         {
             foreach (var site in clips)
             {
@@ -288,22 +381,37 @@ namespace AvatarTools.Obfuscation.Editor
                     inputs.HasMaterialCurves = true;
                     string path = MapPath(binding.path, site.Root);
                     var target = path.Length == 0 ? site.Root : site.Root.Find(path);
-                    if ((settings.BakeLayers || settings.LayoutUv) && (target == null || AmbiguousShapePath(target)))
+                    bool unresolved = target == null || AmbiguousShapePath(target);
+                    if (unresolved)
                         inputs.UnresolvedMaterialCurve = true;
                     if (objectCurve && property.StartsWith("m_Materials.Array.data[", StringComparison.Ordinal) &&
                         property.EndsWith("]", StringComparison.Ordinal))
                     {
                         var keys = AnimationUtility.GetObjectReferenceCurve(site.Clip, binding);
-                        if (settings.BakeLayers || settings.LayoutUv)
+                        inputs.Swaps.Add(target);
+                        // A clip may introduce a new consumer after the initial renderer
+                        // snapshot. Its indexed overrides, exclusions and ST curves have
+                        // not been checked for the incoming material. Keep that material.
+                        Material initial = null;
+                        const string prefix = "m_Materials.Array.data[";
+                        if (!unresolved && int.TryParse(property.Substring(prefix.Length, property.Length - prefix.Length - 1), out int index))
                         {
-                            inputs.Swaps.Add(target);
-                            foreach (var key in keys)
-                                if (key.value is Material swap)
-                                {
-                                    inputs.SwapMaterials.Add(swap);
-                                    if (sharedAssets.TryGetValue(swap, out var mapped) && mapped is Material copy)
-                                        inputs.SwapMaterials.Add(copy);
-                                }
+                            var targets = target.GetComponents<Renderer>();
+                            if (targets.Length == 1)
+                            {
+                                var slots = renderers.Materials(targets[0]);
+                                if ((uint)index < (uint)slots.Length) initial = slots[index];
+                            }
+                        }
+                        foreach (var key in keys)
+                        {
+                            if (!(key.value is Material swap)) continue;
+                            inputs.SwapMaterials.Add(swap);
+                            var resolved = sharedAssets.TryGetValue(swap, out var mapped) && mapped is Material copy ? copy : swap;
+                            inputs.SwapMaterials.Add(resolved);
+                            if (initial == resolved) continue;
+                            inputs.ExtraSwapUsers.Add(swap);
+                            inputs.ExtraSwapUsers.Add(resolved);
                         }
                         if (keys.All(k => k.value == null || k.value is Material)) return;
                     }

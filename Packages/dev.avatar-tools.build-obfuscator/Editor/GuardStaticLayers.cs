@@ -32,6 +32,7 @@ namespace AvatarTools.Obfuscation.Editor
                 if (pair.Value == shader && pair.Key is Shader original) { originalShader = original; break; }
             if (originalShader == null || !originalShader.isSupported) return false;
             var path = AssetDatabase.GetAssetPath(originalShader);
+            if (string.IsNullOrEmpty(path)) return false;
             var package = UnityEditor.PackageManager.PackageInfo.FindForAssetPath(path);
             if (package == null || package.name != "jp.lilxyzw.liltoon" || package.version != "2.4.1") return false;
             string pass = originalShader.name == "lilToon" ? "opaque" :
@@ -111,11 +112,11 @@ namespace AvatarTools.Obfuscation.Editor
                     { report.Note("静态图层：" + slot + " 的 Shader、颜色、遮罩、混合或采样条件不支持"); continue; }
                     basis = material.GetTexture("_MainTex") as Texture2D;
                     overlay = material.GetTexture(slot) as Texture2D;
-                    if (basis != null && overlay != null && (basis.width != overlay.width || basis.height != overlay.height))
-                    { report.Note("静态图层：" + slot + " 与底图分辨率不一致，保留原图"); continue; }
+                    if (!LayerGrid(basis, overlay, out var target))
+                    { report.Note("静态图层：" + slot + " 与底图的分辨率、Mip 或采样不匹配，保留原图"); continue; }
                     if (!BakeInputsSupported(basis, overlay))
                     { report.Note("静态图层：" + slot + " 的格式、采样或流送不符合条件"); continue; }
-                    if (!FitsTextureBudget(TexturePayloadBytes(basis), "静态图层 " + slot,
+                    if (!FitsTextureBudget(TexturePayloadBytes(target), "静态图层 " + slot,
                         TextureStageLimit - report.LayerTextureBytes)) continue;
 
                     if (references == null)

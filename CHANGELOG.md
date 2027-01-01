@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.9.1 — 2027-01-01
+
+- Combine rotation and half-tile shifts on eligible lilToon main and secondary color maps. Support more local UV island layouts and static layers with a 2× size difference on both axes.
+- Rotate eligible emission maps and masks independently on lilToon 2.4.1 and unlocked Poiyomi Toon 10.0.27.
+- Keep outline sampling aligned and preserve vertex order for ID masks and randomized fur. Protect materials swapped into a different slot and skip shaders without an asset path.
+
+## 0.9.1-beta.5 — 2026-12-31
+
+- Extend optional half-tile shifts to independent lilToon second and third color maps. Keep one result for shared inputs and fall back to rotation alone when their transforms conflict.
+- Skip shaders without an asset path during texture processing instead of passing an empty path to the Unity package manager.
+
+## 0.9.1-beta.4 — 2026-12-31
+
+- Rotate eligible static emission maps and masks independently on lilToon 2.4.1 and unlocked Poiyomi Toon 10.0.27. Reuse compatible shared outputs and respect the sampler used by each slot.
+- Preserve material sampling when animation can introduce another renderer or slot with its own overrides.
+
+## 0.9.1-beta.3 — 2026-12-31
+
+- Try the center half and outer quarters for local UV island shifts when neither original half split is safe. Keep the same seam clearance, block alignment and coarse mip checks.
+
+## 0.9.1-beta.2 — 2026-12-31
+
+- Bake eligible lilToon static layers at the larger resolution when both dimensions differ by a factor of two. Check the top-level sampling grid, corresponding lower mips, compressed results and texture budget before replacing either slot.
+
+## 0.9.1-beta.1 — 2026-12-31
+
+- Combine rotation with seeded half-tile shifts on eligible repeating lilToon main maps and masks when both UV experiments are enabled. Shared sampling groups agree on one result.
+- Keep outline width and direction maps aligned, preserve very slow scrolling, and protect UV0-based ID masks and UDIM discard.
+- Retain vertex order for recognized ID masks and randomized fur, including animated inputs, material overrides and shared meshes.
+
 ## 0.9.0 — 2026-12-30
 
 - Preview saved presets and five built-in profiles before applying them. Personal settings and local references stay in place.

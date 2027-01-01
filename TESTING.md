@@ -1,5 +1,60 @@
 # Testing and validation
 
+## 0.9.1
+
+The stable package matches 0.9.1-beta.5 in code, defaults, shaders and Unity asset GUIDs. Only the version and two release URLs changed in `package.json`. The Unity results below are from beta.5. The stable build was checked separately with the packaging, Python and .NET tests.
+
+The unpacked beta.5 VPM candidate passed 845 cases in 27 suites per color space (Gamma and Linear) on Windows x64, Unity 6000.0.67f1, Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. The same Inspector pre-check as beta.1 logged one Unity TextCore font atlas assertion per color space. The three language checks completed. The additional pose checks passed in both modes and verified that the source rig, hierarchy and 72 skinned meshes remained unchanged.
+
+Additional fixtures exercise independent lilToon second and third color layers, two layers sharing one image, conflicting transforms, non-repeating addressing, animated or projected layers, decals and rotation alone. Each positive case checks the compensated image and mip data. The two UV options remain opt-in. VRChat client behavior is unverified.
+
+### Archived rendering hierarchy
+
+The fixture uses a previously built Windows avatar archive with 113 renderers, 91 distinct meshes, 87 materials and 343 populated texture slots. The replay reconstructs the rendering hierarchy in memory. It omits controllers, drivers, SDK processing and upload. Tests compare all three texture experiments off with all three on, using Aggressive mode, a 256 MiB budget and two fixed seeds. Other transformations are disabled. The source archive hash, saved material references and mesh inputs were checked after the trials.
+
+| Shader setup | Observed result |
+| --- | --- |
+| Original archived shaders without package paths | No texture transformations. Before the fix, a package lookup with an empty path threw an exception. A separate regression verifies that a supported neighbor can still be processed. |
+| 62 compatible material copies rebound to stock lilToon 2.4.1 | 49 distinct texture outputs, seven reuses and 42 rotations with an additional shift. Five secondary color slots shifted. Two materials used whole-atlas moves. No local island swap or static layer bake qualified. |
+
+- Each run with stock shaders checked 348,628 compensated GPU sample locations across 553 mip pairs with zero observed channel error. These checks cover texture samples. They do not establish visual equivalence for every shader effect.
+- Of 188 distinct Texture2D inputs, 138 remained directly reachable and 140 could be matched directly or by a 180° rotation. Of the 49 outputs, two matched rotation alone and 47 matched neither test. The comparison checks each texture against its own top mip in RGBA8. Half-tile shifts remain reversible. With different seeds, 22 of 49 output images and five of 17 processed main slots were identical.
+- The measured texture stage took 0.75 s and 0.69 s on the two enabled runs with stock shaders. These are individual observations on the reconstructed hierarchy. No SDK build time or performance gain can be inferred.
+- A Windows LZ4 comparison used only the 49 matched textures, with the same asset paths and GUIDs in each pair. On the final run, both sides reloaded with 93,848,432 bytes of mip data and verified all 553 mip levels byte for byte. Bundle sizes were 30,515,192 and 30,556,819 bytes (+41,627). An earlier pair differed by +31,603 bytes. This subset excludes materials, meshes and unmodified textures. Full-avatar download size and client memory usage remain unmeasured.
+
+<details>
+<summary>Earlier versions and validation results</summary>
+
+## 0.9.1-beta.5
+
+The texture, rendering and bundle checks for this candidate are summarized under [0.9.1](#091).
+
+## 0.9.1-beta.4
+
+The unpacked VPM candidate passed 375 cases in 9 suites per color space (Gamma and Linear) on Windows x64, Unity 6000.0.67f1, Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4.
+
+The sampling-group suite covers static emission maps and masks on two lilToon 2.4.1 layers and four Poiyomi Toon 10.0.27 layers. Each positive fixture checks the visibility of both inputs before comparing the processed image, mip data, texture transforms and original material. Additional fixtures cover a shared mask, sampling exclusions, scope and animated inputs. This does not verify locked Poiyomi variants, custom forks or VRChat client rendering.
+
+## 0.9.1-beta.3
+
+The unpacked VPM candidate passed 231 cases in 6 suites per color space (Gamma and Linear) on Windows x64, Unity 6000.0.67f1, Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4.
+
+Local UV checks use controlled meshes with islands that obstruct both original half splits. New cases exercise a central band and two outer quarters, unchanged regions, repeat seams, source meshes, mismatched coarse mips and shared masks. The independent block decoder checks compressed selectors and verifies that applying a valid swap twice restores the original data. A fallback that moves the whole atlas counts separately. Coverage on other models depends on their UV layouts. VRChat client behavior remains unverified.
+
+## 0.9.1-beta.2
+
+The unpacked VPM candidate passed 153 cases in 5 suites per color space (Gamma and Linear) on Windows x64, Unity 6000.0.67f1, Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4.
+
+The Windows D3D11 package checks cover both directions of a 2× layer size difference, point, bilinear and trilinear filtering, DXT5, mismatched mip chains, repeat edges, varying base alpha, low-opacity layer edges and the no-mip path. The bundle checks search for the original layer bytes, load the saved material and compare it with the original source. These controlled lilToon 2.4.1 fixtures do not measure how many layers will qualify on a given avatar. VRChat client behavior is unverified.
+
+## 0.9.1-beta.1
+
+Windows x64, Unity 6000.0.67f1, Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. The unpacked VPM package passed 781 cases across 27 suites in each of Gamma and Linear. The pre-suite inspector check logged the known Unity TextCore font atlas assertion once per color space. Tests cover per-mip GPU samples, shared textures, shader transforms, outline maps, ID masks, fur and a local AssetBundle round trip. VRChat client behavior remains unverified for this release.
+
+- Seven new outline checks failed before the sampler fix and passed after it. They cover UV0 and alternate channels, animation, property overrides and three outline variants.
+- A local replay applied 62 historical material property sets to the stock lilToon shader on simple single-triangle meshes. With only rotation, 48 unique textures were transformed. With both experiments enabled, 42 of those also shifted. Both runs generated 93,673,656 bytes of texture payload, with seven reuses. This measures generated mip data, not download size or peak memory.
+- In that replay, 17 main texture slots qualified. None of their top-level pixel arrays matched rotation alone for the first tested seed. Three of the 17 matched between the first two shifted seeds. Each of three shifted runs checked 487,424 GPU sample locations across mip levels. These counts describe this fixture only. A shift can be undone, and the replay does not cover a full client session.
+
 ## 0.9.0
 
 The stable package uses the same code, defaults and Unity asset GUIDs as 0.9.0-beta.11. Only the package version and release URLs changed.
@@ -378,6 +433,8 @@ On Unity 6000.0.67f1 with Avatar SDK 3.11.0-beta.1, 115 Editor cases passed. The
 
 The [package CI workflow](https://github.com/AKaNecoo/AvatarBuildObfuscator/actions/workflows/package-ci.yml) reruns the Unity-independent checks and publishes archives only after they pass. It does not run the Unity Editor or a VRChat client in CI.
 
+</details>
+
 ## Run the checks
 
 From the repository root, use Python 3.12 and .NET 10:
@@ -395,6 +452,17 @@ Unity Editor checks are opt-in. In a disposable Unity 2022.3 project or a Unity 
 For diagnostics and subtree coverage, call `RunDiagnostics(outputJsonPath)` and `RunScopes(outputJsonPath)`. Use `RunCompressedMips(outputJsonPath)` with a graphics device. For `RunBundleRoundTrip(outputJsonPath)`, select Windows Standalone x64. It runs NDMF and ABO's SDK completion callback, then builds and reopens a local AssetBundle in each mode. It does not upload an avatar.
 
 The same `GuardValidation` class provides `RunEnhanced(outputJsonPath)`, `RunMaterialReferences(outputJsonPath)` and `RunLateResources(outputJsonPath)` for the enhancement, saved-material and late-resource suites. `RunShaderSources(outputJsonPath)` adds nine opt-in source and locking cases requiring ThryEditor and Poiyomi Toon. `RunShaderPerformance(outputJsonPath)` adds seven cache and rendered-copy checks and requires lilToon and a loaded, locked Poiyomi shader. `RunAudioPerformance(outputJsonPath)` adds eight native-audio and late-persistence checks. `RunDependencySnapshots(outputJsonPath)` adds twelve dependency and import checks. Use a separate JSON output path for each suite. Import the test assembly through Unity to register the AssetPostprocessor used by the tests.
+
+For the 0.9.1 texture regressions, use a Windows x64 D3D11 editor with the built-in render pipeline, lilToon 2.4.1 and Poiyomi Toon 10.0.27. Call the following methods on `GuardValidation` with a distinct JSON output path for each suite. Repeat in Gamma and Linear.
+
+| Methods | Coverage |
+| --- | --- |
+| `RunStaticLayers`, `RunLayerBundle` | Size ratios, filtering, alpha edges, detached references and serialized output |
+| `RunIslandLayout`, `RunIslandBundle` | Local bands, whole-atlas shifts, independent color layers, mip tails and saved UVs |
+| `RunSamplingGroups`, `RunShaders`, `RunBuildReuse` | Shared samplers, emission, swaps, pathless shaders and retained inputs |
+| `RunTextureBudget`, `RunRotationBundle`, `RunRepeatBundle` | Budget limits, repeated builds and mip payloads |
+
+The public fixtures use synthetic inputs. The archived hierarchy and its texture subset are separate checks with private assets.
 
 Local audit JSON includes a `Timings` array with stage names and elapsed seconds for ABO processing. Measure the SDK's AssetBundle stage and network upload separately. For a performance comparison, keep the avatar, settings, target, compression and cache state equivalent. Warm up both versions, alternate their order and record multiple paired runs. Thermal throttling and background load can affect individual times.
 

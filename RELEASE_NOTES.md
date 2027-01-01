@@ -1,14 +1,17 @@
 ## 中文
 
-- 新增五种快速配置、预设预览和可选交付水印。
-- 扩展贴图与形变处理，加入本地缓存和贴图预算。改善骨骼重排兼容性。
+- 扩展 UV 岛换位和贴图平移，支持部分分辨率相差一倍的静态图层合成。
+- 新增 lilToon 和 Poiyomi 发光贴图与遮罩的独立旋转。
+- 修复描边错位和无路径 Shader 构建异常，改善换装、顶点遮罩与毛发兼容性。
 
 ## English
 
-- Add five profiles, preset previews and optional delivery watermarks.
-- Expand texture and BlendShape processing, add local caching and texture budgets, and improve skinning compatibility.
+- Expand UV island shifts, half-tile offsets and static layer baking for eligible 2× size differences.
+- Rotate supported lilToon and Poiyomi emission maps and masks independently.
+- Fix outline alignment and build errors with pathless shaders. Improve compatibility with material swaps, vertex masks and fur.
 
 ## 日本語
 
-- 5 種類のクイック設定、プリセットのプレビュー、任意の納品用透かしを追加しました。
-- テクスチャと BlendShape の処理を拡張し、ローカルキャッシュとテクスチャの容量制限を追加しました。ボーン並べ替えの互換性を改善しました。
+- UV アイランドとテクスチャの移動範囲を拡張し、縦横がともに2倍の静的レイヤーの統合に一部対応しました。
+- lilToon と Poiyomi の発光マップとマスクを条件に応じて個別に回転できるようになりました。
+- 輪郭線のずれとアセットパスのないシェーダーによるビルドエラーを修正し、着せ替え、頂点マスク、ファーとの互換性を改善しました。

@@ -36,9 +36,9 @@ VRChat Avatar 构建时混淆工具，自动处理 NDMF 构建副本，不覆盖
 
 **形变处理** 支持烘焙符合条件的固定多帧形态键。同步合并要求帧权重、初始权重和所有已知曲线一致。另可勾选“同时合并等比例形变”，处理初始权重与全部已知动画始终保持 2:1 或 4:1 的标准单帧形态键。两项合并默认关闭。请手动保留外部驱动的形态键。
 
-**合成静态图层**（实验，默认关闭）可将符合条件的 lilToon 2.4.1 第二或第三主色图层合入底图。首次支持 Windows D3D11、同分辨率、普通混合的单个静态图层。动画、共享贴图或采样不兼容时保留原图。
+**合成静态图层**（实验，默认关闭）可将符合条件的 lilToon 2.4.1 第二或第三主色图层合入底图。仅限 Windows D3D11 的普通混合。支持同分辨率，也可尝试宽高都相差一倍的图层。通过检查后按较大尺寸合成。动画、共享贴图或采样不兼容时保留原图。
 
-**UV 岛换位**（实验，默认关闭）在 Windows D3D11 上同步移动 UV 和贴图，支持部分 lilToon 2.4.1 与内置 Unlit 材质。局部换位可能串色时，尝试整图循环移位。两种结果在报告中分别计数。不会扩大图集，也不保证每个岛都能单独打乱。
+**UV 岛换位**和**UV 与贴图旋转**均为实验功能，默认关闭。Windows D3D11 下优先移动兼容的 lilToon 2.4.1 或内置 Unlit 网格 UV 和贴图。局部换位先尝试上下或左右两半，再尝试中间半幅或边缘四分之一。两项同时开启时，符合条件的 lilToon 平铺主贴图及第二、第三层贴图可在旋转时沿水平、垂直或两个方向平移半幅。共享同一贴图的采样组需要兼容。报告会列出实际处理数量。
 
 **生成贴图预算** 由三项贴图实验共用，默认 256 MiB，可调至 1–256 MiB。相同输入的旋转结果可跨材质复用。超出预算时只跳过当前组。预算包含中间贴图及各级 Mip，实际下载大小和显存占用请另行检查。
 
@@ -48,7 +48,7 @@ VRChat Avatar 构建时混淆工具，自动处理 NDMF 构建副本，不覆盖
 
 **原创溯源** 默认关闭。开启「嵌入交付水印」后，填写制作者或沿用权利人，上传前核对 SDK 昵称。确认上传构建后，两项名称会随模型公开，代传会记录你的账号。Play 和本地测试跳过。可用「读取模型中的交付信息」检查构建副本或已导入模型。水印可被修改或删除，无法证明身份或泄露责任。
 
-实验旋转支持部分 lilToon 2.4.1、Poiyomi 10.0.27、UnlitWF 2.14.0，以及已验证的 NonToon 0.3.0 默认单贴图配置。具体范围见仓库兼容说明。即使主贴图无法旋转，符合条件的 lilToon 第二、第三层贴图和 Poiyomi 透明遮罩、细节贴图也能独立处理。
+实验旋转支持部分 lilToon 2.4.1、Poiyomi 10.0.27、UnlitWF 2.14.0，以及已验证的 NonToon 0.3.0 默认单贴图配置。具体范围见仓库兼容说明。即使主贴图保留，符合条件的 lilToon 第二、第三层贴图和 Poiyomi 透明遮罩、细节贴图仍可独立旋转。两者的部分静态发光贴图和遮罩也支持独立旋转。
 
 混淆可能增加 Avatar 的下载大小，增幅因模型和选项而异；实验性贴图旋转可能进一步增大体积。上传前请查看 SDK 构建统计。
 
@@ -92,9 +92,9 @@ Supports per-build randomization, zero-delta pruning, local audits, authorizatio
 
 **BlendShapes** can be baked at a fixed pose even with multiple frames. Synchronized merging requires matching frame weights, initial weights and all known curves. Enable **Include proportional shapes** for standard single-frame shapes that maintain a 2:1 or 4:1 ratio at rest and across all known clips. Both merge options default off. Preserve externally driven shapes manually.
 
-**Bake static layers** (experimental, off by default) can combine one eligible second or third lilToon 2.4.1 color layer with the base texture. Requires Windows D3D11, equal dimensions and normal blending. Animated, shared or incompatible inputs are kept.
+**Bake static layers** (experimental, off by default) can combine one eligible second or third lilToon 2.4.1 color layer with the base texture. Requires Windows D3D11 and normal blending. Matching sizes and eligible 2× differences on both axes are supported. The larger grid is kept. Animated, shared or incompatible inputs are kept.
 
-**UV island shifts** (experimental, off by default) move UVs and textures together on supported lilToon 2.4.1 and built-in Unlit materials on Windows D3D11. If a local swap risks bleeding, ABO tries a whole-texture wrap. The report counts these separately. Atlas dimensions stay the same. Islands may still move together.
+**UV island shifts** and **UV / texture rotation** are experimental and off by default. On Windows D3D11, ABO first tries moving mesh UVs and textures together on supported lilToon 2.4.1 and built-in Unlit materials. For local shifts, ABO tries each half first, then the center half or an outer quarter. With both options enabled, eligible repeating lilToon main, second and third color maps can rotate with a half-tile shift along U, V or both. Groups sharing a texture must agree on the shift. See the build report for counts.
 
 **Texture budget** is shared by the three texture experiments (1–256 MiB, default 256). Materials can reuse a rotation of the same input. Groups that exceed the remaining budget are skipped. The budget includes intermediate textures and all mip levels. Check download size and GPU memory separately.
 
@@ -104,7 +104,7 @@ Supports per-build randomization, zero-delta pruning, local audits, authorizatio
 
 **Delivery watermark** is off by default. Enter the creator or reuse the rights holder, then check the SDK display name. A confirmed upload build makes both names public. Uploading for someone else records your account. Play and local tests skip the watermark. Use **Inspect a built avatar** on a build copy or imported model. Marks can be changed or removed and cannot prove identity or responsibility for a leak.
 
-Experimental rotation covers selected lilToon 2.4.1, Poiyomi 10.0.27 and UnlitWF 2.14.0 configurations, plus the reviewed NonToon 0.3.0 default single-texture setup; see the repository compatibility matrix. Eligible lilToon second and third layers and Poiyomi alpha masks and detail maps can rotate independently when the main texture is retained.
+Experimental rotation covers selected lilToon 2.4.1, Poiyomi 10.0.27 and UnlitWF 2.14.0 configurations, plus the reviewed NonToon 0.3.0 default single-texture setup; see the repository compatibility matrix. Eligible lilToon second and third layers, Poiyomi alpha masks and detail maps can rotate independently. Both shaders also support selected static emission maps and masks, even when the main texture stays unchanged.
 
 Obfuscation may increase the avatar's download size; the amount depends on the model and enabled options. Experimental texture rotation may increase it further. Check the SDK build statistics before uploading.
 
@@ -148,9 +148,9 @@ VRChat アバターのビルド時難読化ツールです。NDMF がコピー�
 
 **BlendShape の処理** では、条件を満たす固定の複数フレーム形状もベイクできます。同期統合には各フレームのウェイト、初期ウェイト、既知の全カーブの一致が必要です。さらに「比例する形状も統合」を有効にすると、初期状態と既知の全クリップで比率が 2:1 または 4:1 の標準の単一フレーム形状も対象になります。統合はどちらも既定で無効です。外部から制御する形状は保持リストに追加してください。
 
-**静的レイヤーを統合**（実験、既定で無効）は lilToon 2.4.1 のメインカラー第2層または第3層のうち、条件を満たす1層をベース画像に統合します。Windows D3D11、同じ解像度、通常合成が必要です。アニメーション、共有画像、非対応の設定では元の画像を保持します。
+**静的レイヤーを統合**（実験、既定で無効）は lilToon 2.4.1 のメインカラー第2層または第3層のうち、条件を満たす1層をベース画像に統合します。Windows D3D11 の通常合成に対応します。同じ解像度のほか、幅と高さがともに2倍の場合も、検証に通れば大きい方の解像度で統合します。アニメーション、共有画像、非対応の設定では元の画像を保持します。
 
-**UV アイランドの移動**（実験、既定で無効）は Windows D3D11 で一部の lilToon 2.4.1 と組み込み Unlit の UV と画像を一緒に移動します。色にじみの恐れがあるときは画像全体の循環移動を試し、部分交換とは別に集計します。画像サイズは変えません。複数の島がまとまって移動する場合があります。
+**UV アイランドの移動**と**UV・テクスチャ回転**は実験機能で、初期設定では無効です。Windows D3D11 では、対応する lilToon 2.4.1 と組み込み Unlit のメッシュ UV と画像を先に移動します。局所移動では上下・左右の半分を先に試し、次に中央半分または端の4分の1を試します。両方を有効にすると、条件を満たす lilToon の繰り返し画像（メインカラー、第2・第3レイヤー）を回転時に縦・横または両方向に半タイルずらせます。共有画像では各グループの設定に互換性が必要です。処理件数はビルドレポートで確認できます。
 
 **生成テクスチャ予算** は3つのテクスチャ実験で共有します（1～256 MiB、既定値 256）。同じ入力の回転結果はマテリアル間で再利用します。予算を超えたグループのみスキップします。中間出力と全ミップを含むため、ダウンロードサイズと実際の VRAM 使用量は別途ご確認ください。
 
@@ -160,7 +160,7 @@ VRChat アバターのビルド時難読化ツールです。NDMF がコピー�
 
 **納品情報** は既定で無効です。制作者名を入力するか権利者名を使用し、SDK の表示名を確認してください。アップロード用ビルドと確認できた場合のみ両方の名前が公開されます。代理投稿では自分のアカウントが記録されます。Play とローカルテストは対象外です。**モデルの納品情報を確認** でビルドコピーや導入済みモデルを確認できます。透かしは改変・削除でき、本人や流出の責任を証明できません。
 
-実験的な回転は lilToon 2.4.1・Poiyomi 10.0.27・UnlitWF 2.14.0 の一部設定と、検証済みの NonToon 0.3.0 標準・単一テクスチャ設定に対応します。詳細はリポジトリの対応表をご確認ください。メインテクスチャを保持する場合も、条件を満たす lilToon の第 2・第 3 レイヤーや Poiyomi のアルファマスクとディテールマップは個別に回転できます。
+実験的な回転は lilToon 2.4.1・Poiyomi 10.0.27・UnlitWF 2.14.0 の一部設定と、検証済みの NonToon 0.3.0 標準・単一テクスチャ設定に対応します。詳細はリポジトリの対応表をご確認ください。メインテクスチャを保持する場合も、対象の lilToon 第2・第3レイヤーや Poiyomi のアルファマスクとディテールマップを個別に回転できます。両シェーダーの静的な発光マップとマスクも一部対応しています。
 
 難読化によりアバターのダウンロードサイズが増える場合があります。増加量はモデルや設定によって異なり、実験的なテクスチャ回転でさらに増える場合があります。アップロード前に SDK のビルド統計をご確認ください。
 

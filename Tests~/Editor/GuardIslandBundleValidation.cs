@@ -17,14 +17,15 @@ namespace AvatarTools.Obfuscation.Validation
         public static string RunIslandBundle(string output)
         {
             results = new Results();
-            Run("Reload the UV stream and compressed atlas together", IslandBundle);
+            Run("Reload the UV stream and compressed atlas together", () => IslandBundle(false));
+            Run("Reload shifted texture bytes and shader transform together", () => IslandBundle(true));
             Directory.CreateDirectory(Path.GetDirectoryName(output));
             var json = JsonUtility.ToJson(results, true);
             File.WriteAllText(output, json);
             return json;
         }
 
-        private static void IslandBundle()
+        private static void IslandBundle(bool shift)
         {
             if (EditorUserBuildSettings.activeBuildTarget != BuildTarget.StandaloneWindows64)
                 throw new InvalidOperationException("Requires Windows Standalone x64");
@@ -46,7 +47,7 @@ namespace AvatarTools.Obfuscation.Validation
                 marker.renameAssets = true;
                 marker.auditBuild = true;
                 var renderer = root.AddComponent<MeshRenderer>();
-                var mesh = IslandMesh("compressed");
+                var mesh = IslandMesh(shift ? "one" : "compressed");
                 var sourceUv = mesh.uv;
                 var image = IslandImageInput("compressed");
                 var pixels = image.GetRawTextureData<byte>().ToArray();
@@ -66,7 +67,10 @@ namespace AvatarTools.Obfuscation.Validation
                 var result = (Texture2D)renderer.sharedMaterial.mainTexture;
                 var moved = result.GetRawTextureData<byte>().ToArray();
                 Check(result != image && !pixels.SequenceEqual(moved) && pixels.Length == moved.Length &&
-                    !transformed.SequenceEqual(sourceUv), "No layout, extra payload or unexpected rotation fallback");
+                    transformed.SequenceEqual(sourceUv) == shift, "Unexpected layout route or payload");
+                var offset = renderer.sharedMaterial.mainTextureOffset;
+                if (shift) Check(renderer.sharedMaterial.mainTextureScale == -Vector2.one &&
+                    (offset.x == .5f || offset.y == .5f), "Missing shader compensation");
                 string prefab = folder + "/Avatar.prefab";
                 Check(PrefabUtility.SaveAsPrefabAsset(root, prefab) != null, "Cannot save UV fixture");
                 const string name = "island-layout.vrca";
@@ -79,7 +83,23 @@ namespace AvatarTools.Obfuscation.Validation
                 Check(ContainsPixels(bytes, moved) && !ContainsPixels(bytes, pixels), "Atlas payload mismatch");
                 bundle = AssetBundle.LoadFromFile(path);
                 var loaded = bundle.LoadAsset<GameObject>(prefab);
-                var tex = (Texture2D)loaded.GetComponent<MeshRenderer>().sharedMaterial.mainTexture;
+                var loadedMaterial = loaded.GetComponent<MeshRenderer>().sharedMaterial;
+                var tex = (Texture2D)loadedMaterial.mainTexture;
+                if (shift)
+                {
+                    Check(loadedMaterial.mainTextureScale == -Vector2.one && loadedMaterial.mainTextureOffset.Equals(offset),
+                        "Lost material transform");
+                    var raw = ReadProfileMip(image, 0);
+                    var actual = ReadProfileMip(tex, 0);
+                    Check(!actual.SequenceEqual(raw.Reverse()), "Only the original rotation survived");
+                    for (int y = 0; y < image.height; y++)
+                    for (int x = 0; x < image.width; x++)
+                    {
+                        int u = (image.width - 1 - x + (int)(offset.x * image.width)) % image.width;
+                        int v = (image.height - 1 - y + (int)(offset.y * image.height)) % image.height;
+                        Check(actual[v * image.width + u].Equals(raw[y * image.width + x]), "Reloaded shader pixel mismatch");
+                    }
+                }
                 Check(tex.streamingMipmaps && tex.format == image.format && tex.mipmapCount == image.mipmapCount &&
                     tex.GetRawTextureData<byte>().ToArray().SequenceEqual(moved) &&
                     transformed.SequenceEqual(loaded.GetComponent<MeshFilter>().sharedMesh.uv), "Bundle reload mismatch");
