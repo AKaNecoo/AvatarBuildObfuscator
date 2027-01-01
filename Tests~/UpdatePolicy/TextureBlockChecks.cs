@@ -10,7 +10,8 @@ internal static class TextureBlockChecks
     internal static void Run(Action<bool, string> check)
     {
         var dimensions = new[] { new[] { 1, 1 }, new[] { 2, 1 }, new[] { 1, 2 }, new[] { 2, 2 },
-            new[] { 3, 3 }, new[] { 4, 4 }, new[] { 8, 4 }, new[] { 4, 8 }, new[] { 16, 8 }, new[] { 12, 8 } };
+            new[] { 3, 3 }, new[] { 3, 12 }, new[] { 8, 3 }, new[] { 4, 4 }, new[] { 8, 4 },
+            new[] { 4, 8 }, new[] { 16, 8 }, new[] { 12, 8 } };
         foreach (TextureBlockFormat format in Enum.GetValues(typeof(TextureBlockFormat)))
             foreach (var size in dimensions)
             {
@@ -24,6 +25,7 @@ internal static class TextureBlockChecks
                 string label = format + " " + width + "x" + height;
                 check(source.SequenceEqual(original), "Input bytes unchanged: " + label);
                 check(rotated.Length == source.Length, "Compressed size unchanged: " + label);
+                check(rotated.SequenceEqual(Reference(original, width, height, format, 0)), "All rotated bytes: " + label);
                 check(TextureBlockRotation.RotateMip(rotated, width, height, format).SequenceEqual(source), "Two rotations restore every byte: " + label);
                 // This decoder independently identifies the endpoint palette and the
                 // decoded selector at each visible texel, including partial tail mips.
@@ -46,6 +48,7 @@ internal static class TextureBlockChecks
             var result = TextureBlockRotation.RotateMip(source, w, h, format, axes);
             string label = format + " " + w + "x" + h + " axes=" + axes;
             check(input.SequenceEqual(source), "Shift preserves input: " + label);
+            check(result.SequenceEqual(Reference(input, w, h, format, axes)), "All shifted bytes: " + label);
             bool same = true;
             for (int y = 0; y < h; y++)
             for (int x = 0; x < w; x++)
@@ -56,6 +59,20 @@ internal static class TextureBlockChecks
             }
             check(same, "Shifted color and alpha: " + label);
             check(TextureBlockRotation.RotateMip(result, w, h, format, axes).SequenceEqual(input), "Shift preserves padding: " + label);
+        }
+        // At the parallel threshold and just above it, including an odd block count
+        // that does not divide evenly among the workers.
+        foreach (TextureBlockFormat format in Enum.GetValues(typeof(TextureBlockFormat)))
+        foreach (var (w, h, axes) in new[] { (4096, 1024, 3), (2052, 2060, 0) })
+        {
+            int stride = format == TextureBlockFormat.Dxt1 || format == TextureBlockFormat.Bc4 ? 8 : 16;
+            var source = new byte[w / 4 * (h / 4) * stride];
+            new Random(57 + (int)format + axes).NextBytes(source);
+            var input = (byte[])source.Clone();
+            var result = TextureBlockRotation.RotateMip(source, w, h, format, axes);
+            string label = format + " " + w + "x" + h + " axes=" + axes;
+            check(input.SequenceEqual(source), "Large mip preserves input: " + label);
+            check(result.SequenceEqual(Reference(input, w, h, format, axes)), "Large mip full byte match: " + label);
         }
         foreach (int axes in new[] { -1, 1, 4 })
         {
@@ -79,6 +96,42 @@ internal static class TextureBlockChecks
         try { TextureBlockRotation.RotateMip(new byte[8], 4, 4, (TextureBlockFormat)255); }
         catch (ArgumentOutOfRangeException) { badFormat = true; }
         check(badFormat, "Reject unknown compressed block format");
+    }
+
+    // Independent scalar reference. Use two-dimensional coordinates and modular
+    // translations, leaving each padding selector at its original index.
+    private static byte[] Reference(byte[] source, int width, int height, TextureBlockFormat format, int axes)
+    {
+        int stride = format == TextureBlockFormat.Dxt1 || format == TextureBlockFormat.Bc4 ? 8 : 16;
+        int columns = (width + 3) / 4, rows = (height + 3) / 4;
+        int FromX(int x) => (width - 1 - x + ((axes & 1) != 0 ? width / 2 : 0)) % width;
+        int FromY(int y) => (height - 1 - y + ((axes & 2) != 0 ? height / 2 : 0)) % height;
+        var indices = Enumerable.Range(0, 16).ToArray();
+        for (int y = 0; y < Math.Min(height, 4); y++)
+        for (int x = 0; x < Math.Min(width, 4); x++)
+            indices[4 * y + x] = 4 * (FromY(y) % 4) + FromX(x) % 4;
+
+        var expected = new byte[source.Length];
+        for (int row = 0; row < rows; row++)
+        for (int column = 0; column < columns; column++)
+        {
+            int from = (FromY(4 * row) / 4 * columns + FromX(4 * column) / 4) * stride;
+            int to = (row * columns + column) * stride;
+            Buffer.BlockCopy(source, from, expected, to, stride);
+            if (format == TextureBlockFormat.Dxt1) Reorder(to + 4, 2);
+            else Reorder(to + 2, 3);
+            if (format == TextureBlockFormat.Dxt5) Reorder(to + 12, 2);
+            if (format == TextureBlockFormat.Bc5) Reorder(to + 10, 3);
+        }
+        return expected;
+
+        void Reorder(int offset, int bits)
+        {
+            ulong selectors = 0, result = 0, mask = (1UL << bits) - 1;
+            for (int i = 0; i < 2 * bits; i++) selectors |= (ulong)expected[offset + i] << (8 * i);
+            for (int i = 0; i < 16; i++) result |= ((selectors >> (indices[i] * bits)) & mask) << (i * bits);
+            for (int i = 0; i < 2 * bits; i++) expected[offset + i] = (byte)(result >> (8 * i));
+        }
     }
 
     internal static void Islands(Action<bool, string> check)
