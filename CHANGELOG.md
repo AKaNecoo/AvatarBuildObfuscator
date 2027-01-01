@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.2-beta.5 — 2027-01-01
+
+- Use smaller buffers for BC7 validation and skip the extra texture upload for known quality rejections.
+
 ## 0.9.2-beta.4 — 2027-01-01
 
 - Share shader package and property lookups across materials while checking current texture bindings and overrides separately.
