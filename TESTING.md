@@ -1,5 +1,12 @@
 # Testing and validation
 
+## 0.9.2-beta.1
+
+The unpacked VPM candidate passed 209 in Linear (6 suites per color space) in Unity 6000.0.67f1 on Windows x64 with Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. The analysis fixture adds an inactive skinned renderer after processor construction. It checks the shape count and audit trace, then checks that the temporary membership arrays were released.
+
+<details>
+<summary>Earlier versions and validation results</summary>
+
 ## 0.9.1
 
 The stable package matches 0.9.1-beta.5 in code, defaults, shaders and Unity asset GUIDs. Only the version and two release URLs changed in `package.json`. The Unity results below are from beta.5. The stable build was checked separately with the packaging, Python and .NET tests.
@@ -21,9 +28,6 @@ The fixture uses a previously built Windows avatar archive with 113 renderers, 9
 - Of 188 distinct Texture2D inputs, 138 remained directly reachable and 140 could be matched directly or by a 180° rotation. Of the 49 outputs, two matched rotation alone and 47 matched neither test. The comparison checks each texture against its own top mip in RGBA8. Half-tile shifts remain reversible. With different seeds, 22 of 49 output images and five of 17 processed main slots were identical.
 - The measured texture stage took 0.75 s and 0.69 s on the two enabled runs with stock shaders. These are individual observations on the reconstructed hierarchy. No SDK build time or performance gain can be inferred.
 - A Windows LZ4 comparison used only the 49 matched textures, with the same asset paths and GUIDs in each pair. On the final run, both sides reloaded with 93,848,432 bytes of mip data and verified all 553 mip levels byte for byte. Bundle sizes were 30,515,192 and 30,556,819 bytes (+41,627). An earlier pair differed by +31,603 bytes. This subset excludes materials, meshes and unmodified textures. Full-avatar download size and client memory usage remain unmeasured.
-
-<details>
-<summary>Earlier versions and validation results</summary>
 
 ## 0.9.1-beta.5
 

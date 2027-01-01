@@ -42,6 +42,10 @@ Once asset references and sibling order are final, vertex, bone and UV processin
 
 A non-variant material can start with a previously resolved, owned shader copy. Its properties are copied before saving and reapplied during reference rewriting. The first user, variants and retained shaders use the original copy path. Texture assignments use native material APIs and are read back after scale and offset updates.
 
+### Build-time work reuse
+
+- The analysis pass shares component, Animator and skinned renderer membership, including inactive children. It discards these arrays before writing assets. Exact mesh component types skip the initial clip search only. Asset copying and the SDK still traverse their references.
+
 ### Local build cache
 
 `AnalysisCache` stores two types of records under `Library/AvatarBuildObfuscator/AnalysisCache`. The Inspector toggle controls this project only. Disabling creates a local marker and stops reading and writing records. Clearing removes managed records for all three targets and preserves the toggle, reports and unrelated files. Removing Library resets the preference.
