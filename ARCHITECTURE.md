@@ -288,6 +288,8 @@ Starting with 0.8.0-beta.1, VPM's `legacyFolders` entry names the stable unitypa
 
 The component detects a VPM installation only when Unity reports an Embedded package at the exact project Packages path and the project `vpm-manifest.json` locks the same package version. Malformed or oversized lock data fails closed. For VPM, the component opens the ALCOM/VCC guide and disables its Git/unitypackage update controls; ALCOM/VCC owns updates and removal. The 0.7.0 archive itself is VPM-installable, but its older component UI predates this detection; the updated UI starts with 0.8.0-beta.1.
 
+With both empty-shape pruning and synchronized merging enabled, a group can disappear when all position, normal and tangent deltas cancel exactly at every frame. Different grids and scaled inputs are excluded. Rounded intermediate sums are rejected. Another surviving curve must cover the entire clip at each use to preserve event and exit timing.
+
 ## Profiles and saved presets
 
 The Inspector builds a field-level diff against its current serialized values. Preview and Apply use the same allowlist and change list. The selection lives on the editor instance. Applying is an undoable edit to the source component, just like changing its switches manually. Merely previewing and building never apply a profile.
