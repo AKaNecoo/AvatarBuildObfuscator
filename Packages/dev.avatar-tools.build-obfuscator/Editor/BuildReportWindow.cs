@@ -161,6 +161,9 @@ namespace AvatarTools.Obfuscation.Editor
                     summary.text += "\n" + T("减少静态配件渲染器", "Rigid renderers removed", "削減した固定レンダラー") + "  " + report.MergedRigidAccessories;
                 if (report.MergedSkinnedAccessories > 0)
                     summary.text += "\n" + T("减少蒙皮配件渲染器", "Skinned renderers removed", "削減したスキンレンダラー") + "  " + report.MergedSkinnedAccessories;
+                if (report.CompactedBonePalettes > 0)
+                    summary.text += "\n" + T("精简的骨骼表／减少槽位", "Compacted bone tables / slots removed", "整理したボーン表／削減項目") +
+                        "  " + report.CompactedBonePalettes + " / " + report.RemovedBoneEntries;
                 if (report.BakedConstantDrives > 0)
                     summary.text += "\n" + T("恒定形变／移除曲线", "Constant shapes / removed curves", "一定値の形状／削除したカーブ") +
                         "  " + report.BakedConstantDrives + " / " + report.RemovedConstantDriveCurves;

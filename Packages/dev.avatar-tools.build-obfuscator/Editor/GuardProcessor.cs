@@ -32,7 +32,8 @@ namespace AvatarTools.Obfuscation.Editor
         public HashSet<Transform> PreserveObjects;
         public HashSet<string> PreserveShapes;
         public HashSet<SkinnedMeshRenderer> Exclusions;
-        public bool ReorderBonePalette;
+        public bool ReorderBonePalette, CompactBonePalette;
+        internal bool ProcessBonePalettes => ReorderBonePalette || CompactBonePalette;
         public HashSet<Renderer> PreserveVertexOrder, ExcludeUv;
         public HashSet<SkinnedMeshRenderer> PreserveBonePalette;
 
@@ -73,6 +74,7 @@ namespace AvatarTools.Obfuscation.Editor
             RenameBones = component.renameBones;
             ReorderVertices = component.reorderMeshVertices;
             ReorderBonePalette = component.reorderBonePalette;
+            CompactBonePalette = component.compactBonePalette;
             PreserveVertexOrder = new HashSet<Renderer>(component.preserveVertexOrderRenderers ?? new Renderer[0]);
             PreserveBonePalette = new HashSet<SkinnedMeshRenderer>(component.preserveBonePaletteRenderers ?? new SkinnedMeshRenderer[0]);
             ExcludeUv = new HashSet<Renderer>(component.excludeUvRenderers ?? new Renderer[0]);
@@ -117,6 +119,7 @@ namespace AvatarTools.Obfuscation.Editor
         public string BuildFingerprint, AuditStage, PackageVersion, Mode;
         public string AvatarName, SourceAvatarId, CreatedUtc;
         public int ReorderedBonePalettes, RemappedBoneEntries, OutputObjects, OutputMaterials, OutputTextures, OutputMeshes;
+        public int CompactedBonePalettes, RemovedBoneEntries;
         public int NoticeMaterials, FingerprintMaterials, MetadataMismatches;
         public int NameCoverageVersion, NamedObjects, NamedResources, NamedShapeSlots;
         public int MappedObjects, MappedResources, MappedShapeSlots, SourceResourceReferences;
@@ -149,7 +152,8 @@ namespace AvatarTools.Obfuscation.Editor
             "，顺序变化对象 " + ReorderedGameObjects + "，复制对象 " + CopiedObjects +
             (BakedLayers > 0 ? "，静态图层合成 " + BakedLayers + "，独立引用已移除 " + DetachedLayers : "") +
             (ShapeHintHits + Bc7RejectionHits > 0 ? "，缓存命中（形变 / BC7）" + ShapeHintHits + " / " + Bc7RejectionHits : "") +
-            "，空形变移除 " + PrunedEmptyShapes + "，同步形变合并 " + MergedShapeGroups + " 组，减少 " + MergedShapePairs + " 个形变" + "，UV 变换网格 " + TransformedUvMeshes + "，骨骼索引表重排 " + ReorderedBonePalettes;
+            "，空形变移除 " + PrunedEmptyShapes + "，同步形变合并 " + MergedShapeGroups + " 组，减少 " + MergedShapePairs + " 个形变" + "，UV 变换网格 " + TransformedUvMeshes + "，骨骼索引表重排 " + ReorderedBonePalettes +
+            (CompactedBonePalettes > 0 ? "，精简骨骼索引表 " + CompactedBonePalettes + " 个，移除未引用索引 " + RemovedBoneEntries + " 项" : "");
         public void Note(string text) { if (!Notes.Contains(text)) Notes.Add(text); }
     }
 
@@ -173,6 +177,7 @@ namespace AvatarTools.Obfuscation.Editor
             new Dictionary<SkinnedMeshRenderer, Dictionary<string, string>>();
         private readonly List<ClipSite> clips = new List<ClipSite>();
         private readonly HashSet<SkinnedMeshRenderer> meshSwaps = new HashSet<SkinnedMeshRenderer>();
+        private readonly HashSet<Mesh> animatedMeshInputs = new HashSet<Mesh>();
         private bool hasAnimatedMeshReferences;
         private readonly HashSet<StateMachineBehaviour> behaviours = new HashSet<StateMachineBehaviour>();
         private readonly HashSet<RuntimeAnimatorController> controllers = new HashSet<RuntimeAnimatorController>();
@@ -246,7 +251,7 @@ namespace AvatarTools.Obfuscation.Editor
             report.NoticeEnabled = settings.EmbedNotice;
             report.FingerprintEnabled = settings.EmbedFingerprint;
             report.VertexPermutationEnabled = settings.ReorderVertices;
-            report.BonePaletteEnabled = settings.ReorderBonePalette;
+            report.BonePaletteEnabled = settings.ProcessBonePalettes;
             report.UvEnabled = settings.TransformUv || settings.LayoutUv;
             if (settings.EmptyTextureScope) report.Note("重点贴图保护：范围为空，跳过图层合成和 UV 处理");
             report.ShapeMergeEnabled = settings.MergeShapes;
@@ -317,6 +322,7 @@ namespace AvatarTools.Obfuscation.Editor
             TimeStage("analysis", () => {
                 if (settings.AuditBuild) BeginShapeAudit();
                 CollectUsage(); CollectMmdRenderers(); PlanParameterNames();
+                if (settings.ProcessBonePalettes) CaptureAmbiguousPalettes();
                 if (settings.ShuffleHierarchy) PlanSiblingOrder();
             });
             if (settings.MergeRigidAccessories || settings.MergeSkinnedAccessories)
@@ -348,11 +354,11 @@ namespace AvatarTools.Obfuscation.Editor
             foreach (var pair in objectNames) pair.Key.name = pair.Value;
             ApplyRebuiltAvatars();
             if (settings.ShuffleHierarchy) ApplySiblingOrder();
-            if (settings.ReorderVertices || settings.ReorderBonePalette || settings.TransformUv || settings.LayoutUv || settings.BakeLayers)
+            if (settings.ReorderVertices || settings.ProcessBonePalettes || settings.TransformUv || settings.LayoutUv || settings.BakeLayers)
             {
                 var index = new RendererIndex(root);
                 if (settings.ReorderVertices) TimeStage("vertex-order", () => ReorderMeshes(index));
-                if (settings.ReorderBonePalette) TimeStage("bone-palettes", () => ReorderBonePalettes(index));
+                if (settings.ProcessBonePalettes) TimeStage("bone-palettes", () => ReorderBonePalettes(index));
                 if (settings.TransformUv || settings.LayoutUv || settings.BakeLayers) TimeStage("uv-textures", () => TransformUvTextures(index));
             }
             TimeStage("metadata", () => EmbedBuildMetadata());
@@ -676,6 +682,9 @@ namespace AvatarTools.Obfuscation.Editor
                                 TrackVertexTarget(site.Root, binding.path, null);
                         }
                     }
+                    if (settings.ProcessBonePalettes && (binding.propertyName == "m_Bones" ||
+                        binding.propertyName.StartsWith("m_Bones.", StringComparison.Ordinal)))
+                        fixedPaletteUsers.UnionWith(ResolveRenderers(site.Root, binding.path));
                     if (binding.propertyName == "m_Mesh" || frames.Any(f => f.value is Mesh))
                     {
                         hasAnimatedMeshReferences = true;
@@ -684,9 +693,10 @@ namespace AvatarTools.Obfuscation.Editor
                             var target = binding.path.Length == 0 ? site.Root : site.Root.Find(binding.path);
                             if (target == null || AmbiguousShapePath(target)) unknownUvMeshTarget = true;
                             else uvMeshTargets.Add(target);
-                            foreach (var frame in frames)
-                                if (frame.value is Mesh replacement) uvMeshInputs.Add(replacement);
                         }
+                        if (settings.TransformUv || settings.ProcessBonePalettes)
+                            foreach (var frame in frames)
+                                if (frame.value is Mesh replacement) animatedMeshInputs.Add(replacement);
                         foreach (var renderer in ResolveRenderers(site.Root, binding.path)) meshSwaps.Add(renderer);
                     }
                 }
@@ -1124,7 +1134,7 @@ namespace AvatarTools.Obfuscation.Editor
             bool rewriteExpressions = parameterNames.Count != 0 &&
                 (original is VRCExpressionsMenu || original is VRCExpressionParameters);
             if (!settings.RenameAssets && !animationObject && !rewriteExpressions &&
-                !((settings.ReorderVertices || settings.TransformUv || settings.LayoutUv || settings.ReorderBonePalette && original is Mesh skinned && skinned.isReadable && skinned.bindposeCount >= 3) && original is Mesh) &&
+                !(original is Mesh mesh && (settings.ReorderVertices || settings.TransformUv || settings.LayoutUv || NeedsPaletteCopy(mesh))) &&
                 !((settings.EmbedNotice || settings.EmbedFingerprint || settings.TransformUv || settings.LayoutUv || settings.BakeLayers) && original is Material)) return original;
             if (original is Texture2D texture && (!texture.isReadable || IsCrunch(texture)))
             {

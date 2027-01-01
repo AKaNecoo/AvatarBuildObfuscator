@@ -58,6 +58,7 @@ namespace AvatarTools.Obfuscation
         public bool bakeConstantDrives;
         public bool mergeRigidAccessories;
         public bool mergeSkinnedAccessories;
+        public bool compactBonePalette;
         public bool mergeSynchronizedBlendShapes;
         public bool mergeProportionalBlendShapes;
         public AccessoryShapeSelection[] accessoryShapeSelections = new AccessoryShapeSelection[0];

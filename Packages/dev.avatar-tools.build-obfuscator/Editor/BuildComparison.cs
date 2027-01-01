@@ -120,6 +120,19 @@ namespace AvatarTools.Obfuscation.Editor
             return ids;
         }
 
+        // Before changing any indices, derive the expected multiset independently
+        // from the original influences. Untouched palettes keep the full check.
+        internal static void ExpectCompactedPalette(SkinnedMeshRenderer skin)
+        {
+            if (active?.capture == null) return;
+            var site = active.capture.Values.FirstOrDefault(s => s.renderer == skin);
+            if (site == null || !site.palette.SequenceEqual(Palette(skin))) return;
+            var indices = new HashSet<int> { 0 };
+            foreach (var influence in skin.sharedMesh.GetAllBoneWeights()) indices.Add(influence.boneIndex);
+            var bones = skin.bones;
+            site.palette = indices.Select(i => BoneId(bones[i])).OrderBy(id => id).ToArray();
+        }
+
         internal static void Capture(GameObject root)
         {
             if (active == null) return;

@@ -20,6 +20,7 @@ namespace AvatarTools.Obfuscation.Editor
             "bakeConstantDrives",
             "mergeRigidAccessories",
             "mergeSkinnedAccessories",
+            "compactBonePalette",
             "mergeProportionalBlendShapes", "renameAssets", "freezeUnusedBlendShapes",
             "renameDynamicBlendShapes", "allowMmdObfuscation", "shuffleBlendShapeOrder", "renameGameObjects", "renameMmdObjectNames", "shuffleGameObjectOrder",
             "renameParameters", "renameAnimatorInternals", "renameBones", "reorderMeshVertices", "reorderBonePalette"
@@ -74,6 +75,7 @@ namespace AvatarTools.Obfuscation.Editor
                 values["bakeConstantDrives"] = false;
                 values["mergeRigidAccessories"] = false;
                 values["mergeSkinnedAccessories"] = false;
+                values["compactBonePalette"] = false;
                 values["mergeProportionalBlendShapes"] = false;
                 foreach (var option in saved.options)
                     if (option != null && Allowed.Contains(option.property)) values[option.property] = option.enabled;
@@ -103,6 +105,7 @@ namespace AvatarTools.Obfuscation.Editor
                     values["bakeConstantDrives"] = false;
                     values["mergeRigidAccessories"] = false;
                     values["mergeSkinnedAccessories"] = false;
+                    values["compactBonePalette"] = false;
                     values["mergeSynchronizedBlendShapes"] = values["mergeProportionalBlendShapes"] = false;
                 }
             }
