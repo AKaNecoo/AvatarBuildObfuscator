@@ -151,7 +151,7 @@ namespace AvatarTools.Obfuscation.Editor
         }
 
         internal static void RecordShapeChanges(SkinnedMeshRenderer renderer, Dictionary<string, string> renamed,
-            string[] originals, Dictionary<int, List<int>> merges, Dictionary<int, float> scales)
+            string[] originals, Dictionary<int, List<int>> merges, Dictionary<int, float> scales, bool[] empty)
         {
             if (active?.capture == null) return;
             var site = active.capture.Values.FirstOrDefault(s => s.renderer == renderer);
@@ -159,6 +159,9 @@ namespace AvatarTools.Obfuscation.Editor
             foreach (var pair in renamed) site.shapes[pair.Key] = pair.Value;
             foreach (var pair in merges)
             {
+                // A cancelled group has no output weight to sample. Leave the
+                // priority slot available for the first live merged group.
+                if (empty[pair.Key]) continue;
                 var partners = pair.Value.Select(index => originals[index]).ToArray();
                 site.mergedPartners[originals[pair.Key]] = partners;
                 site.partnerScales[originals[pair.Key]] = pair.Value.Select(i =>

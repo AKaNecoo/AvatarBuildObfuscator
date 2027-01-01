@@ -80,9 +80,9 @@ namespace AvatarTools.Obfuscation.Editor
             }
         }
 
-        private bool CanScaleDrives(SkinnedMeshRenderer renderer, string[] names)
+        private bool HasSimpleShapeDrivers(SkinnedMeshRenderer renderer, string[] names)
         {
-            if (nativeShapes.ContainsKey(renderer) ||
+            if (unknownDriver || nativeShapes.ContainsKey(renderer) ||
                 renderer.GetComponent<Cloth>() != null || AmbiguousShapePath(renderer.transform)) return false;
             var descriptor = root.GetComponent<VRCAvatarDescriptor>();
             if (descriptor != null && (descriptor.VisemeSkinnedMesh == renderer ||

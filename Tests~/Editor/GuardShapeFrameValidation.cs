@@ -51,6 +51,7 @@ namespace AvatarTools.Obfuscation.Validation
             Run("Mixed grids exclude proportional leaders", () => FrameRatioOverlap(1f));
             Run("Mixed grids exclude proportional members", () => FrameRatioOverlap(.5f));
             ProportionalFrames();
+            CancellationFrames();
             Directory.CreateDirectory(Path.GetDirectoryName(output));
             var json = JsonUtility.ToJson(results, true);
             File.WriteAllText(output, json);

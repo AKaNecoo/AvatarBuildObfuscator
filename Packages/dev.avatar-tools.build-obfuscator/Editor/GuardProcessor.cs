@@ -831,6 +831,15 @@ namespace AvatarTools.Obfuscation.Editor
                 if (keepMmdTable) { empty = new bool[count]; merges = new Dictionary<int, List<int>>(); }
                 else PlanShapeReductions(renderer, source, names, weights, out empty, out merges, scales, mixedGrids);
                 var mergedAway = new HashSet<int>(merges.Values.SelectMany(group => group));
+                Vector3[] dv = null, dn = null, dt = null, ov = null, on = null, ot = null;
+                if (merges.Count != 0)
+                {
+                    dv = new Vector3[source.vertexCount]; dn = new Vector3[source.vertexCount]; dt = new Vector3[source.vertexCount];
+                    ov = new Vector3[source.vertexCount]; on = new Vector3[source.vertexCount]; ot = new Vector3[source.vertexCount];
+                    if (settings.PruneEmptyShapes)
+                        PruneCancelledGroups(renderer, source, names, weights, empty, merges, scales, mergedAway,
+                            (dv, dn, dt), (ov, on, ot));
+                }
                 var freeze = new bool[count];
                 var spans = new FrameSpan[count];
                 int extended = 0;
@@ -872,8 +881,7 @@ namespace AvatarTools.Obfuscation.Editor
                 // Zero-weight removals do not change the base mesh. In particular, avoid
                 // round-tripping packed position/normal/tangent streams through float arrays.
                 int[] baking = Enumerable.Range(0, count).Where(i => freeze[i] && weights[i] != 0f).ToArray();
-                Vector3[] dv = null, dn = null, dt = null;
-                if (baking.Length > 0 || retained.Length > 0)
+                if (dv == null && (baking.Length > 0 || retained.Length > 0))
                 {
                     dv = new Vector3[source.vertexCount];
                     dn = new Vector3[source.vertexCount];
@@ -898,13 +906,6 @@ namespace AvatarTools.Obfuscation.Editor
                     copy.vertices = vertices;
                     if (normals.Length == vertices.Length) copy.normals = normals;
                     if (tangents.Length == vertices.Length) copy.tangents = tangents;
-                }
-                Vector3[] ov = null, on = null, ot = null;
-                if (merges.Count != 0)
-                {
-                    ov = new Vector3[source.vertexCount];
-                    on = new Vector3[source.vertexCount];
-                    ot = new Vector3[source.vertexCount];
                 }
                 foreach (int i in retained)
                 {
@@ -952,7 +953,7 @@ namespace AvatarTools.Obfuscation.Editor
                     renderer.SetBlendShapeWeight(i, weights[retained[i]]);
                 }
                 shapeRenames[renderer] = renameMap;
-                BuildComparison.RecordShapeChanges(renderer, renameMap, names, merges, scales);
+                BuildComparison.RecordShapeChanges(renderer, renameMap, names, merges, scales, empty);
                 if (mergedAway.Count != 0 || empty.Any(x => x))
                 {
                     var removals = new Dictionary<string, ShapeRemoval>(StringComparer.Ordinal);
@@ -1254,7 +1255,9 @@ namespace AvatarTools.Obfuscation.Editor
                 clipSettings.additiveReferencePoseClip = (AnimationClip)CloneAsset(clipSettings.additiveReferencePoseClip, relativeRoot);
                 AnimationUtility.SetAnimationClipSettings(copy, clipSettings);
             }
-            var events = AnimationUtility.GetAnimationEvents(copy);
+            // Curve rewrites can temporarily clear the entire timeline. Always restore
+            // events (including those at the old last key) from the unedited clip.
+            var events = AnimationUtility.GetAnimationEvents(source);
             foreach (var evt in events) evt.objectReferenceParameter = CloneAsset(evt.objectReferenceParameter, relativeRoot);
             if (events.Length > 0) AnimationUtility.SetAnimationEvents(copy, events);
         }

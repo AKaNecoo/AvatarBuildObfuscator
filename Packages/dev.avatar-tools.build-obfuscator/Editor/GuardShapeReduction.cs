@@ -138,7 +138,7 @@ namespace AvatarTools.Obfuscation.Editor
 
             var blocked = new HashSet<string>(StringComparer.Ordinal);
             var drives = settings.MergeShapes && (scales != null || Enumerable.Range(0, shapeNames.Length).Any(i => mesh.GetBlendShapeFrameCount(i) > 1))
-                && CanScaleDrives(renderer, shapeNames)
+                && HasSimpleShapeDrivers(renderer, shapeNames)
                 ? new Dictionary<string, ScaledDrive>(StringComparer.Ordinal) : null;
             var signatures = ShapeDriveSignatures(curves, blocked, drives);
             for (int i = 0; i < empty.Length; i++) if (blocked.Contains(shapeNames[i])) empty[i] = false;
