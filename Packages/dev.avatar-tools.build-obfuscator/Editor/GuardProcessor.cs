@@ -22,6 +22,7 @@ namespace AvatarTools.Obfuscation.Editor
         public bool PreserveMmdCompatibility, RenameMmdObjectNames;
         public bool RandomizeEachBuild, AuditBuild, PruneEmptyShapes, EmbedNotice, EmbedFingerprint, TransformUv, LayoutUv, BakeLayers, MergeShapes, MergeProportional;
         internal readonly long TextureBudgetBytes;
+        public bool BakeConstantDrives;
         public string RightsHolder, RightsContact, UsageRestrictions;
         internal bool EmbedDelivery;
         internal string DeliveryCreator;
@@ -56,6 +57,7 @@ namespace AvatarTools.Obfuscation.Editor
             CaptureTextureScope(component);
             MergeShapes = component.mergeSynchronizedBlendShapes;
             MergeProportional = MergeShapes && component.mergeProportionalBlendShapes;
+            BakeConstantDrives = component.bakeConstantDrives;
             RightsHolder = component.rightsHolder;
             EmbedDelivery = component.embedDeliveryWatermark;
             DeliveryCreator = component.useRightsHolderForDelivery ? RightsHolder : component.deliveryCreator;
@@ -98,6 +100,7 @@ namespace AvatarTools.Obfuscation.Editor
         public int PrunedEmptyShapes, RemovedEmptyShapeCurves, MergedShapePairs, TransformedUvMeshes;
         public int MergedShapeGroups, RemovedMergedShapeCurves;
         public int ExtendedFrozenShapes, MultiFrameMerges, ProportionalMerges;
+        public int BakedConstantDrives, RemovedConstantDriveCurves;
         public int PreservedMmdRenderers, PreservedMmdShapeNames, RenamedMmdShapeNames;
         public int SelectedAccessoryShapes, RenamedAccessoryShapes;
         public int TransformedUvMaterials, TransformedUvTextures, DecodedUvTextures;
@@ -128,6 +131,7 @@ namespace AvatarTools.Obfuscation.Editor
         public List<GuardStageTiming> Timings = new List<GuardStageTiming>();
         public string Summary => "形变 " + ShapesBefore + " → " + ShapesAfter +
             "，烘焙/移除 " + FrozenShapes + "，形变改名 " + RenamedShapes +
+            (BakedConstantDrives > 0 ? "，恒定驱动烘焙/移除 " + BakedConstantDrives + "，移除对应曲线 " + RemovedConstantDriveCurves : "") +
             "，资源改名 " + RenamedAssets + "，对象改名 " + RenamedGameObjects +
             "，对象保留 " + PreservedGameObjects + "，路径改写 " + RewrittenPaths +
             "，参数改名 " + RenamedParameters + "，动画内部改名 " + RenamedAnimatorNames +
@@ -185,6 +189,8 @@ namespace AvatarTools.Obfuscation.Editor
             internal readonly EditorCurveBinding[] Objects;
             internal AnimationClip AdditivePose;
             internal bool Proxy;
+            internal bool BlockConstantDrives, AllowConstantDrives;
+            internal bool? NonShapeTiming;
             internal int PendingSites;
             internal ObjectReferenceKeyframe[][] UsageKeys;
 
@@ -280,7 +286,7 @@ namespace AvatarTools.Obfuscation.Editor
                 throw new InvalidOperationException("Avatar Guard accepts a build copy, not a prefab asset.");
             bindingsByClip = new Dictionary<AnimationClip, SourceBindings>();
             try { return RunBuildPass(); }
-            finally { bindingsByClip = null; buildCache = null; ClearAnalysisIndex(); }
+            finally { bindingsByClip = null; constantDriveBindings = null; buildCache = null; ClearAnalysisIndex(); }
         }
 
         // Only share membership during the read-only analysis. Import preparation,
@@ -309,14 +315,16 @@ namespace AvatarTools.Obfuscation.Editor
             });
             var skins = AnalysisSkins;
             ClearAnalysisIndex();
+            bool processShapes = settings.FreezeShapes || settings.RenameShapes || settings.ShuffleShapes ||
+                settings.PruneEmptyShapes || settings.MergeShapes || settings.BakeConstantDrives;
             TimeStage("blendshapes", () => {
-                if (settings.FreezeShapes || settings.RenameShapes || settings.ShuffleShapes || settings.PruneEmptyShapes || settings.MergeShapes) ProcessShapes(skins);
+                if (processShapes) ProcessShapes(skins);
                 else foreach (var r in skins)
                     if (r.sharedMesh != null) report.ShapesBefore += r.sharedMesh.blendShapeCount;
             });
             if (settings.AuditBuild) FinishShapeAudit();
             shapeCurves.Clear();
-            if (!settings.FreezeShapes && !settings.RenameShapes && !settings.ShuffleShapes && !settings.PruneEmptyShapes && !settings.MergeShapes) report.ShapesAfter = report.ShapesBefore;
+            if (!processShapes) report.ShapesAfter = report.ShapesBefore;
             if (settings.RenameHierarchy) TimeStage("hierarchy-plan", PlanHierarchy);
             else report.PreservedGameObjects = root.GetComponentsInChildren<Transform>(true).Length;
             TimeStage("asset-references", RewriteComponentAssets);
@@ -606,12 +614,21 @@ namespace AvatarTools.Obfuscation.Editor
                         {
                             var value = property.objectReferenceValue;
                             if (value is AnimationClip clip)
+                            {
                                 AddClip(clip, component is Animator a ? a.transform : root.transform, sites);
+                                if (settings.BakeConstantDrives && clip != null) ReadBindings(clip).BlockConstantDrives = true;
+                            }
                             else if (value is RuntimeAnimatorController controller)
+                            {
                                 addController(controller, component is Animator a2 ? a2.transform : root.transform);
+                                if (settings.BakeConstantDrives && controller != null && !(component is Animator) && component != descriptor)
+                                    foreach (var motion in controllerClips[controller])
+                                        if (motion != null) ReadBindings(motion).BlockConstantDrives = true;
+                            }
                         }
                 }
             }
+            if (settings.BakeConstantDrives && !unknownDriver) AnalyzeConstantDriveSources(descriptor);
             if (unknownDriver && settings.HasSubtreeOverrides)
                 report.Note("未知驱动：按子树模式保留或处理形变和层级；共享资源、全局参数与控制器保守优先，激进子树可能影响外部联动");
             else if (unknownDriver) report.Note(settings.GlobalMode == ProtectionMode.Conservative
@@ -671,7 +688,13 @@ namespace AvatarTools.Obfuscation.Editor
             bool firstUse = bindings.PendingSites++ == 0;
             if (firstUse)
             {
-                bindings.AdditivePose = AnimationUtility.GetAnimationClipSettings(clip).additiveReferencePoseClip;
+                var clipSettings = AnimationUtility.GetAnimationClipSettings(clip);
+                bindings.AdditivePose = clipSettings.additiveReferencePoseClip;
+                if (settings.BakeConstantDrives && (clipSettings.hasAdditiveReferencePose || bindings.AdditivePose != null))
+                {
+                    bindings.BlockConstantDrives = true;
+                    if (bindings.AdditivePose != null) ReadBindings(bindings.AdditivePose).BlockConstantDrives = true;
+                }
                 bindings.Proxy = IsProxy(clip);
                 ClipSettingsReads++;
             }
@@ -842,6 +865,8 @@ namespace AvatarTools.Obfuscation.Editor
                 }
                 var freeze = new bool[count];
                 var spans = new FrameSpan[count];
+                var constants = !keepMmdTable && settings.BakeConstantDrives
+                    ? PlanConstantDrives(renderer, source, names, weights, empty, merges, mergedAway, spans) : null;
                 int extended = 0;
                 bool allowExtended = !keepMmdTable && settings.FreezeShapes && !unknownDriver &&
                     !AmbiguousShapePath(renderer.transform) && FloatBakeStreams(source);
@@ -856,7 +881,12 @@ namespace AvatarTools.Obfuscation.Editor
                         settings.ModeFor(renderer) == ProtectionMode.Conservative && CompatibilityShape(name);
                     bool driven = animated.TryGetValue(renderer, out var used) && used.Contains(name) ||
                         nativeShapes.TryGetValue(renderer, out var native) && native.Contains(name);
-                    if (!keepMmdTable && settings.FreezeShapes && !preserve && !driven && !empty[i] && !mergedAway.Contains(i))
+                    if (constants != null && constants.Contains(name))
+                    {
+                        freeze[i] = true;
+                        if (!StandardFrame(source, i)) extended++;
+                    }
+                    else if (!keepMmdTable && settings.FreezeShapes && !preserve && !driven && !empty[i] && !mergedAway.Contains(i))
                     {
                         bool standard = StandardFrame(source, i);
                         freeze[i] = (standard || (allowExtended && !PotentialFaceDrive(name))) &&
@@ -954,6 +984,7 @@ namespace AvatarTools.Obfuscation.Editor
                 }
                 shapeRenames[renderer] = renameMap;
                 BuildComparison.RecordShapeChanges(renderer, renameMap, names, merges, scales, empty);
+                if (constants != null && constants.Count != 0) CommitConstantDrives(renderer, constants);
                 if (mergedAway.Count != 0 || empty.Any(x => x))
                 {
                     var removals = new Dictionary<string, ShapeRemoval>(StringComparer.Ordinal);
@@ -1222,8 +1253,13 @@ namespace AvatarTools.Obfuscation.Editor
             var newBindings = new List<EditorCurveBinding>();
             var curves = new List<AnimationCurve>();
             var bindings = ReadBindings(source);
+            bool removedConstant = false;
             foreach (var binding in bindings.Floats)
             {
+                if (RemoveConstantDriveBinding(source, relativeRoot, binding))
+                {
+                    oldBindings.Add(binding); removedConstant = true; continue;
+                }
                 if (RemoveShapeBinding(binding, relativeRoot)) { oldBindings.Add(binding); continue; }
                 var mapped = MapBinding(binding, relativeRoot);
                 if (mapped.propertyName == binding.propertyName && mapped.path == binding.path) continue;
@@ -1249,14 +1285,13 @@ namespace AvatarTools.Obfuscation.Editor
                 AnimationUtility.SetObjectReferenceCurves(copy, objectBindings, new ObjectReferenceKeyframe[objectBindings.Length][]);
                 AnimationUtility.SetObjectReferenceCurves(copy, mappedObjectBindings, objectCurves);
             }
-            var clipSettings = AnimationUtility.GetAnimationClipSettings(copy);
+            // Deleting then re-adding mapped bindings temporarily changes clip length.
+            // Restore source timing and events even if the intermediate clip was empty.
+            var clipSettings = AnimationUtility.GetAnimationClipSettings(removedConstant ? source : copy);
             if (clipSettings.additiveReferencePoseClip != null)
-            {
                 clipSettings.additiveReferencePoseClip = (AnimationClip)CloneAsset(clipSettings.additiveReferencePoseClip, relativeRoot);
+            if (removedConstant || clipSettings.additiveReferencePoseClip != null)
                 AnimationUtility.SetAnimationClipSettings(copy, clipSettings);
-            }
-            // Curve rewrites can temporarily clear the entire timeline. Always restore
-            // events (including those at the old last key) from the unedited clip.
             var events = AnimationUtility.GetAnimationEvents(source);
             foreach (var evt in events) evt.objectReferenceParameter = CloneAsset(evt.objectReferenceParameter, relativeRoot);
             if (events.Length > 0) AnimationUtility.SetAnimationEvents(copy, events);

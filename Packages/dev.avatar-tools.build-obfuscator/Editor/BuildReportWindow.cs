@@ -157,6 +157,9 @@ namespace AvatarTools.Obfuscation.Editor
                         "Of these: nonstandard frames baked away / multi-frame merges / proportional merges",
                         "内訳：非標準フレームのベイク削除／複数フレームの統合削減／比例統合の削減") + ": " +
                         report.ExtendedFrozenShapes + " / " + report.MultiFrameMerges + " / " + report.ProportionalMerges;
+                if (report.BakedConstantDrives > 0)
+                    summary.text += "\n" + T("恒定形变／移除曲线", "Constant shapes / removed curves", "一定値の形状／削除したカーブ") +
+                        "  " + report.BakedConstantDrives + " / " + report.RemovedConstantDriveCurves;
             }
             if (report.GeneratedCrunchCopies > 0)
                 summary.text += "\n" + T("NDMF Crunch 贴图独立副本", "Independent NDMF Crunch copies", "NDMF Crunch テクスチャの独立コピー") +

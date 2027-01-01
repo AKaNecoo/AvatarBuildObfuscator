@@ -110,6 +110,8 @@ namespace AvatarTools.Obfuscation.Editor
                 "Move mesh UVs and textures together first. If that fails and rotation is also enabled, eligible repeating lilToon maps can rotate with a half-tile shift compensated in the material. Check seams and distant views.",
                 "まずメッシュの UV と画像を同時に移動します。移動できず回転も有効な場合、対応する lilToon の繰り返し画像を回転しながら半タイルずらし、マテリアル側で補正します。継ぎ目と遠景を確認してください。" } },
             { "experimentalUvTransform", new[] { "UV 与贴图旋转（实验）", "UV / texture rotation (experimental)", "UV・テクスチャ回転（実験）" } },
+            { "bakeConstantDrives", new[] { "烘焙恒定动画形变（实验）", "Bake constant animated shapes", "一定値のアニメーション形状をベイク" } },
+            { "bakeConstantDrives.tip", new[] { "仅处理默认权重和所有可验证曲线完全一致的形态键。面捕等外部驱动请手动保留。", "Bake shapes whose known curves always match their default weight. Preserve any externally driven shapes manually.", "初期ウェイトと既知の全カーブが常に一致する形状をベイクします。外部入力を使う形状は保持してください。" } },
             { "mergeSynchronizedBlendShapes", new[] { "合并完全同步的动态形变（实验）", "Merge identically driven shapes", "完全に同期した動的形状を統合" } },
             { "mergeProportionalBlendShapes", new[] { "同时合并等比例形变（实验）", "Include proportional shapes", "比例する形状も統合" } },
             { "proportionalHelp", new[] { "仅合并初始权重与全部已知动画始终保持 2:1 至 100:1 之间固定整数比例的标准单帧形变。外部驱动可能无法识别，请将相关形变加入保留列表。", "Only standard single-frame shapes with a fixed integer ratio from 2:1 to 100:1 at rest and throughout all known clips qualify. Add externally driven shapes to the preserve list.", "初期ウェイトと既知の全アニメーションで 2:1 から 100:1 までの一定の整数比を保つ標準の単一フレーム形状のみが対象です。外部から制御する形状は保持リストに追加してください。" } },

@@ -44,6 +44,7 @@ namespace AvatarTools.Obfuscation.Editor
             foreach (var binding in bindings.Floats)
             {
                 TrackVertexIdCurve(site.Root, binding);
+                if (settings.BakeConstantDrives) CheckIndexedShapeDriver(site.Root, binding);
                 if (!IsShapeBinding(binding)) continue;
                 string name = binding.propertyName.Substring(11);
                 var targets = ResolveRenderers(site.Root, binding.path);
@@ -53,7 +54,7 @@ namespace AvatarTools.Obfuscation.Editor
                     Mark(animated, renderer, name);
                     if (settings.AuditBuild) TraceShapeCurve(renderer, name, siteIndex, proxy, ambiguous);
                     if (proxy) Mark(fixedShapeNames, renderer, name);
-                    if (unknownDriver || (!settings.PruneEmptyShapes && !settings.MergeShapes)) continue;
+                    if (unknownDriver || (!settings.PruneEmptyShapes && !settings.MergeShapes && !settings.BakeConstantDrives)) continue;
                     if (!shapeCurves.TryGetValue(renderer, out var list))
                         shapeCurves.Add(renderer, list = new List<ShapeCurve>());
                     list.Add(new ShapeCurve { Site = siteIndex, Binding = binding, Name = name, Ambiguous = ambiguous || proxy });

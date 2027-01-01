@@ -55,6 +55,7 @@ namespace AvatarTools.Obfuscation
         public bool limitTextureProtection;
         public Renderer[] textureProtectionRenderers = new Renderer[0];
         public Material[] textureProtectionMaterials = new Material[0];
+        public bool bakeConstantDrives;
         public bool mergeSynchronizedBlendShapes;
         public bool mergeProportionalBlendShapes;
         public AccessoryShapeSelection[] accessoryShapeSelections = new AccessoryShapeSelection[0];
