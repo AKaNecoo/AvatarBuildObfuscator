@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.3-beta.1 — 2027-01-01
+
+- Merge eligible synchronized BlendShapes across different intermediate frame weights while retaining their breakpoints.
+
 ## 0.9.2 — 2027-01-01
 
 - Reuse hierarchy, animation and shader analysis during a build. Recheck the last nonzero frame and vertex first on large BlendShapes.
