@@ -118,6 +118,8 @@ namespace AvatarTools.Obfuscation.Editor
             { "mergeSkinnedAccessories.tip", new[] { "仅处理骨骼和绑定矩阵一致、没有形态键的部分蒙皮配件。请检查姿势和换装。", "Only compatible parts with matching bones and bind poses and no BlendShapes qualify. Test poses and outfit changes.", "ボーンとバインドポーズが一致し、BlendShape のないパーツのみが対象です。ポーズと着せ替えをご確認ください。" } },
             { "compactBonePalette", new[] { "精简蒙皮骨骼索引表（实验）", "Compact skin bone tables", "スキンのボーン表を整理" } },
             { "compactBonePalette.tip", new[] { "仅移除未被权重表引用的槽位，首项和层级骨骼保留。可与索引表重排分别使用。", "Drop unused slots while retaining slot zero and all hierarchy bones. Shuffling is independent.", "未参照の項目だけを削除し、先頭と階層上のボーンを保持します。並べ替えとは個別に設定できます。" } },
+            { "reorderAnimator", new[] { "重排 Animator 内部结构（实验）", "Reorder Animator graphs", "Animator 内の並べ替え" } },
+            { "reorderAnimator.tip", new[] { "调整副本内状态与子状态机的位置和部分排列。请验证手势、换装和其他外部联动。", "Move and reorder eligible states and sub-state machines on copies. Check gestures, outfits and external controls.", "コピー上でステートとサブステートマシンの配置や順序を変更します。ジェスチャー、着せ替え、外部連携をご確認ください。" } },
             { "mergeSynchronizedBlendShapes", new[] { "合并完全同步的动态形变（实验）", "Merge identically driven shapes", "完全に同期した動的形状を統合" } },
             { "mergeProportionalBlendShapes", new[] { "同时合并等比例形变（实验）", "Include proportional shapes", "比例する形状も統合" } },
             { "proportionalHelp", new[] { "仅合并初始权重与全部已知动画始终保持 2:1 至 100:1 之间固定整数比例的标准单帧形变。外部驱动可能无法识别，请将相关形变加入保留列表。", "Only standard single-frame shapes with a fixed integer ratio from 2:1 to 100:1 at rest and throughout all known clips qualify. Add externally driven shapes to the preserve list.", "初期ウェイトと既知の全アニメーションで 2:1 から 100:1 までの一定の整数比を保つ標準の単一フレーム形状のみが対象です。外部から制御する形状は保持リストに追加してください。" } },

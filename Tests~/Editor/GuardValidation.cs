@@ -99,6 +99,7 @@ namespace AvatarTools.Obfuscation.Validation
             Run("Persistent controller and BlendTree stay unchanged after forced save", PersistentGraph);
             Run("Synced layer motion and behaviour overrides survive deep copy", SyncedLayers);
             Run("AnimatorOverrideController survives and rewrites override clip", OverrideController);
+            AnimatorOrderTests();
             Run("Constant animation curves remain dynamic", ConstantCurve);
             Run("Manual preserve and renderer exclusion", ManualPreserve);
             Run("Animated mesh swaps retain shapes and copy object curves", MeshSwap);

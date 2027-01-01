@@ -289,6 +289,7 @@ namespace AvatarTools.Obfuscation.Editor
                 Field("mergeRigidAccessories");
                 Field("mergeSkinnedAccessories");
                 Field("compactBonePalette");
+                Field("reorderAnimator");
                 DrawAccessoryShapes();
                 Help("experimentsHelp", MessageType.Warning);
             }

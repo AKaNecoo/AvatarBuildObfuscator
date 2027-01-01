@@ -148,6 +148,9 @@ namespace AvatarTools.Obfuscation.Editor
                         { layer.name = NewName(); report.RenamedAnimatorNames++; }
                     controller.layers = layers;
                 }
+                // The graph has been deep-copied. Do this before a containing
+                // AnimatorOverrideController binds its copied clip keys.
+                if (settings.ReorderAnimator) ReorderAnimatorController(controller);
             }
             if (copy is AnimatorState state)
             {

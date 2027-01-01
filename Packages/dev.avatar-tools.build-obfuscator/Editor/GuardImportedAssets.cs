@@ -405,7 +405,7 @@ namespace AvatarTools.Obfuscation.Editor
 
         private void FinishSdkPass(bool publish, Func<string> displayName)
         {
-            bool refresh = settings.RenameAssets || settings.RenameAnimatorInternals || parameterNames.Count != 0;
+            bool refresh = settings.RenameAssets || settings.RenameAnimatorInternals || settings.ReorderAnimator || parameterNames.Count != 0;
             if (refresh)
             {
                 sdkResourceCompletion = true;

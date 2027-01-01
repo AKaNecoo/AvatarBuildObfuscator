@@ -25,6 +25,7 @@ namespace AvatarTools.Obfuscation.Editor
         public bool BakeConstantDrives;
         public bool MergeRigidAccessories;
         public bool MergeSkinnedAccessories;
+        public bool ReorderAnimator;
         public string RightsHolder, RightsContact, UsageRestrictions;
         internal bool EmbedDelivery;
         internal string DeliveryCreator;
@@ -63,6 +64,7 @@ namespace AvatarTools.Obfuscation.Editor
             BakeConstantDrives = component.bakeConstantDrives;
             MergeRigidAccessories = component.mergeRigidAccessories;
             MergeSkinnedAccessories = component.mergeSkinnedAccessories;
+            ReorderAnimator = component.reorderAnimator;
             RightsHolder = component.rightsHolder;
             EmbedDelivery = component.embedDeliveryWatermark;
             DeliveryCreator = component.useRightsHolderForDelivery ? RightsHolder : component.deliveryCreator;
