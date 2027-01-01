@@ -1,5 +1,9 @@
 # Testing and validation
 
+## 0.9.3-beta.2
+
+The unpacked VPM candidate passed 256 tests in Linear (6 suites per color space) in Unity 6000.0.67f1 on Windows x64 with Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. Checks include three-key curves and intermediate poses, the upper limit, ratios that match only after rounding, mismatched tangents, and independent clips. The opt-in remains off by default.
+
 ## 0.9.3-beta.1
 
 The unpacked VPM candidate passed 312 tests in Linear (6 suites per color space) in Unity 6000.0.67f1 on Windows x64 with Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. Multi-frame checks compare positions, normals and tangents at the original and intermediate weights. They also cover differing end weights, excessive frame counts and proportional groups. No client upload was performed.

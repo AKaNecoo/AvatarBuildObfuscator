@@ -85,7 +85,7 @@ Use `#beta` for test releases.
 - **Local build cache** is on by default. On repeat builds, ABO rechecks known nonzero vertices on large meshes and skips BC7 recompression when the same input previously failed the quality check. Disable or clear the cache for this project in the component.
 - **Performance update** Reduce repeated mesh and animation scans, accelerate texture rotation and batch saves of generated assets during SDK completion. Actual timings depend on the avatar and import settings.
 - Experimental **UV/texture rotation** and **synchronized-shape merging** default off. Eligible lilToon second and third layers, Poiyomi alpha masks and detail maps can rotate independently. Both shaders also support selected static emission maps and masks, even when the main texture stays unchanged. See the [compatibility matrix](ARCHITECTURE.md#exact-pruning-and-experimental-transforms) for supported configurations.
-- Eligible fixed multi-frame shapes can be baked. Synchronized shapes can have different intermediate frames if all end at 100 with matching initial weights and known curves. Optionally enable **Include proportional shapes** for standard single-frame shapes that maintain a 2:1 or 4:1 ratio. Add externally driven shapes to the preserve list.
+- Eligible fixed multi-frame shapes can be baked. Synchronized shapes can have different intermediate frames if all end at 100 with matching initial weights and known curves. Optionally enable **Include proportional shapes** for standard single-frame shapes that maintain a fixed integer ratio from 2:1 to 100:1. Add externally driven shapes to the preserve list.
 
 </details>
 
