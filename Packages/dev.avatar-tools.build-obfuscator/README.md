@@ -36,7 +36,7 @@ VRChat Avatar 构建时混淆工具，自动处理 NDMF 构建副本，不覆盖
 
 **形变处理** 支持烘焙符合条件的固定多帧形态键。末帧权重为 100，初始权重和全部已知曲线一致时，部分中间帧权重不同的形态键也可同步合并。另可勾选“同时合并等比例形变”，处理初始权重与全部已知动画始终保持 2:1 至 100:1 之间固定整数比例的标准单帧形态键。两项合并默认关闭。请手动保留外部驱动的形态键。 同时开启空形变清理与同步合并，还可移除逐帧完全抵消且不影响动画时长的形态键组。
 
-实验性的**合并同组静态配件**仅处理同级、变换和边界相同、共用内置不透明 Unlit 材质的部分配件。物体层级保留。
+实验性的**合并同组静态配件**仅处理同级、变换和边界相同、共用内置不透明 Unlit 材质的部分配件。物体层级保留。 **合并同组蒙皮配件**还要求骨骼与绑定矩阵匹配，带形态键的配件会保留。
 
 可单独开启**烘焙恒定动画形变**，把默认值和所有已知动画始终一致的部分调整烘焙到网格。外部驱动需手动保留。
 
@@ -97,7 +97,7 @@ Supports per-build randomization, zero-delta pruning, local audits, authorizatio
 
 **BlendShapes** can be baked at a fixed pose even with multiple frames. Synchronized shapes can have different intermediate frames if all end at 100 with matching initial weights and known curves. Enable **Include proportional shapes** for standard single-frame shapes that maintain a fixed integer ratio from 2:1 to 100:1 at rest and across all known clips. Both merge options default off. Preserve externally driven shapes manually. Enable empty-shape cleanup with synchronized merging to remove groups that cancel exactly without shortening any clip.
 
-**Merge rigid accessories** joins eligible sibling parts with identical transforms, bounds and a shared opaque built-in Unlit material. The objects stay in the hierarchy.
+**Merge rigid accessories** joins eligible sibling parts with identical transforms, bounds and a shared opaque built-in Unlit material. The objects stay in the hierarchy. **Merge skinned accessories** additionally requires matching bones and bind poses. Parts with BlendShapes stay separate.
 
 **Bake constant animated shapes** can fold an adjustment into the mesh when every known curve stays at the default value. Preserve any externally driven shapes.
 
@@ -158,7 +158,7 @@ VRChat アバターのビルド時難読化ツールです。NDMF がコピー�
 
 **BlendShape の処理** では、条件を満たす固定の複数フレーム形状もベイクできます。最終フレームが 100 で、初期ウェイトと既知の全カーブが一致すれば、中間フレームの異なる形状も条件に応じて統合できます。さらに「比例する形状も統合」を有効にすると、初期状態と既知の全クリップで比率が 2:1 から 100:1 までの一定の整数比となる標準の単一フレーム形状も対象になります。統合はどちらも既定で無効です。外部から制御する形状は保持リストに追加してください。 空形状の削除を併用すると、完全に相殺し合う形状も、クリップの長さを保てる場合に削除できます。
 
-**固定アクセサリーの統合** は、同じ親、変換、境界、不透明な組み込み Unlit マテリアルを共有する一部のパーツに対応します。階層は維持します。
+**固定アクセサリーの統合** は、同じ親、変換、境界、不透明な組み込み Unlit マテリアルを共有する一部のパーツに対応します。階層は維持します。 **スキン付きアクセサリーの統合** にはボーンとバインドポーズの一致も必要です。BlendShape のあるパーツは保持します。
 
 **一定値のアニメーション形状をベイク** では、既知の全カーブが常に初期値と一致する調整をメッシュに反映できます。外部入力を使う形状は保持してください。
 

@@ -294,6 +294,8 @@ With both empty-shape pruning and synchronized merging enabled, a group can disa
 
 **Merge rigid accessories** is off by default. Only static sibling leaves with matching transforms, bounds, renderer settings, mode and one shared opaque built-in Unlit/Color or Unlit/Texture material qualify. The pass excludes independent animation and referenced objects. Geometry must fit 65,535 vertices and 1,048,576 indices. It preserves the original GameObjects, joins geometry on an owned copy, then removes redundant renderer and filter components. Comparison uses registered member ranges to check each source against its corresponding output, including a vertex permutation.
 
+**Merge skinned accessories** is a separate opt-in with the same material, transform and visibility requirements as rigid merging. It rejects shapes, cloth and incompatible bounds or skinning. Palette orders may differ when slot zero, bone identities and their bind poses agree. Staging verifies variable-length weights, vertex data and triangle indices before swapping meshes.
+
 ## Profiles and saved presets
 
 The Inspector builds a field-level diff against its current serialized values. Preview and Apply use the same allowlist and change list. The selection lives on the editor instance. Applying is an undoable edit to the source component, just like changing its switches manually. Merely previewing and building never apply a profile.

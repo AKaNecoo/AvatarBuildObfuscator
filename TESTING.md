@@ -1,5 +1,9 @@
 # Testing and validation
 
+## 0.9.3-beta.6
+
+The unpacked VPM candidate passed 239 tests in Linear (6 suites per color space) in Unity 6000.0.67f1 on Windows x64 with Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. Tests cover variable-length weights, multiple poses, bone permutation, differing bind poses, animation references, invalid inputs and a rejected save. Comparison checks also inject damaged skinning data.
+
 ## 0.9.3-beta.5
 
 The unpacked VPM candidate passed 202 tests in Linear (6 suites per color space) in Unity 6000.0.67f1 on Windows x64 with Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. Rigid accessory fixtures cover shared inputs, packed vertex data, parent switches and independent animations. The comparison fixtures check registered merges and deliberate geometry or material changes. Results apply to the tested opaque Unlit cases.
