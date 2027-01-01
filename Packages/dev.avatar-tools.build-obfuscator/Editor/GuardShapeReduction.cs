@@ -200,7 +200,7 @@ namespace AvatarTools.Obfuscation.Editor
                 if (curve == null) { blocked.Add(item.Name); continue; }
                 if (!settings.MergeShapes) continue;
                 // AnimationCurve.keys copies every key. Use one snapshot for validation
-                // and all three signatures, retaining each site's separate identity.
+                // and both exact and proportional comparisons at each clip site.
                 var keys = curve.keys;
                 if (drives != null)
                 {
@@ -213,7 +213,7 @@ namespace AvatarTools.Obfuscation.Editor
             return signatures.ToDictionary(x => x.Key, x => x.Value.ToString(), StringComparer.Ordinal);
         }
 
-        private static string CurveFingerprint(AnimationCurve curve, Keyframe[] keys, int factor = 1)
+        private static string CurveFingerprint(AnimationCurve curve, Keyframe[] keys)
         {
             using (var stream = new MemoryStream())
             using (var writer = new BinaryWriter(stream))
@@ -222,7 +222,7 @@ namespace AvatarTools.Obfuscation.Editor
                 writer.Write((int)curve.preWrapMode); writer.Write((int)curve.postWrapMode);
                 foreach (var key in keys)
                 {
-                    writer.Write(key.time); writer.Write(key.value * factor); writer.Write(key.inTangent * factor); writer.Write(key.outTangent * factor);
+                    writer.Write(key.time); writer.Write(key.value); writer.Write(key.inTangent); writer.Write(key.outTangent);
                     writer.Write(key.inWeight); writer.Write(key.outWeight); writer.Write((int)key.weightedMode);
                 }
                 writer.Flush(); return Convert.ToBase64String(sha.ComputeHash(stream.GetBuffer(), 0, (int)stream.Length));
