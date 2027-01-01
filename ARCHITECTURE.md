@@ -290,6 +290,8 @@ The component detects a VPM installation only when Unity reports an Embedded pac
 
 With both empty-shape pruning and synchronized merging enabled, a group can disappear when all position, normal and tangent deltas cancel exactly at every frame. Different grids and scaled inputs are excluded. Rounded intermediate sums are rejected. Another surviving curve must cover the entire clip at each use to preserve event and exit timing.
 
+**Bake constant animated shapes** is independent of unused-shape baking. It requires a constant value equal to the renderer default, flat tangents, a supported frame range and another retained curve covering the entire clip. Blends, additive or masked layers, unresolved controllers, indexed drivers and external facial contracts are excluded. Old saved presets leave the new experiment off.
+
 ## Profiles and saved presets
 
 The Inspector builds a field-level diff against its current serialized values. Preview and Apply use the same allowlist and change list. The selection lives on the editor instance. Applying is an undoable edit to the source component, just like changing its switches manually. Merely previewing and building never apply a profile.

@@ -1,5 +1,9 @@
 # Testing and validation
 
+## 0.9.3-beta.4
+
+The constant-drive suite covers multi-frame interpolation, default weights, shared clips, timing, events and exclusions for facial or unverified drives. Runtime and external inputs still need manual testing.
+
 ## 0.9.3-beta.3
 
 The unpacked VPM candidate passed 256 tests in Linear (5 suites per color space) in Unity 6000.0.67f1 on Windows x64 with Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. Checks cover exact and partial cancellation, normal and tangent residuals, clip length, events, transitions and insufficient timing evidence.
