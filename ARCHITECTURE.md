@@ -62,11 +62,13 @@ A non-variant material can start with a previously resolved, owned shader copy. 
 
 - On little-endian hosts, complete blocks use word operations. A mip with at least 262,144 blocks and at least four logical processors can use up to four workers. Only private byte arrays are touched off the main thread. Partial blocks and within-block shifts keep the scalar selector logic.
 
+- Dependency traversal skips the built-in skin bone and weight tables and numeric animation curve tables. Object curves, events, additive references, unknown data and custom arrays are still traversed. During SDK completion, multiple dirty output files share one asset-editing scope. Only owned assets are saved and the scope closes in a finally block.
+
 ### Local build cache
 
 `AnalysisCache` stores two types of records under `Library/AvatarBuildObfuscator/AnalysisCache`. The Inspector toggle controls this project only. Disabling creates a local marker and stops reading and writing records. Clearing removes managed records for all three targets and preserves the toggle, reports and unrelated files. Removing Library resets the preference.
 
-- Empty-shape pruning reads the current position, normal and tangent deltas. For 4,096 or more vertices, at least 65,536 vertex/shape pairs and at most 2,048 shapes, a long scan can trigger a layout lookup. The first nonzero vertex index for a shape can prove that the current frame still contributes. A zero delta, invalid index or miss falls back to the ordinary scan. Removal still requires every frame to pass the full zero test and the usual protection checks. Generated meshes with the same layout can safely share hints.
+- Empty-shape pruning reads the current position, normal and tangent deltas. For 4,096 or more vertices, at least 65,536 vertex/shape pairs and at most 2,048 shapes, a long scan can trigger a layout lookup. A stored frame and vertex location can identify a current contribution. A zero delta, invalid location or miss falls back to scanning the live data. Removal still requires every frame to pass the full zero test and the usual protection checks. Generated meshes with the same layout can safely share hints.
 - The experimental material path hashes every rotated RGBA mip before BC7 compression. Only a completed check exceeding the per-channel tolerance is recorded. An exact input match retains that sampling group without recompression. Successful outputs, transient errors and streaming failures are never persisted. Pixel readback and eligibility checks still run.
 - Keys include a processing revision, Unity version, active build target and available asset dependency hashes. Shape keys include vertex count, names and frame counts. BC7 keys also include dimensions, format, mip count, color space, device and driver, readback and sampling shader dependencies. Change the processing revision when the meaning of either record changes.
 
