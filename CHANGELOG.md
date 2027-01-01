@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.3-beta.6 — 2027-01-01
+
+- Optionally merge compatible skinned accessories, including parts with different bone orders.
+
 ## 0.9.3-beta.5 — 2027-01-01
 
 - Optionally combine compatible rigid accessories sharing one opaque built-in Unlit material.

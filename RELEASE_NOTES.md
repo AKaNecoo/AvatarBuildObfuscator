@@ -1,11 +1,11 @@
 ## 中文
 
-- 新增静态配件合并实验，支持部分共用不透明 Unlit 材质的同级配件。
+- 新增蒙皮配件合并实验，兼容部分骨骼顺序不同的配件。
 
 ## English
 
-- Optionally combine compatible rigid accessories sharing one opaque built-in Unlit material.
+- Optionally merge compatible skinned accessories, including parts with different bone orders.
 
 ## 日本語
 
-- 同じ不透明な組み込み Unlit マテリアルを使う固定アクセサリーを条件付きで統合できるようになりました。
+- 条件が合えばボーンの並びが異なるスキン付きアクセサリーも統合できます。
