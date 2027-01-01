@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.2-beta.2 — 2027-01-01
+
+- Recheck the last known nonzero frame and vertex first on large BlendShapes and scan empty ranges in pairs.
+
 ## 0.9.2-beta.1 — 2027-01-01
 
 - Reuse hierarchy scans during avatar analysis and avoid redundant animation lookups on built-in mesh components.
