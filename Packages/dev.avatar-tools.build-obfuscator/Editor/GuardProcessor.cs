@@ -26,6 +26,7 @@ namespace AvatarTools.Obfuscation.Editor
         public bool MergeRigidAccessories;
         public bool MergeSkinnedAccessories;
         public bool ReorderAnimator;
+        public bool DeepAccessoryShapes;
         public string RightsHolder, RightsContact, UsageRestrictions;
         internal bool EmbedDelivery;
         internal string DeliveryCreator;
@@ -65,6 +66,7 @@ namespace AvatarTools.Obfuscation.Editor
             MergeRigidAccessories = component.mergeRigidAccessories;
             MergeSkinnedAccessories = component.mergeSkinnedAccessories;
             ReorderAnimator = component.reorderAnimator;
+            DeepAccessoryShapes = component.deepAccessoryShapes;
             RightsHolder = component.rightsHolder;
             EmbedDelivery = component.embedDeliveryWatermark;
             DeliveryCreator = component.useRightsHolderForDelivery ? RightsHolder : component.deliveryCreator;
@@ -110,7 +112,7 @@ namespace AvatarTools.Obfuscation.Editor
         public int ExtendedFrozenShapes, MultiFrameMerges, ProportionalMerges;
         public int BakedConstantDrives, RemovedConstantDriveCurves;
         public int PreservedMmdRenderers, PreservedMmdShapeNames, RenamedMmdShapeNames;
-        public int SelectedAccessoryShapes, RenamedAccessoryShapes;
+        public int SelectedAccessoryShapes, RenamedAccessoryShapes, DeepAccessoryRenderers;
         public int MergedRigidAccessories;
         public int MergedSkinnedAccessories;
         public int TransformedUvMaterials, TransformedUvTextures, DecodedUvTextures;
@@ -149,6 +151,7 @@ namespace AvatarTools.Obfuscation.Editor
             "，Avatar 重建 " + RebuiltAvatars + "，顶点重排 " + ReorderedMeshes +
             "，形变重排网格 " + ShuffledShapeMeshes + "，同级重排组 " + ShuffledSiblingGroups +
             (SelectedAccessoryShapes > 0 ? "，配件形变改名 " + RenamedAccessoryShapes + "/" + SelectedAccessoryShapes : "") +
+            (DeepAccessoryRenderers > 0 ? "，深度处理配件网格 " + DeepAccessoryRenderers : "") +
             "，MMD 兼容网格 " + PreservedMmdRenderers +
             (PreservedMmdShapeNames + RenamedMmdShapeNames > 0 ? "（形变名保留 " + PreservedMmdShapeNames + " / 改名 " + RenamedMmdShapeNames + "）" : "") +
             "，顺序变化对象 " + ReorderedGameObjects + "，复制对象 " + CopiedObjects +
@@ -402,7 +405,7 @@ namespace AvatarTools.Obfuscation.Editor
                 foreach (var renderer in mmdRenderers)
                     ProtectPath(renderer.transform, RetentionReason.MmdPath);
             else if (mmdRenderers.Count != 0)
-                report.Note("允许混淆 MMD 对象名称与路径，仍保留兼容形变名称及全表数据和索引；外部固定对象路径可能失效");
+                report.Note("允许混淆 MMD 对象名称与路径，外部固定对象路径可能失效");
             if (unknownDriver && settings.HasSubtreeOverrides)
                 foreach (var t in all.Where(t => settings.ModeFor(t) == ProtectionMode.Conservative))
                 { Block(t, RetentionReason.Unknown); ProtectPath(t, RetentionReason.Unknown); }
@@ -827,18 +830,13 @@ namespace AvatarTools.Obfuscation.Editor
                 if (source == null) continue;
                 report.ShapesBefore += source.blendShapeCount;
                 if (source.blendShapeCount == 0) continue;
-                if (mmdRenderers.Contains(renderer))
+                if (mmdRenderers.Contains(renderer) && settings.ModeFor(renderer) == ProtectionMode.Conservative)
                 {
-                    report.PreservedMmdRenderers++;
-                    if (settings.ModeFor(renderer) == ProtectionMode.Conservative)
-                    {
-                        preservedShapeTables[renderer] = RetentionReason.MmdTable;
-                        report.ShapesAfter += source.blendShapeCount;
-                        report.PreservedMmdShapeNames += source.blendShapeCount;
-                        report.Note(renderer.name + "：保守模式保留 MMD 网格全部形变名称、数据与索引");
-                        continue;
-                    }
-                    report.Note(renderer.name + "：保留 MMD 全表数据与索引，兼容形变默认保留原名");
+                    preservedShapeTables[renderer] = RetentionReason.MmdTable;
+                    report.ShapesAfter += source.blendShapeCount;
+                    report.PreservedMmdShapeNames += source.blendShapeCount;
+                    report.Note(renderer.name + "：保守模式保留 MMD 网格全部形变名称、数据与索引");
+                    continue;
                 }
                 string reason = null;
                 if (settings.Exclusions.Contains(renderer)) reason = RetentionReason.ExcludedRenderer;
@@ -856,6 +854,8 @@ namespace AvatarTools.Obfuscation.Editor
                 }
                 ProcessRenderer(renderer, source);
             }
+            report.DeepAccessoryRenderers = deepAccessories.Count;
+            report.PreservedMmdRenderers = mmdRenderers.Count - deepAccessories.Count;
         }
 
         private void ProcessRenderer(SkinnedMeshRenderer renderer, Mesh source)
@@ -873,6 +873,18 @@ namespace AvatarTools.Obfuscation.Editor
                 bool keepMmdTable = mmdRenderers.Contains(renderer);
                 // Conservative MMD tables have already returned in ProcessShapes.
                 var selected = keepMmdTable ? SelectedAccessoryNames(renderer) : null;
+                var accessory = AccessoryTablePolicy(renderer, names, selected);
+                if (accessory == AccessoryPolicy.Preserve)
+                {
+                    preservedShapeTables[renderer] = RetentionReason.AccessorySafety;
+                    report.PreservedMmdShapeNames += count;
+                    report.ShapesAfter += count;
+                    report.Note(renderer.name + "：配件涉及面部、受保护或无法确认的引用，保留形变名称、数据和索引");
+                    return;
+                }
+                if (accessory == AccessoryPolicy.ProcessTable) keepMmdTable = false;
+                if (keepMmdTable)
+                    report.Note(renderer.name + "：保留 MMD 全表数据与索引，兼容形变默认保留原名");
                 bool[] empty;
                 Dictionary<int, List<int>> merges;
                 var mixedGrids = !keepMmdTable && settings.MergeShapes ? new Dictionary<int, float[]>() : null;
@@ -1034,8 +1046,9 @@ namespace AvatarTools.Obfuscation.Editor
                 {
                     report.PreservedMmdShapeNames += count - renameMap.Count;
                     report.RenamedMmdShapeNames += renameMap.Count;
-                    if (selected != null) report.RenamedAccessoryShapes += renameMap.Keys.Count(selected.Contains);
                 }
+                if (accessory == AccessoryPolicy.ProcessTable) deepAccessories.Add(renderer);
+                if (selected != null) report.RenamedAccessoryShapes += renameMap.Keys.Count(selected.Contains);
                 report.ShapesAfter += retained.Length;
                 if (shuffled) report.ShuffledShapeMeshes++;
                 if (settings.AuditBuild) TraceShapeChanges(renderer, weights, freeze, empty, mergedAway, renameMap);

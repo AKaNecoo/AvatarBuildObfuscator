@@ -35,6 +35,7 @@ namespace AvatarTools.Obfuscation.Editor
         public const string MmdTable = "Conservative MMD shape table";
         public const string MmdName = "MMD-compatible shape name";
         public const string CharacterRange = "MMD precaution based on character range";
+        public const string AccessorySafety = "Accessory with facial, protected or unresolved references";
         public const string ManualShape = "Explicitly preserved shape";
         public const string ExcludedRenderer = "Renderer excluded from shape processing";
         public const string ManualObject = "Explicit preserved subtree or ancestor";

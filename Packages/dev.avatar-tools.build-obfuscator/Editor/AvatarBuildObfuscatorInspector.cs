@@ -314,6 +314,10 @@ namespace AvatarTools.Obfuscation.Editor
                 InspectorLocalization.Text("accessoryShapes", language) + " (" + entries.arraySize + ")", true);
             if (!entries.isExpanded) return;
             Help("accessoryShapes.tip", MessageType.Warning);
+            using (new EditorGUI.DisabledScope(Property("allowMmdObfuscation").boolValue ||
+                !Property("renameDynamicBlendShapes").boolValue))
+                Field("deepAccessoryShapes");
+            if (Property("deepAccessoryShapes").boolValue) Help("deepAccessoryShapes.tip", MessageType.Warning);
             if (Property("allowMmdObfuscation").boolValue || !Property("renameDynamicBlendShapes").boolValue)
                 Help("accessoryInactive", MessageType.Info);
             var avatar = ((AvatarBuildObfuscator)target).transform;

@@ -45,12 +45,23 @@ namespace AvatarTools.Obfuscation.Editor
             {
                 TrackVertexIdCurve(site.Root, binding);
                 if (settings.BakeConstantDrives) CheckIndexedShapeDriver(site.Root, binding);
-                if (!IsShapeBinding(binding)) continue;
+                if (!IsShapeBinding(binding))
+                {
+                    // An indexed weight curve cannot be remapped by the name-based writer.
+                    if (settings.DeepAccessoryShapes && settings.AccessoryNames.Count != 0 &&
+                        binding.type == typeof(SkinnedMeshRenderer) &&
+                        binding.propertyName.StartsWith("m_BlendShapeWeights", StringComparison.Ordinal))
+                        foreach (var renderer in ResolveRenderers(site.Root, binding.path))
+                            uncertainAccessoryBindings.Add(renderer);
+                    continue;
+                }
                 string name = binding.propertyName.Substring(11);
                 var targets = ResolveRenderers(site.Root, binding.path);
                 bool ambiguous = targets.Count() != 1;
                 foreach (var renderer in targets)
                 {
+                    if (settings.DeepAccessoryShapes && (ambiguous || binding.isDiscreteCurve || string.IsNullOrEmpty(name)))
+                        uncertainAccessoryBindings.Add(renderer);
                     Mark(animated, renderer, name);
                     if (settings.AuditBuild) TraceShapeCurve(renderer, name, siteIndex, proxy, ambiguous);
                     if (proxy) Mark(fixedShapeNames, renderer, name);

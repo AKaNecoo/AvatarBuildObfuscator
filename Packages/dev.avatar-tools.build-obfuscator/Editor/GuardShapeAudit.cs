@@ -121,8 +121,8 @@ namespace AvatarTools.Obfuscation.Editor
                 foreach (var trace in pair.Value)
                 {
                     trace.meshSwap = meshSwaps.Contains(renderer);
-                    trace.protectedTable = mmdRenderers.Contains(renderer);
-                    trace.protectedPath = trace.protectedTable && !settings.RenameMmdObjectNames;
+                    trace.protectedTable = mmdRenderers.Contains(renderer) && !deepAccessories.Contains(renderer);
+                    trace.protectedPath = mmdRenderers.Contains(renderer) && !settings.RenameMmdObjectNames;
                     if (trace.action == null) trace.action = "retained";
                     if (trace.action == "retained") trace.reason = ShapeRetentionReason(renderer, trace.name);
                 }

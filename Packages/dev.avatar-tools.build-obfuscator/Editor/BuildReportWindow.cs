@@ -145,6 +145,9 @@ namespace AvatarTools.Obfuscation.Editor
             if (report.SelectedAccessoryShapes > 0)
                 summary.text += "\n" + T("配件形变改名／有效选择", "Accessory shapes renamed / valid selections",
                     "アクセサリーの改名数／有効な選択数") + ": " + report.RenamedAccessoryShapes + " / " + report.SelectedAccessoryShapes;
+            if (report.DeepAccessoryRenderers > 0)
+                summary.text += "\n" + T("深度处理的配件网格", "Accessory meshes processed in depth",
+                    "詳細処理したアクセサリーメッシュ") + ": " + report.DeepAccessoryRenderers;
             if (report.ShapeMergeEnabled || report.PrunedEmptyShapes > 0 || report.FrozenShapes > 0)
             {
                 summary.text += "\n" + T("烘焙移除／空形变移除／合并减少", "Baked / empty / merged away",
@@ -362,6 +365,7 @@ namespace AvatarTools.Obfuscation.Editor
                 case RetentionReason.MmdPath: return T("MMD 对象路径", reason, "MMD オブジェクトパス");
                 case RetentionReason.MmdTable: return T("保守模式保留 MMD 整表", reason, "保守モードの MMD 全形状保持");
                 case RetentionReason.CharacterRange: return T("按字符范围保留（可能用于 MMD）", reason, "文字種に基づく保持（MMD の可能性）");
+                case RetentionReason.AccessorySafety: return T("配件存在面部、受保护或无法确认的引用", reason, "アクセサリーに表情、保護対象または未確認の参照あり");
                 case RetentionReason.MmdName: return T("MMD 兼容形变名称", reason, "MMD 互換の形状名");
                 case RetentionReason.ManualShape: return T("手动保留形变", reason, "手動で保持した形状");
                 case RetentionReason.ExcludedRenderer: return T("已跳过此 Renderer 的形变", reason, "形状処理から除外した Renderer");

@@ -89,6 +89,10 @@ namespace AvatarTools.Obfuscation.Validation
             Run("Accessory shape selections respect facial and explicit protection", AccessoryProtection);
             Run("Accessory selection is local to its renderer and aggressive scope", AccessoryScope);
             Run("Accessory selection rejects ambiguous and replaced targets", AccessoryTargetChanges);
+            Run("Deep accessory processing bakes, prunes and shuffles only a confirmed table", DeepAccessoryProcessing);
+            Run("Default, partial, stale and manual selections retain accessory indices", DeepAccessorySelections);
+            Run("MMD facial aliases and SDK contracts cannot release accessory tables", DeepAccessoryContracts);
+            Run("Unknown drivers, ambiguous bindings and mesh swaps block deep accessory processing", DeepAccessoryReferences);
             Run("MMD object naming opt-in keeps shape data, indices and internal references", MmdObjectNames);
             Run("MMD object naming respects manual preservation and the object-name switch", MmdObjectNamesPreservation);
             Run("Explicit MMD opt-in restores aggressive shape processing", MmdOptOut);
@@ -372,6 +376,150 @@ namespace AvatarTools.Obfuscation.Validation
             var report = new GuardProcessor(root, settings, x => Track(x)).Run();
             Check(report.RenamedAccessoryShapes == 0 && report.RenamedShapes == 0 &&
                 replacement.sharedMesh.GetBlendShapeName(0) == "調整", "Selection followed a path, new name or ambiguous target");
+        }
+
+        private static void DeepAccessoryProcessing()
+        {
+            var root = Root(); var marker = root.GetComponent<AvatarBuildObfuscator>();
+            marker.deepAccessoryShapes = marker.auditBuild = marker.pruneEmptyBlendShapes = true;
+            marker.shuffleBlendShapeOrder = marker.shuffleGameObjectOrder = true;
+            var source = Mesh("幅調整", "開く", "閉じる");
+            source.AddBlendShapeFrame("空き", 100, new Vector3[3], new Vector3[3], new Vector3[3]);
+            var target = Renderer(root, "Prop", source);
+            var other = Renderer(root, "Other", source);
+            var conservative = Renderer(root, "Conservative", source);
+            var parent = new GameObject("Character"); parent.transform.SetParent(root.transform, false);
+            var body = Renderer(parent, "Body", Mesh("あ", "笑い", "blink"));
+            body.SetBlendShapeWeight(1, 37);
+            target.SetBlendShapeWeight(0, 40); target.SetBlendShapeWeight(1, 23); target.SetBlendShapeWeight(2, 72);
+            marker.subtreeModes = new[] { new SubtreeModeOverride { root = conservative.transform, mode = ProtectionMode.Conservative } };
+            marker.accessoryShapeSelections = new[] {
+                Accessory(target, "幅調整", "開く"), Accessory(target, "閉じる", "空き", "開く"),
+                Accessory(conservative, "幅調整", "開く", "閉じる", "空き"), Accessory(body, "あ", "笑い")
+            };
+            var clip = Clip("Prop", "開く");
+            AnimationUtility.SetEditorCurve(clip, EditorCurveBinding.FloatCurve("Prop", typeof(SkinnedMeshRenderer), "blendShape.閉じる"),
+                AnimationCurve.Linear(0, 10, 1, 80));
+            AnimationUtility.SetEditorCurve(clip, EditorCurveBinding.FloatCurve("Character/Body", typeof(SkinnedMeshRenderer), "blendShape.笑い"),
+                AnimationCurve.Linear(0, 0, 1, 100));
+            Controller(root, clip);
+            var before = Baked(target);
+            var report = Process(root, ProtectionMode.Aggressive);
+            var result = target.sharedMesh;
+            Check(report.DeepAccessoryRenderers == 1 && report.PreservedMmdRenderers == 3 &&
+                report.FrozenShapes == 1 && report.PrunedEmptyShapes == 1 && report.ShuffledShapeMeshes == 1 &&
+                report.RenamedAccessoryShapes == 2 && report.RenamedMmdShapeNames == 0 && result.blendShapeCount == 2,
+                report.Summary);
+            Check(target.GetBlendShapeWeight(0) == 72 && target.GetBlendShapeWeight(1) == 23 &&
+                Difference(before.vertices, Baked(target).vertices) < .00001f &&
+                Difference(before.normals, Baked(target).normals) < .00001f, "Shuffling changed weights or baked geometry");
+            Check(root.transform.Find("Character/Body") == body.transform && parent.transform.GetSiblingIndex() == 3 &&
+                body.sharedMesh.blendShapeCount == 3 && body.sharedMesh.GetBlendShapeName(0) == "あ" &&
+                body.sharedMesh.GetBlendShapeName(1) == "笑い" && body.GetBlendShapeWeight(1) == 37 &&
+                body.sharedMesh.GetBlendShapeName(2) == "blink", "World-driven Body path or shape table changed");
+            Check(root.transform.Find("Prop") == target.transform && target.transform.GetSiblingIndex() == 0 &&
+                new[] { other, conservative }.All(r => r.sharedMesh.blendShapeCount == 4 &&
+                    r.sharedMesh.GetBlendShapeName(0) == "幅調整" && r.sharedMesh.GetBlendShapeName(1) == "開く"),
+                "Selection leaked to another user of the mesh or released a path");
+            var output = root.GetComponent<Animator>().runtimeAnimatorController.animationClips.Single();
+            var bindings = AnimationUtility.GetCurveBindings(output);
+            Check(output != clip && bindings.Length == 3 &&
+                bindings.Any(b => b.path == "Character/Body" && b.propertyName == "blendShape.笑い") &&
+                Enumerable.Range(0, 2).All(i => bindings.Any(b => b.path == "Prop" &&
+                    b.propertyName == "blendShape." + result.GetBlendShapeName(i) &&
+                    AnimationUtility.GetEditorCurve(output, b).Evaluate(1) == (i == 0 ? 80 : 50))),
+                "Animation did not follow shuffled slots");
+            Check(source.blendShapeCount == 4 && source.GetBlendShapeName(1) == "開く" && source.vertices[0] == Vector3.zero &&
+                AnimationUtility.GetCurveBindings(clip).Any(b => b.propertyName == "blendShape.閉じる"), "Source data changed");
+            var rows = report.ShapeTraces.Where(t => t.path == "Prop").ToArray();
+            Check(rows.Length == 4 && rows.All(t => t.selectedAccessory && !t.protectedTable && t.protectedPath) &&
+                rows.Select(t => t.action).SequenceEqual(new[] { "baked", "renamed", "renamed", "empty" }) &&
+                report.ShapeTraces.Where(t => t.path != "Prop").All(t => t.protectedTable && t.protectedPath),
+                "Audit conflated table processing and path protection");
+        }
+
+        private static void DeepAccessorySelections()
+        {
+            foreach (var variant in new[] { "default", "partial", "manual", "stale", "added", "rename-off" })
+            {
+                var root = Root(); var marker = root.GetComponent<AvatarBuildObfuscator>();
+                Check(!marker.deepAccessoryShapes, "Deep accessory processing must be opt-in");
+                marker.mode = ProtectionMode.Aggressive;
+                marker.deepAccessoryShapes = variant != "default";
+                marker.renameDynamicBlendShapes = variant != "rename-off";
+                marker.shuffleBlendShapeOrder = true;
+                var target = Renderer(root, "Prop", Mesh("幅調整", "開く"));
+                marker.accessoryShapeSelections = new[] { variant == "partial"
+                    ? Accessory(target, "幅調整") : Accessory(target, "幅調整", "開く", "追加") };
+                if (variant == "manual") marker.preserveBlendShapes = new[] { "開く" };
+                var settings = new GuardSettings(marker);
+                if (variant == "added") target.sharedMesh = Mesh("幅調整", "開く", "追加");
+                if (variant == "stale") target.sharedMesh = Mesh("幅調整", "Local");
+                var count = target.sharedMesh.blendShapeCount;
+                target.SetBlendShapeWeight(0, 41); target.SetBlendShapeWeight(1, 73);
+                var report = new GuardProcessor(root, settings, x => Track(x)).Run();
+                Check(report.DeepAccessoryRenderers == 0 && report.PreservedMmdRenderers == 1 && report.FrozenShapes == 0 &&
+                    report.ShuffledShapeMeshes == 0 && target.sharedMesh.blendShapeCount == count &&
+                    target.GetBlendShapeWeight(0) == 41 && target.GetBlendShapeWeight(1) == 73, variant + ": " + report.Summary);
+                Check((target.sharedMesh.GetBlendShapeName(0) != "幅調整") == marker.renameDynamicBlendShapes &&
+                    (variant != "partial" && variant != "manual" && variant != "rename-off" || target.sharedMesh.GetBlendShapeName(1) == "開く") &&
+                    (variant != "added" || target.sharedMesh.GetBlendShapeName(2) == "追加"), variant + " changed name permissions");
+            }
+        }
+
+        private static void DeepAccessoryContracts()
+        {
+            var root = HumanoidFixture(); var marker = root.GetComponent<AvatarBuildObfuscator>();
+            marker.deepAccessoryShapes = marker.shuffleBlendShapeOrder = true;
+            var descriptor = root.AddComponent<VRCAvatarDescriptor>();
+            var source = Mesh("開く", "調整");
+            var atRoot = root.AddComponent<SkinnedMeshRenderer>(); atRoot.sharedMesh = source;
+            var visemes = Renderer(root, "Speech", source); var eyelids = Renderer(root, "Lids", source);
+            descriptor.VisemeSkinnedMesh = visemes; descriptor.VisemeBlendShapes = new[] { "調整" };
+            descriptor.MouthOpenBlendShapeName = "開く";
+            var eye = descriptor.customEyeLookSettings; eye.eyelidsSkinnedMesh = eyelids;
+            eye.eyelidsBlendshapes = new[] { 1, 0 }; descriptor.customEyeLookSettings = eye;
+            var face = Renderer(root, "FACE_Base", source);
+            var targets = new List<SkinnedMeshRenderer> { atRoot, visemes, eyelids, face, Renderer(root, "Body_2", source),
+                Renderer(face.gameObject, "Part", source) };
+            foreach (var contract in new[] { "mMd動作", "blink", "あ", "笑い", "まばたき", "ｳｨﾝｸ２右", "vrc.v_aa", "mouthLeft" })
+                targets.Add(Renderer(root, "Prop" + targets.Count, Mesh("開く", contract)));
+            var originals = targets.Select(r => r.sharedMesh).ToArray();
+            foreach (var r in targets) r.SetBlendShapeWeight(1, 32);
+            marker.accessoryShapeSelections = targets.Select(r => Accessory(r, "開く", r.sharedMesh.GetBlendShapeName(1))).ToArray();
+            var report = Process(root, ProtectionMode.Aggressive);
+            Check(report.DeepAccessoryRenderers == 0 && report.FrozenShapes == 0 && report.ShuffledShapeMeshes == 0 &&
+                report.RenamedShapes == 0 && targets.Select((r, i) => r.sharedMesh.blendShapeCount == 2 &&
+                    r.sharedMesh.GetBlendShapeName(0) == "開く" && r.sharedMesh.GetBlendShapeName(1) == originals[i].GetBlendShapeName(1) &&
+                    r.GetBlendShapeWeight(1) == 32).All(x => x), report.Summary);
+            Check(descriptor.VisemeBlendShapes.Single() == "調整" && descriptor.MouthOpenBlendShapeName == "開く" &&
+                descriptor.customEyeLookSettings.eyelidsBlendshapes.SequenceEqual(new[] { 1, 0 }), "SDK facial references changed");
+        }
+
+        private static void DeepAccessoryReferences()
+        {
+            foreach (bool unknown in new[] { false, true })
+            {
+                var root = Root(); var marker = root.GetComponent<AvatarBuildObfuscator>();
+                marker.deepAccessoryShapes = marker.shuffleBlendShapeOrder = marker.auditBuild = true;
+                var source = Mesh("開く", "調整");
+                var targets = new[] { "Proxy", "Swap", "Excluded", "Ambiguous", "Missing", "Other" }
+                    .Select(name => Renderer(root, name, source)).ToArray();
+                marker.excludedRenderers = new[] { targets[2] };
+                new GameObject("Ambiguous").transform.SetParent(root.transform, false);
+                if (unknown) root.AddComponent<UnknownShapeDriver>();
+                var clip = Clip("Missing", "未登録");
+                AnimationUtility.SetObjectReferenceCurve(clip, EditorCurveBinding.PPtrCurve("Swap", typeof(SkinnedMeshRenderer), "m_Mesh"),
+                    new[] { new ObjectReferenceKeyframe { time = 0, value = source } });
+                Controller(root, clip).layers[0].stateMachine.AddState("Proxy").motion = Clip("Proxy", "開く", "proxy_readonly");
+                marker.accessoryShapeSelections = targets.Select(r => Accessory(r, "開く", "調整")).ToArray();
+                var report = Process(root, ProtectionMode.Aggressive);
+                Check(report.UnknownShapeDrivers == unknown && report.DeepAccessoryRenderers == (unknown ? 0 : 1) &&
+                    report.FrozenShapes == (unknown ? 0 : 2) && report.RenamedAccessoryShapes == 0 &&
+                    targets.Take(unknown ? 6 : 5).All(r => r.sharedMesh.blendShapeCount == 2 &&
+                        r.sharedMesh.GetBlendShapeName(0) == "開く" && r.sharedMesh.GetBlendShapeName(1) == "調整") &&
+                    targets[5].sharedMesh.blendShapeCount == (unknown ? 2 : 0), report.Summary);
+            }
         }
 
         private static void MmdNamesOnly()

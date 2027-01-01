@@ -22,6 +22,7 @@ namespace AvatarTools.Obfuscation.Editor
             "mergeSkinnedAccessories",
             "compactBonePalette",
             "reorderAnimator",
+            "deepAccessoryShapes",
             "mergeProportionalBlendShapes", "renameAssets", "freezeUnusedBlendShapes",
             "renameDynamicBlendShapes", "allowMmdObfuscation", "shuffleBlendShapeOrder", "renameGameObjects", "renameMmdObjectNames", "shuffleGameObjectOrder",
             "renameParameters", "renameAnimatorInternals", "renameBones", "reorderMeshVertices", "reorderBonePalette"
@@ -78,6 +79,7 @@ namespace AvatarTools.Obfuscation.Editor
                 values["mergeSkinnedAccessories"] = false;
                 values["compactBonePalette"] = false;
                 values["reorderAnimator"] = false;
+                values["deepAccessoryShapes"] = false;
                 values["mergeProportionalBlendShapes"] = false;
                 foreach (var option in saved.options)
                     if (option != null && Allowed.Contains(option.property)) values[option.property] = option.enabled;
@@ -89,6 +91,7 @@ namespace AvatarTools.Obfuscation.Editor
             }
             else if (profile == Profile.Mmd)
             {
+                values["deepAccessoryShapes"] = false;
                 values["allowMmdObfuscation"] = values["renameMmdObjectNames"] = false;
             }
             else if (profile == Profile.Quick || profile == Profile.Daily || profile == Profile.Delivery)
@@ -109,6 +112,7 @@ namespace AvatarTools.Obfuscation.Editor
                     values["mergeSkinnedAccessories"] = false;
                     values["compactBonePalette"] = false;
                     values["reorderAnimator"] = false;
+                    values["deepAccessoryShapes"] = false;
                     values["mergeSynchronizedBlendShapes"] = values["mergeProportionalBlendShapes"] = false;
                 }
             }

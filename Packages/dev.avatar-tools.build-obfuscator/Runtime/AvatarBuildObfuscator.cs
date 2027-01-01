@@ -60,6 +60,7 @@ namespace AvatarTools.Obfuscation
         public bool mergeSkinnedAccessories;
         public bool compactBonePalette;
         public bool reorderAnimator;
+        public bool deepAccessoryShapes;
         public bool mergeSynchronizedBlendShapes;
         public bool mergeProportionalBlendShapes;
         public AccessoryShapeSelection[] accessoryShapeSelections = new AccessoryShapeSelection[0];
