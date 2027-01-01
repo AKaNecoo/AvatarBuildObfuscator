@@ -54,6 +54,8 @@ A non-variant material can start with a previously resolved, owned shader copy. 
 
 - GPU readback now reverses complete RGBA pixels in place. The BC7 candidate allocates its native staging texture only after a cache miss. Compressed readback comparisons reuse a window of up to 64 KiB and still inspect every channel at every mip.
 
+- Island analysis borrows the current submesh index buffer, honors the base vertex and leaves unused vertices in place. One transient 65,536-entry table per eligible large linear composite caches exact RGB channel pairs with an alpha tag. Its lifetime never spans opacity changes or materials.
+
 ### Local build cache
 
 `AnalysisCache` stores two types of records under `Library/AvatarBuildObfuscator/AnalysisCache`. The Inspector toggle controls this project only. Disabling creates a local marker and stops reading and writing records. Clearing removes managed records for all three targets and preserves the toggle, reports and unrelated files. Removing Library resets the preference.

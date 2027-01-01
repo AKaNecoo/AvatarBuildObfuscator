@@ -1,11 +1,15 @@
 # Testing and validation
 
-## 0.9.2-beta.5
+## 0.9.2-beta.6
 
-The unpacked VPM candidate passed 400 in Gamma, 400 in Linear (8 suites per color space) in Unity 6000.0.67f1 on Windows x64 with Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. BC7 tests cover the one-channel tolerance, over-limit changes, block boundaries, partial final windows, readable and unreadable textures, cache hits and repeated inputs.
+The unpacked VPM candidate passed 262 in Gamma, 262 in Linear (6 suites per color space) in Unity 6000.0.67f1 on Windows x64 with Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. The layout suite checks active index ranges, base vertex offsets and unused vertices. Layer fixtures compare the lookup table with scalar blending, including changing alpha.
 
 <details>
 <summary>Earlier versions and validation results</summary>
+
+## 0.9.2-beta.5
+
+The unpacked VPM candidate passed 400 in Gamma, 400 in Linear (8 suites per color space) in Unity 6000.0.67f1 on Windows x64 with Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. BC7 tests cover the one-channel tolerance, over-limit changes, block boundaries, partial final windows, readable and unreadable textures, cache hits and repeated inputs.
 
 ## 0.9.2-beta.4
 
