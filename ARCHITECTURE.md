@@ -56,6 +56,8 @@ A non-variant material can start with a previously resolved, owned shader copy. 
 
 - Island analysis borrows the current submesh index buffer, honors the base vertex and leaves unused vertices in place. One transient 65,536-entry table per eligible large linear composite caches exact RGB channel pairs with an alpha tag. Its lifetime never spans opacity changes or materials.
 
+- SDK completion reads current shader and texture references before skipping redundant material rewrites. It starts asset editing only for eligible copies and checks each owned subasset for dirtiness before grouping save paths. External references and late material assignments still require full handling.
+
 ### Local build cache
 
 `AnalysisCache` stores two types of records under `Library/AvatarBuildObfuscator/AnalysisCache`. The Inspector toggle controls this project only. Disabling creates a local marker and stops reading and writing records. Clearing removes managed records for all three targets and preserves the toggle, reports and unrelated files. Removing Library resets the preference.

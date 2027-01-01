@@ -45,7 +45,7 @@ VRChat Avatar 构建时混淆工具，自动处理 NDMF 构建副本，不覆盖
 **仅保护指定贴图范围** 适用于图层合成、UV 岛换位和旋转。可选材质或 Renderer。共享材质需直接指定，或选中全部使用者。列表为空时跳过处理。
 
 **本地构建缓存**默认开启。重复构建时，ABO 会复查大型网格中已知有变化的顶点，并跳过相同 BC7 贴图已确认会超出画质容差的重压缩。可在组件中按工程关闭或清空缓存。
-**本版优化**　UV 岛分析直接读取网格索引，静态图层合成复用相同的颜色计算。
+**本版优化**　SDK 收尾阶段按需启动资源导入，减少对未变化材质和已保存子资源的重复处理。
 
 **原创溯源** 默认关闭。开启「嵌入交付水印」后，填写制作者或沿用权利人，上传前核对 SDK 昵称。确认上传构建后，两项名称会随模型公开，代传会记录你的账号。Play 和本地测试跳过。可用「读取模型中的交付信息」检查构建副本或已导入模型。水印可被修改或删除，无法证明身份或泄露责任。
 
@@ -102,7 +102,7 @@ Supports per-build randomization, zero-delta pruning, local audits, authorizatio
 **Limit texture processing** covers layer baking, UV island shifts and rotation. List a material or all renderers using it. Empty lists select nothing.
 
 **Local build cache** is on by default. On repeat builds, ABO rechecks known nonzero vertices on large meshes and skips BC7 recompression when the same input previously failed the quality check. Disable or clear the cache for this project in the component.
-**Performance update** Read UV island indices directly and reuse identical color calculations when baking large static layers in Linear space.
+**Performance update** Avoid empty import batches during SDK completion and limit redundant work on saved subassets and unchanged materials.
 
 **Delivery watermark** is off by default. Enter the creator or reuse the rights holder, then check the SDK display name. A confirmed upload build makes both names public. Uploading for someone else records your account. Play and local tests skip the watermark. Use **Inspect a built avatar** on a build copy or imported model. Marks can be changed or removed and cannot prove identity or responsibility for a leak.
 
@@ -159,7 +159,7 @@ VRChat アバターのビルド時難読化ツールです。NDMF がコピー�
 **テクスチャ処理の範囲を限定** はレイヤー統合、UV アイランドの移動、回転に適用されます。マテリアルを直接指定するか、それを使うすべての Renderer を選択します。両リストが空の場合は処理しません。
 
 **ローカルビルドキャッシュ**は既定で有効です。再ビルド時は、大きなメッシュで前回変化があった頂点を再確認します。前回の再圧縮で画質の許容範囲を超えた BC7 テクスチャは、入力が同じなら再圧縮を省きます。コンポーネントからプロジェクト単位で無効化・消去できます。
-**今回の最適化**　UV アイランドのインデックスを直接読み取り、リニア色空間で大きな静的レイヤーを統合する際に色計算を再利用します。
+**今回の最適化**　SDK の最終処理で空のインポートを省き、保存済みのアセットと変更のないマテリアルに対する重複処理を減らします。
 
 **納品情報** は既定で無効です。制作者名を入力するか権利者名を使用し、SDK の表示名を確認してください。アップロード用ビルドと確認できた場合のみ両方の名前が公開されます。代理投稿では自分のアカウントが記録されます。Play とローカルテストは対象外です。**モデルの納品情報を確認** でビルドコピーや導入済みモデルを確認できます。透かしは改変・削除でき、本人や流出の責任を証明できません。
 
