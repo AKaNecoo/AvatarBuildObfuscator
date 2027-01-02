@@ -1,5 +1,9 @@
 # Testing and validation
 
+## 0.9.4-beta.4
+
+The unpacked VPM candidate passed 215 tests in Linear (4 suites per color space) in Unity 6000.0.67f1 on Windows x64 with Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. Unity 2022.3.22f1 with Avatar SDK 3.10.7 passed 58 checks targeting Win64. Preflight fixtures use synthetic values for account changes, sign-out and changes between repaint and click. Other checks cover Unicode, stale IDs, local settings, disclosure and Play or batch restrictions. These tests do not verify live login or upload.
+
 ## 0.9.4-beta.3
 
 The unpacked VPM candidate passed 140 tests in Linear (6 suites per color space) in Unity 6000.0.67f1 on Windows x64 with Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. Unity 2022.3.22f1 with Avatar SDK 3.10.7 passed 99 checks targeting Win64. Synthetic cases cover missing, duplicate, malformed and conflicting labels across the hierarchy and materials, local history selection and report privacy. No live account was used for a delivery or upload.

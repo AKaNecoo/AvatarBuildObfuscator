@@ -100,6 +100,7 @@ Use `#beta` for test releases.
 ## Notes
 
 - **Delivery watermark** is off by default. Enter the creator or reuse the rights holder, then check the SDK display name. A confirmed upload build makes both names public. Uploading for someone else records your account. Play and local tests skip the watermark. Use **Inspect a built avatar** on a build copy or imported model. Marks can be changed or removed and cannot prove identity or responsibility for a leak.
+- Open **Delivery watermark and preflight** to review the public prefix, notice and MMD risks. With delivery enabled, verify the SDK name before uploading. The preview flags changed display names but cannot distinguish accounts with identical names.
 - Search local build reports with the full 32-character lowercase hexadecimal fingerprint. The SDK completion check flags missing or conflicting notices, fingerprints and delivery labels. Deleting one history entry leaves the latest snapshot intact.
 - **Public prefix** — Up to 32 characters of your username appear in generated names and embedded material notices. New components default to the existing avatar ID. Enter a username if there is no ID or you prefer to keep it private.
 - **Download size** — Obfuscation may increase the avatar's download size, and experimental texture rotation may increase it further. Check the SDK build statistics before uploading.

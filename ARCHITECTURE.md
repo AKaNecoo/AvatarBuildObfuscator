@@ -212,6 +212,8 @@ The report window reads labels directly from a selected build copy or imported m
 
 During SDK completion, ABO rechecks the generated hierarchy and material tags after the asset saver runs. Missing fields, malformed encoding, duplicate labels and disagreements are reported separately. Only counts and flags go into the check result. The recipient display name is transient. An SDK preprocessing result cannot confirm an upload or prove ownership. The report window accepts an exact 32-character lowercase hexadecimal fingerprint and lists matching local reports, including repeated builds. A confirmed deletion removes one validated history file and leaves latest.json untouched. Search can fall back to that snapshot when no matching history survives.
 
+**Delivery watermark and preflight** reads pending Inspector values. It shows the effective public prefix and flags stale avatar IDs, truncation, statement fields, missing creators and MMD risks. SDK display names are previewed only with the section open, delivery enabled, a nonempty creator and an interactive editor outside Play. The Inspector holds a transient comparison token, cleared on disable. Acknowledgement applies only to the last painted display name. Different accounts with the same displayed name cannot be distinguished. The upload path still reads the current name independently and never treats the preview as permission to upload.
+
 ### Exact pruning and experimental transforms
 
 Zero-delta pruning checks every position/normal/tangent delta in every frame for exact zero and removes matching copied animation curves. Native viseme/eyelid contracts, explicit preservation and unknown drivers are excluded. Proxy-bound shape names also retain identity because SDK proxy clips cannot be rewritten.
