@@ -1,5 +1,9 @@
 # Testing and validation
 
+## 0.9.5-beta.5
+
+The unpacked VPM candidate passed 315 tests in Gamma and 315 tests in Linear (6 suites per color space) in Unity 6000.0.67f1 on Windows x64 with Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. Unity 2022.3.22f1 with Avatar SDK 3.10.7 passed 310 checks targeting Win64. Repeat fixtures use fixed seeds with independent, masked, uniform, symmetric and compressed images. The checks distinguish exact matches from whole-image flips or offsets and local island edits. A different layout alone does not prevent matching or reuse. An early single-axis main-map reflection changed filtered colors despite exact mip texels. The released path disallows it. Main and independent sublayer tests render a DXT5 pattern over repeat seams at four scales with a three-step channel tolerance.
+
 ## 0.9.5-beta.4
 
 The unpacked VPM candidate passed 295 tests in Gamma and 295 tests in Linear (4 suites per color space) in Unity 6000.0.67f1 on Windows x64 with Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. Unity 2022.3.22f1 with Avatar SDK 3.10.7 passed 138 checks targeting Win64. Patch cases cover both axes, obstructions, wrap boundaries, shared masks and coarse mip conflicts. Windows bundle fixtures compare DXT5 and RGBA32 payloads after reload.
