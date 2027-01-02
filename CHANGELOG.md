@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.4-beta.6 — 2027-01-02
+
+- Rotate shared textures together when the combined result fits the net growth limit.
+- Cancel diagnosis between builds while keeping progress and source checks.
+
 ## 0.9.4-beta.5 — 2027-01-02
 
 - Use temporary builds to narrow down five types of compatibility issues in the comparison window.
