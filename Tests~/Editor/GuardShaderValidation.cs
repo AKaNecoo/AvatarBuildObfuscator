@@ -29,7 +29,8 @@ namespace AvatarTools.Obfuscation.Validation
                 copy.Apply(false, false);
                 var verify = typeof(GuardProcessor).GetMethod("VerifyRotatedMips",
                     System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
-                try { verify.Invoke(null, new object[] { original, copy, 0 }); }
+                var ordinary = Activator.CreateInstance(verify.GetParameters()[2].ParameterType);
+                try { verify.Invoke(null, new object[] { original, copy, ordinary }); }
                 catch (System.Reflection.TargetInvocationException e) when (e.InnerException is InvalidOperationException &&
                     e.InnerException.Message.Contains("GPU samples differ")) { return; }
                 throw new InvalidOperationException("Accepted a damaged mip");
@@ -214,6 +215,8 @@ namespace AvatarTools.Obfuscation.Validation
         public static string RunSamplingGroups(string output)
         {
             results = new Results();
+            foreach (string sample in new[] { "layer", "compressed", "compressed-layer", "masked", "solid", "symmetric" })
+                Run("Repeat layouts over fixed seeds " + sample, () => ShiftRepeat(sample));
             foreach (string layer in new[] { "2nd", "3rd" })
             {
                 string n = layer;

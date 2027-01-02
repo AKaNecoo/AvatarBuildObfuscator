@@ -40,46 +40,52 @@ internal static class TextureBlockChecks
         foreach (int w in new[] { 1, 2, 4, 8, 16, 32 })
         foreach (int h in new[] { 1, 2, 4, 8, 16, 32 })
         foreach (int axes in new[] { 1, 2, 3 })
+        foreach (int keep in new[] { 0, 1, 2, 3 })
         {
             int stride = format == TextureBlockFormat.Dxt1 || format == TextureBlockFormat.Bc4 ? 8 : 16;
             var source = new byte[(w + 3) / 4 * ((h + 3) / 4) * stride];
             new Random(911 + w * 47 + h * 13 + axes).NextBytes(source);
             var input = (byte[])source.Clone();
-            var result = TextureBlockRotation.RotateMip(source, w, h, format, axes);
-            string label = format + " " + w + "x" + h + " axes=" + axes;
+            var layout = new RepeatRotation(axes, keep);
+            var result = TextureBlockRotation.RotateMip(source, w, h, format, layout);
+            string label = format + " " + w + "x" + h + " axes=" + axes + " keep=" + keep;
             check(input.SequenceEqual(source), "Shift preserves input: " + label);
-            check(result.SequenceEqual(Reference(input, w, h, format, axes)), "All shifted bytes: " + label);
-            bool same = true;
+            check(result.SequenceEqual(Reference(input, w, h, format, axes, keep)), "All shifted bytes: " + label);
+            int mask = layout.AddressMask(w, h);
+            bool same = true, raw = true;
             for (int y = 0; y < h; y++)
             for (int x = 0; x < w; x++)
             {
-                int u = (w - 1 - x + ((axes & 1) != 0 ? w / 2 : 0)) % w;
-                int v = (h - 1 - y + ((axes & 2) != 0 ? h / 2 : 0)) % h;
+                int u = (((keep & 1) != 0 ? x : w - 1 - x) + ((axes & 1) != 0 ? w / 2 : 0)) % w;
+                int v = (((keep & 2) != 0 ? y : h - 1 - y) + ((axes & 2) != 0 ? h / 2 : 0)) % h;
+                raw &= ((w * h - 1 - (y * w + x)) ^ mask) == v * w + u;
                 same &= Texel(input, w, x, y, format) == Texel(result, w, u, v, format);
             }
+            check(raw, "Raw and GPU verification address: " + label);
             check(same, "Shifted color and alpha: " + label);
-            check(TextureBlockRotation.RotateMip(result, w, h, format, axes).SequenceEqual(input), "Shift preserves padding: " + label);
+            check(TextureBlockRotation.RotateMip(result, w, h, format, layout).SequenceEqual(input), "Shift preserves padding: " + label);
         }
         // At the parallel threshold and just above it, including an odd block count
         // that does not divide evenly among the workers.
         foreach (TextureBlockFormat format in Enum.GetValues(typeof(TextureBlockFormat)))
-        foreach (var (w, h, axes) in new[] { (4096, 1024, 3), (2052, 2060, 0) })
+        foreach (var (w, h, axes, keep) in new[] { (4096, 1024, 3, 0), (2052, 2060, 0, 0),
+            (1024, 4096, 2, 1), (2048, 2048, 1, 2) })
         {
             int stride = format == TextureBlockFormat.Dxt1 || format == TextureBlockFormat.Bc4 ? 8 : 16;
             var source = new byte[w / 4 * (h / 4) * stride];
             new Random(57 + (int)format + axes).NextBytes(source);
             var input = (byte[])source.Clone();
-            var result = TextureBlockRotation.RotateMip(source, w, h, format, axes);
-            string label = format + " " + w + "x" + h + " axes=" + axes;
+            var result = TextureBlockRotation.RotateMip(source, w, h, format, new RepeatRotation(axes, keep));
+            string label = format + " " + w + "x" + h + " axes=" + axes + " keep=" + keep;
             check(input.SequenceEqual(source), "Large mip preserves input: " + label);
-            check(result.SequenceEqual(Reference(input, w, h, format, axes)), "Large mip full byte match: " + label);
+            check(result.SequenceEqual(Reference(input, w, h, format, axes, keep)), "Large mip full byte match: " + label);
         }
-        foreach (int axes in new[] { -1, 1, 4 })
+        foreach (var (w, axes, keep) in new[] { (8, -1, 0), (8, 4, 0), (12, 1, 0), (3, 1, 1), (8, 0, 2), (8, 1, -1), (8, 2, 4) })
         {
             bool rejected = false;
-            try { TextureBlockRotation.RotateMip(new byte[axes == 1 ? 24 : 16], axes == 1 ? 12 : 8, 4, TextureBlockFormat.Dxt1, axes); }
+            try { TextureBlockRotation.RotateMip(new byte[(w + 3) / 4 * 8], w, 4, TextureBlockFormat.Dxt1, new RepeatRotation(axes, keep)); }
             catch (ArgumentException) { rejected = true; }
-            check(rejected, "Reject invalid shift axes or dimensions");
+            check(rejected, "Reject invalid shift, reflection or dimensions");
         }
         foreach (var size in new[] { new[] { 0, 4 }, new[] { -1, 4 }, new[] { 6, 4 }, new[] { 8, 5 } })
         {
@@ -100,12 +106,12 @@ internal static class TextureBlockChecks
 
     // Independent scalar reference. Use two-dimensional coordinates and modular
     // translations, leaving each padding selector at its original index.
-    private static byte[] Reference(byte[] source, int width, int height, TextureBlockFormat format, int axes)
+    private static byte[] Reference(byte[] source, int width, int height, TextureBlockFormat format, int axes, int keep = 0)
     {
         int stride = format == TextureBlockFormat.Dxt1 || format == TextureBlockFormat.Bc4 ? 8 : 16;
         int columns = (width + 3) / 4, rows = (height + 3) / 4;
-        int FromX(int x) => (width - 1 - x + ((axes & 1) != 0 ? width / 2 : 0)) % width;
-        int FromY(int y) => (height - 1 - y + ((axes & 2) != 0 ? height / 2 : 0)) % height;
+        int FromX(int x) => (((keep & 1) != 0 ? x : width - 1 - x) + ((axes & 1) != 0 ? width / 2 : 0)) % width;
+        int FromY(int y) => (((keep & 2) != 0 ? y : height - 1 - y) + ((axes & 2) != 0 ? height / 2 : 0)) % height;
         var indices = Enumerable.Range(0, 16).ToArray();
         for (int y = 0; y < Math.Min(height, 4); y++)
         for (int x = 0; x < Math.Min(width, 4); x++)

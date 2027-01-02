@@ -18,8 +18,8 @@ namespace AvatarTools.Obfuscation.Editor
             private sealed class Group
             {
                 internal readonly List<Texture2D> Textures = new List<Texture2D>();
-                internal bool CanShift = true;
-                internal int Axes;
+                internal bool CanShift = true, Independent = true, SubLayersOnly = true;
+                internal RepeatRotation Layout;
             }
 
             private readonly Dictionary<Texture2D, Group> owners = new Dictionary<Texture2D, Group>();
@@ -61,10 +61,21 @@ namespace AvatarTools.Obfuscation.Editor
                     if (next == group) continue;
                     if (group.Textures.Count < next.Textures.Count) (group, next) = (next, group);
                     group.CanShift &= next.CanShift;
+                    group.Independent &= next.Independent;
+                    group.SubLayersOnly &= next.SubLayersOnly;
                     foreach (var texture in next.Textures) owners[texture] = group;
                     group.Textures.AddRange(next.Textures);
                 }
-                if (group != null) group.CanShift &= allow && slots.All(Compatible);
+                if (group == null) return;
+                group.CanShift &= allow && slots.All(Compatible);
+                // The main lilToon pass can sample with abs(ddx), abs(ddy).
+                // Reflecting just one axis can change the filtered footprint
+                // even when every mip byte matches. Only independent sublayers
+                // use implicit gradients. Keep that restriction across aliases.
+                group.SubLayersOnly &= slots[0].Property == "_Main2ndTex" || slots[0].Property == "_Main3rdTex";
+                if (group.CanShift && group.Independent)
+                    group.Independent = slots.All(s => s.Texture == null ||
+                        s.Compensation == UvCompensation.Primary && s.Texture.width >= 4 && s.Texture.height >= 4);
             }
 
             private static bool Compatible(UvSlot slot)
@@ -86,11 +97,17 @@ namespace AvatarTools.Obfuscation.Editor
                     slot.Scale.Equals(Vector2.one) && slot.Offset.Equals(Vector2.zero);
             }
 
-            internal int Choose(Texture2D texture, UsernameNameGenerator names)
+            internal RepeatRotation Choose(Texture2D texture, UsernameNameGenerator names)
             {
-                if (!owners.TryGetValue(texture, out var group) || !group.CanShift) return 0;
-                if (group.Axes == 0) group.Axes = new System.Random(names.NextSeed()).Next(1, 4);
-                return group.Axes;
+                if (!owners.TryGetValue(texture, out var group) || !group.CanShift) return default;
+                if (group.Layout.ShiftAxes == 0)
+                {
+                    var random = new System.Random(names.NextSeed());
+                    int shift = random.Next(1, 4);
+                    int keep = !group.Independent ? 0 : group.SubLayersOnly ? random.Next(3) : random.Next(2) * 3;
+                    group.Layout = new RepeatRotation(shift, keep);
+                }
+                return group.Layout;
             }
         }
 

@@ -54,14 +54,24 @@ namespace AvatarTools.Obfuscation.Editor
                 if (!cache.Outputs.ContainsKey(texture) && cache.Rejected.TryGetValue(texture, out var version) && version == texture.updateCount)
                 { report.Note("实验 UV：" + label + "共享贴图已检查，保留该采样组：" + qualityReason); return false; }
 
-            int shift = mesh == null && cache.Shifts != null ? cache.Shifts.Choose(textures[0], names) : 0;
+            var layout = mesh == null && cache.Shifts != null ? cache.Shifts.Choose(textures[0], names) : default;
+            int shift = layout.ShiftAxes;
             if (shift != 0)
             {
-                // Repeat sampling makes -1/2 and +1/2 equivalent. Subtract to
-                // keep the offset inside [0,1] and avoid changing derivatives.
+                // First form 1 - uv - shift. Complementing just the retained
+                // axis yields uv + shift there, with offsets still in [0,1].
                 var delta = new Vector2((shift & 1) != 0 ? .5f : 0f, (shift & 2) != 0 ? .5f : 0f);
                 foreach (var slot in plan)
-                    if (slot.Compensation == UvCompensation.Primary) slot.Offset -= delta;
+                {
+                    if (slot.Compensation != UvCompensation.Primary) continue;
+                    slot.Offset -= delta;
+                    for (int axis = 0; axis < 2; axis++)
+                    {
+                        if ((layout.KeepAxes & (1 << axis)) == 0) continue;
+                        slot.Scale[axis] = -slot.Scale[axis];
+                        slot.Offset[axis] = 1f - slot.Offset[axis];
+                    }
+                }
             }
             Vector2[] original = null, replacement = null;
             var pending = new Dictionary<Texture2D, Texture2D>();
@@ -83,7 +93,7 @@ namespace AvatarTools.Obfuscation.Editor
                         // Use the actual sampling shader for each BC7 quality cache key.
                         var sampler = mesh != null ? null : groupCount == 1 ? plan[0].Material.shader :
                             plan.First(s => s.Texture == texture).Material.shader;
-                        pending[texture] = RotateProfileInput(texture, sampler, shift);
+                        pending[texture] = RotateProfileInput(texture, sampler, layout);
                     }
                     catch (Bc7QualityException)
                     {

@@ -91,14 +91,14 @@ namespace AvatarTools.Obfuscation.Editor
 
         private Texture2D RotateProfileTexture(Texture2D source) => RotateProfileInput(source, null);
 
-        private Texture2D RotateProfileInput(Texture2D source, Shader sampler, int shiftAxes = 0)
+        private Texture2D RotateProfileInput(Texture2D source, Shader sampler, RepeatRotation layout = default)
         {
             if (!texturePolicy.AllowExperiments) throw new InvalidOperationException("Texture rotation is unavailable on this target");
-            if (source.isReadable && BytesPerPixel(source.format) != 0) return RotateTexture(source, shiftAxes);
+            if (source.isReadable && BytesPerPixel(source.format) != 0) return RotateTexture(source, layout);
             if (source.streamingMipmaps && !owned.Contains(source))
-                return WithStreamingInput(source, staged => RotateProfileInput(staged, sampler, shiftAxes));
-            if (TryBlockFormat(source.format, out var block)) return RotateCompressedTexture(source, block, shiftAxes);
-            if (shiftAxes != 0) throw new InvalidOperationException("Shift requires a lossless rotation path");
+                return WithStreamingInput(source, staged => RotateProfileInput(staged, sampler, layout));
+            if (TryBlockFormat(source.format, out var block)) return RotateCompressedTexture(source, block, layout);
+            if (layout.ShiftAxes != 0) throw new InvalidOperationException("Shift requires a lossless rotation path");
             bool streaming = source.streamingMipmaps;
             if (streaming && (!owned.Contains(source) || source.loadedMipmapLevel != 0))
                 throw new InvalidOperationException("Streaming texture is not an owned, fully resident build copy");

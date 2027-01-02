@@ -34,7 +34,7 @@ namespace AvatarTools.Obfuscation.Editor
             return bytes;
         }
 
-        private Texture2D RotateCompressedTexture(Texture2D source, TextureBlockFormat format, int shiftAxes)
+        private Texture2D RotateCompressedTexture(Texture2D source, TextureBlockFormat format, RepeatRotation layout)
         {
             bool streaming = source.streamingMipmaps;
             if (streaming && (!owned.Contains(source) || source.loadedMipmapLevel != 0))
@@ -57,12 +57,12 @@ namespace AvatarTools.Obfuscation.Editor
                 {
                     if (streaming && source.loadedMipmapLevel != 0) throw new InvalidOperationException("Streaming mip residency changed");
                     var data = input.GetPixelData<byte>(mip).ToArray();
-                    copy.SetPixelData(TextureBlockRotation.RotateMip(data, Math.Max(1, source.width >> mip), Math.Max(1, source.height >> mip), format, shiftAxes), mip);
+                    copy.SetPixelData(TextureBlockRotation.RotateMip(data, Math.Max(1, source.width >> mip), Math.Max(1, source.height >> mip), format, layout), mip);
                 }
                 copy.Apply(false, !source.isReadable);
                 // A GPU copy from an unreadable texture need not populate CPU bytes.
                 // Commit the block permutation only if the GPU sees the exact rotated image.
-                if (!source.isReadable) VerifyRotatedMips(source, copy, shiftAxes);
+                if (!source.isReadable) VerifyRotatedMips(source, copy, layout);
                 ConfigureRotatedTexture(source, copy);
                 return copy;
             }
@@ -78,7 +78,7 @@ namespace AvatarTools.Obfuscation.Editor
             }
         }
 
-        private static void VerifyRotatedMips(Texture2D source, Texture2D copy, int shiftAxes)
+        private static void VerifyRotatedMips(Texture2D source, Texture2D copy, RepeatRotation layout)
         {
             var reader = CreateMipReader();
             try
@@ -89,8 +89,7 @@ namespace AvatarTools.Obfuscation.Editor
                     var output = ReadRgbaMip(copy, mip, reader);
                     if (source.streamingMipmaps && source.loadedMipmapLevel != 0)
                         throw new InvalidOperationException("Streaming mip residency changed");
-                    int mask = TextureBlockRotation.ShiftMask(Math.Max(1, source.width >> mip),
-                        Math.Max(1, source.height >> mip), shiftAxes);
+                    int mask = layout.AddressMask(Math.Max(1, source.width >> mip), Math.Max(1, source.height >> mip));
                     if (!WithRgbaMip(source, mip, reader, input => MatchesRotation(input, output, mask, scratch)))
                         throw new InvalidOperationException("Compressed texture GPU samples differ after rotation");
                 }

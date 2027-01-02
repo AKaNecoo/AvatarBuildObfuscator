@@ -82,8 +82,8 @@ namespace AvatarTools.Obfuscation.Validation
                 Check(result != image && !pixels.SequenceEqual(moved) && pixels.Length == moved.Length &&
                     transformed.SequenceEqual(sourceUv) == shift, "Unexpected layout route or payload");
                 var offset = renderer.sharedMaterial.mainTextureOffset;
-                if (shift) Check(renderer.sharedMaterial.mainTextureScale == -Vector2.one &&
-                    (offset.x == .5f || offset.y == .5f), "Missing shader compensation");
+                var scale = renderer.sharedMaterial.mainTextureScale;
+                if (shift) CheckRepeatTransform(scale, offset);
                 byte[] movedMask = null;
                 if (pair != null)
                 {
@@ -111,17 +111,15 @@ namespace AvatarTools.Obfuscation.Validation
                 var tex = (Texture2D)loadedMaterial.mainTexture;
                 if (shift)
                 {
-                    Check(loadedMaterial.mainTextureScale == -Vector2.one && loadedMaterial.mainTextureOffset.Equals(offset),
+                    Check(loadedMaterial.mainTextureScale.Equals(scale) && loadedMaterial.mainTextureOffset.Equals(offset),
                         "Lost material transform");
-                    var raw = ReadProfileMip(image, 0);
-                    var actual = ReadProfileMip(tex, 0);
-                    Check(!actual.SequenceEqual(raw.Reverse()), "Only the original rotation survived");
-                    for (int y = 0; y < image.height; y++)
-                    for (int x = 0; x < image.width; x++)
+                    for (int mip = 0; mip < image.mipmapCount; mip++)
                     {
-                        int u = (image.width - 1 - x + (int)(offset.x * image.width)) % image.width;
-                        int v = (image.height - 1 - y + (int)(offset.y * image.height)) % image.height;
-                        Check(actual[v * image.width + u].Equals(raw[y * image.width + x]), "Reloaded shader pixel mismatch");
+                        var raw = ReadProfileMip(image, mip);
+                        var actual = ReadProfileMip(tex, mip);
+                        if (mip == 0) Check(!actual.SequenceEqual(raw.Reverse()), "Only the original rotation survived");
+                        CheckRepeatMip(raw, actual, Math.Max(1, image.width >> mip), Math.Max(1, image.height >> mip),
+                            scale, offset, mip);
                     }
                 }
                 Check(tex.streamingMipmaps && tex.format == image.format && tex.mipmapCount == image.mipmapCount &&

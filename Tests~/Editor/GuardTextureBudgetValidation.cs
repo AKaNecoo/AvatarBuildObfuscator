@@ -511,8 +511,9 @@ namespace AvatarTools.Obfuscation.Validation
             var a = first.sharedMaterial;
             var b = next.sharedMaterial;
             Check(a.mainTexture == b.mainTexture && (a.mainTexture == source) == retained &&
-                a.mainTextureScale == b.mainTextureScale && a.mainTextureOffset == b.mainTextureOffset &&
-                a.mainTextureScale == (retained ? Vector2.one : -Vector2.one), "Inconsistent shared rotation");
+                a.mainTextureScale == b.mainTextureScale && a.mainTextureOffset == b.mainTextureOffset, "Inconsistent shared rotation");
+            if (test == "shift") CheckRepeatTransform(a.mainTextureScale, a.mainTextureOffset);
+            else Check(a.mainTextureScale == (retained ? Vector2.one : -Vector2.one), "Unexpected shared orientation");
             Check(report.TransformedUvMaterials == (retained ? 1 : 2 + (linked || test == "separate" ? 1 : 0)),
                 "Unexpected material count " + report.TransformedUvMaterials + " " + string.Join(", ", report.Notes));
             if (!retained) Check(report.ReusedUvTextures == (linked ? 2 : 1), "Shared output not counted");

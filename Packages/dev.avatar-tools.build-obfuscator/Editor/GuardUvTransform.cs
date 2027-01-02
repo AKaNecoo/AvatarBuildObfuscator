@@ -204,7 +204,7 @@ namespace AvatarTools.Obfuscation.Editor
             }
         }
 
-        private Texture2D RotateTexture(Texture2D source, int shiftAxes)
+        private Texture2D RotateTexture(Texture2D source, RepeatRotation layout)
         {
             int stride = BytesPerPixel(source.format);
             var copy = new Texture2D(source.width, source.height, source.format, source.mipmapCount,
@@ -217,7 +217,8 @@ namespace AvatarTools.Obfuscation.Editor
                     var input = source.GetPixelData<byte>(mip).ToArray();
                     int width = Math.Max(1, source.width >> mip), height = Math.Max(1, source.height >> mip);
                     int pixels = width * height;
-                    int mask = TextureBlockRotation.ShiftMask(width, height, shiftAxes);
+                    layout.ValidateSize(width, height);
+                    int mask = layout.AddressMask(width, height);
                     if (input.Length != pixels * stride) throw new InvalidOperationException("Unexpected raw mip layout");
                     var output = new byte[input.Length];
                     for (int i = 0; i < pixels; i++) Buffer.BlockCopy(input, i * stride, output, ((pixels - 1 - i) ^ mask) * stride, stride);
