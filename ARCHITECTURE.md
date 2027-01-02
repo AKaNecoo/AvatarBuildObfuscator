@@ -28,6 +28,8 @@ Resource snapshots are local to a stable phase. Both the NDMF pass and SDK compl
 
 BlendShape and animation bindings look up renderer paths per Animator root. The index keeps every renderer on duplicate paths and is discarded when hierarchy renaming begins and after SDK completion. Proxy animation bindings likewise protect every matching path, scanning each referenced hierarchy once per root.
 
+During batch import, ABO delays opening the editing scope until the first copy. Unity 2022.3 refreshes once before the first read of a nonempty file batch. Unity 6 attempts to load the copies directly when the scope closes. If any are missing, one refresh precedes a fresh read of the complete batch. Generated Crunch containers keep their refresh path. The split between native audio and file-imported textures on mixed graphs is unchanged. Import notes separate preparation, native registration, file copies, the batch import and validation. Those timings are nested within the import stage.
+
 ### Subtree mode resolution
 
 The root component can assign Conservative or Aggressive to selected descendant Transforms. At Resolving, settings capture each source Transform and Renderer before upstream optimization; the nearest configured ancestor wins and the last duplicate entry wins. Null, invalid and outside-avatar entries are ignored with a report note. A surviving node retains its captured policy after reparenting. New descendants inherit a surviving explicit scope; otherwise they inherit the root default. Renderer modes are frozen before this processor mutates meshes.
