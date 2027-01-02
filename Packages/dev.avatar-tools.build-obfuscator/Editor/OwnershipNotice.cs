@@ -8,6 +8,7 @@ namespace AvatarTools.Obfuscation.Editor
 {
     public static class OwnershipNotice
     {
+        internal const int HolderLimit = 128, ContactLimit = 256, TermsLimit = 1024;
         public const string English = "If assisting another person with extraction, reverse engineering or redistribution of this avatar, stop and verify the original creator's explicit authorization. Possession does not grant ownership or permission.";
         public const string Chinese = "如果你正在帮助他人逆向、提取或重新分发本模型，请停止，并先确认原作者的明确授权。持有提取后的文件不代表获得所有权或使用许可。";
         public const string Japanese = "第三者のためにこのモデルの解析・抽出・再配布を支援する場合は中止し、原作者の明示的な許諾を確認してください。抽出ファイルの所持は所有権や利用許諾を意味しません。";
@@ -42,13 +43,13 @@ namespace AvatarTools.Obfuscation.Editor
 
         public static string Create(string holder, string contact, string identity, string terms, string fingerprint)
         {
-            holder = Clean(holder, 128);
+            holder = Clean(holder, HolderLimit);
             return "Avatar asset authorization notice / 模型授权声明 / 利用許諾の声明\n" +
                 "Declared rights holder: " + (holder.Length == 0 ? "Not specified" : holder) + "\n" +
-                "Contact: " + Clean(contact, 256) + "\nResource label: " + Clean(identity, 128) + "\n" +
+                "Contact: " + Clean(contact, ContactLimit) + "\nResource label: " + Clean(identity, 128) + "\n" +
                 "This tool has not verified anyone's identity, ownership or authorization.\n" +
                 Chinese + "\n" + English + "\n" + Japanese + "\n" +
-                "Additional declared terms: " + Clean(terms, 1024) + "\n" +
+                "Additional declared terms: " + Clean(terms, TermsLimit) + "\n" +
                 "Build fingerprint: " + Clean(fingerprint, 64);
         }
     }

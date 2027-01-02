@@ -42,6 +42,14 @@ namespace AvatarTools.Obfuscation.Validation
             Run("Final delivery readback detects lost labels without persisting identities", DeliveryReadback);
             Run("Delivery values cannot become rich text or stale panel results", DeliveryPanel);
             Run("A direct SDK request cannot authorize a local build", DeliveryLocalRequest);
+            Run("Preflight uses exact public prefixes and detects detached or stale avatar IDs", PreflightNames);
+            Run("Preflight notices reflect pending edits without disclosing hidden fields", PreflightNotice);
+            Run("Preflight distinguishes effective MMD options", PreflightMmd);
+            Run("Preflight checks creator selection before requesting a nickname", PreflightCreator);
+            Run("Synthetic SDK states explain missing and sanitized names", PreflightSdk);
+            Run("Nickname review stays local and survives sign-out without storing names", PreflightReview);
+            foreach (InspectorLanguage language in Enum.GetValues(typeof(InspectorLanguage)))
+                Run("Delivery preflight translations " + language, () => PreflightText(language));
             Directory.CreateDirectory(Path.GetDirectoryName(output));
             var json = JsonUtility.ToJson(results, true);
             File.WriteAllText(output, json);
@@ -295,6 +303,189 @@ namespace AvatarTools.Obfuscation.Validation
                     "Explicit local lookup did not open the exact ID");
             }
             window.Close();
+        }
+
+        private const BindingFlags PreflightMember = BindingFlags.Instance | BindingFlags.NonPublic;
+        private static Type PreflightType => typeof(DeliveryBuildRequest).Assembly
+            .GetType("AvatarTools.Obfuscation.Editor.DeliveryPreflight", true);
+        private static object Preflight(SerializedObject settings) => Activator.CreateInstance(
+            PreflightType, PreflightMember, null, new object[] { settings }, null);
+        private static T PreflightValue<T>(object result, string name) =>
+            (T)PreflightType.GetField(name, PreflightMember).GetValue(result);
+        private static bool PreflightWarns(object result, string key) =>
+            PreflightValue<List<string>>(result, "Warnings").Contains(key);
+
+        private static void PreflightNames()
+        {
+            var root = Root();
+            var pipeline = root.AddComponent<VRC.Core.PipelineManager>();
+            const string id = "avtr_12345678-1234-1234-1234-123456789abc";
+            pipeline.blueprintId = id;
+            var marker = root.GetComponent<AvatarBuildObfuscator>();
+            string before = EditorJsonUtility.ToJson(marker);
+            using (var settings = new SerializedObject(marker))
+            {
+                var input = settings.FindProperty("userName");
+                input.stringValue = id;
+                var preview = Preflight(settings);
+                Check(PreflightWarns(preview, "preflightAvatarId") &&
+                    PreflightValue<string>(preview, "Prefix") == new UsernameNameGenerator(id).PublicLabel, "Wrong public ID preview");
+                pipeline.blueprintId = id.Substring(0, id.Length - 1) + "f";
+                Check(PreflightWarns(Preflight(settings), "preflightStaleId"), "Compared only the visible ID prefix");
+                pipeline.blueprintId = "";
+                Check(PreflightWarns(Preflight(settings), "preflightDetached"), "Missing ID not detected");
+                foreach (var value in new[] { "///", "cafe\u0301/a", new string('人', 33) })
+                {
+                    input.stringValue = value;
+                    preview = Preflight(settings);
+                    Check(PreflightWarns(preview, "preflightAdjusted") &&
+                        PreflightValue<string>(preview, "Prefix") == new UsernameNameGenerator(value).PublicLabel, "Preview differs from generated name");
+                }
+                input.stringValue = " ";
+                Check(PreflightValue<string>(Preflight(settings), "Prefix") == "", "Invented an empty username");
+            }
+            Check(before == EditorJsonUtility.ToJson(marker) && pipeline.blueprintId == "", "Preflight applied pending edits or rebound an ID");
+        }
+
+        private static void PreflightNotice()
+        {
+            var marker = Root().GetComponent<AvatarBuildObfuscator>();
+            marker.userName = "Alias";
+            marker.rightsHolder = "SyntheticHolder";
+            marker.rightsContact = "SyntheticContact";
+            marker.usageRestrictions = "SyntheticTerms";
+            string before = EditorJsonUtility.ToJson(marker);
+            using (var settings = new SerializedObject(marker))
+            {
+                var preview = Preflight(settings);
+                Check(!PreflightValue<bool>(preview, "Holder") && !PreflightValue<bool>(preview, "Contact") &&
+                    !PreflightValue<bool>(preview, "Terms") && PreflightValue<List<string>>(preview, "Warnings").Count == 0,
+                    "Disabled notice produced a disclosure warning");
+                settings.FindProperty("embedOwnershipNotice").boolValue = true;
+                settings.FindProperty("embedBuildFingerprint").boolValue = true;
+                foreach (var field in new[] { "rightsContact", "usageRestrictions" })
+                {
+                    preview = Preflight(settings);
+                    Check(PreflightWarns(preview, "preflightDisclosure") && PreflightValue<bool>(preview, "Holder") &&
+                        PreflightValue<bool>(preview, "Terms") && PreflightValue<bool>(preview, "Contact") == (field == "rightsContact"),
+                        "Incorrect notice fields");
+                    string summary = (string)PreflightType.GetMethod("Summary", PreflightMember)
+                        .Invoke(preview, new object[] { InspectorLanguage.English });
+                    Check(!summary.Contains("Synthetic") && summary.Contains("Alias") && summary.Contains("repeatable"),
+                        "Summary leaked values or lost prefix or fingerprint state");
+                    settings.FindProperty(field).stringValue = " \t ";
+                }
+                Check(!PreflightWarns(Preflight(settings), "preflightDisclosure"), "Whitespace triggered disclosure");
+                settings.FindProperty("rightsContact").stringValue = "OnlyContact";
+                Check(PreflightWarns(Preflight(settings), "preflightDisclosure"), "Missing contact-only warning");
+            }
+            Check(before == EditorJsonUtility.ToJson(marker), "Notice preview changed component settings");
+        }
+
+        private static void PreflightMmd()
+        {
+            using (var settings = new SerializedObject(Root().GetComponent<AvatarBuildObfuscator>()))
+            {
+                settings.FindProperty("renameMmdObjectNames").boolValue = true;
+                settings.FindProperty("renameGameObjects").boolValue = false;
+                Check(PreflightValue<string>(Preflight(settings), "MmdRisk") == null, "Inactive path risk");
+                settings.FindProperty("renameGameObjects").boolValue = true;
+                Check(PreflightValue<string>(Preflight(settings), "MmdRisk") == "renameMmdObjectNames", "Path risk hidden");
+                settings.FindProperty("allowMmdObfuscation").boolValue = true;
+                Check(PreflightValue<string>(Preflight(settings), "MmdRisk") == "allowMmdObfuscation", "Full MMD risk hidden");
+            }
+        }
+
+        private static void PreflightCreator()
+        {
+            bool CanRead(object result, bool open = true, bool play = false) =>
+                (bool)PreflightType.GetMethod("CanPreview", PreflightMember).Invoke(result, new object[] { open, play });
+            using (var settings = new SerializedObject(Root().GetComponent<AvatarBuildObfuscator>()))
+            {
+                Check(!CanRead(Preflight(settings)), "Watermark off requested account");
+                settings.FindProperty("embedDeliveryWatermark").boolValue = true;
+                settings.FindProperty("deliveryCreator").stringValue = "\u202E\t";
+                var empty = Preflight(settings);
+                Check(!CanRead(empty) && PreflightWarns(empty, "preflightNoCreator"), "Empty creator requested account");
+                settings.FindProperty("deliveryCreator").stringValue = new string('C', 127) + "🌸";
+                var adjusted = Preflight(settings);
+                Check(CanRead(adjusted) && !CanRead(adjusted, false) && !CanRead(adjusted, true, true) &&
+                    PreflightWarns(adjusted, "preflightCreatorAdjusted") && PreflightValue<string>(adjusted, "Creator").Length == 127,
+                    "Creator cleaning or SDK preview isolation failed");
+                settings.FindProperty("useRightsHolderForDelivery").boolValue = true;
+                var missing = Preflight(settings);
+                Check(!CanRead(missing) && PreflightWarns(missing, "preflightNoHolder"), "Stale independent creator selected");
+                settings.FindProperty("rightsHolder").stringValue = "Holder";
+                Check(PreflightValue<string>(Preflight(settings), "Creator") == "Holder", "Holder ignored when notice was off");
+            }
+        }
+
+        private sealed class SyntheticSdkUser
+        {
+            public static bool IsLoggedIn { get; set; }
+            public static SyntheticSdkUser CurrentUser { get; set; }
+            public string displayName { get; set; }
+        }
+
+        private static void PreflightSdk()
+        {
+            var read = typeof(DeliveryBuildRequest).GetMethod("ReadPublicName", BindingFlags.NonPublic | BindingFlags.Static);
+            void Verify(string expected, string reason, Func<Type> api = null)
+            {
+                Func<Type> fake = () => typeof(SyntheticSdkUser);
+                var args = new object[] { api ?? fake, null };
+                Check((string)read.Invoke(null, args) == expected && (string)args[1] == reason, "Synthetic SDK status mismatch");
+            }
+            try
+            {
+                Verify("", "deliveryUnavailable", () => null);
+                Verify("", "deliveryUnavailable", () => throw new InvalidOperationException("Synthetic SDK failure"));
+                Verify("", "deliverySignedOut");
+                SyntheticSdkUser.IsLoggedIn = true;
+                Verify("", "deliveryUnavailable");
+                SyntheticSdkUser.CurrentUser = new SyntheticSdkUser { displayName = "\u202E " };
+                Verify("", "deliveryEmptyName");
+                SyntheticSdkUser.CurrentUser.displayName = " A\u202E";
+                Verify("A", "deliveryAdjustedName");
+                SyntheticSdkUser.CurrentUser.displayName = "Synthetic";
+                Verify("Synthetic", null);
+            }
+            finally { SyntheticSdkUser.CurrentUser = null; SyntheticSdkUser.IsLoggedIn = false; }
+        }
+
+        private static void PreflightReview()
+        {
+            var type = PreflightType.GetNestedType("NameReview", BindingFlags.NonPublic);
+            var state = Activator.CreateInstance(type, true);
+            bool Observe(string name, bool repaint = true)
+            {
+                type.GetMethod("Observe", PreflightMember).Invoke(state, new object[] { name, repaint });
+                return (bool)type.GetProperty("Changed", PreflightMember).GetValue(state);
+            }
+            void Acknowledge(string name) => type.GetMethod("Acknowledge", PreflightMember).Invoke(state, new object[] { name });
+            Check(!Observe("First") && !Observe("") && Observe("Second") && Observe("Second"), "Missed nickname change");
+            Check(Observe("Third", false), "Missed account switch before click");
+            Acknowledge("Third");
+            Check(Observe("Third"), "Accepted an unseen nickname");
+            Acknowledge("Third");
+            Check(!Observe("Third") && Observe("First"), "Review was not limited to the displayed nickname");
+            type.GetMethod("Reset", PreflightMember).Invoke(state, null);
+            Check(!Observe("Second") && type.GetFields(PreflightMember | BindingFlags.Public)
+                .All(field => field.FieldType != typeof(string)), "Inspector retained a name across resets");
+        }
+
+        private static void PreflightText(InspectorLanguage language)
+        {
+            var type = typeof(DeliveryBuildRequest).Assembly.GetType("AvatarTools.Obfuscation.Editor.InspectorLocalization");
+            var text = type.GetMethod("Text", BindingFlags.NonPublic | BindingFlags.Static);
+            foreach (var key in new[] { "deliveryTitle", "preflightPrefix", "preflightOn", "preflightOff", "preflightRepeatable",
+                "preflightRisk", "preflightInvalidName", "preflightAdjusted", "preflightAvatarId", "preflightDetached", "preflightStaleId",
+                "preflightDisclosure", "preflightNoCreator", "preflightNoHolder", "preflightCreatorAdjusted", "preflightPaused",
+                "preflightNameChanged", "preflightAcknowledge", "deliveryUnavailable", "deliverySignedOut", "deliveryEmptyName", "deliveryAdjustedName" })
+            {
+                string value = (string)text.Invoke(null, new object[] { key, language });
+                Check(!string.IsNullOrWhiteSpace(value) && value != key, key);
+            }
         }
 
         private static void DeliveryLocalRequest()

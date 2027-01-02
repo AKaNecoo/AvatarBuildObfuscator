@@ -21,17 +21,23 @@ namespace AvatarTools.Obfuscation.Editor
 
         public UsernameNameGenerator(string userName) : this(userName, null) { }
 
-        public UsernameNameGenerator(string userName, byte[] buildSalt)
+        // The Inspector must show the exact same prefix, without generating a key or a salt.
+        internal static string PublicPrefix(string normalized)
         {
-            var normalized = NormalizeUserName(userName);
             var safe = new StringBuilder();
             foreach (char c in normalized)
             {
                 if (safe.Length >= 32) break;
                 safe.Append(char.IsLetterOrDigit(c) || c == '_' || c == '-' ? c : '_');
             }
-            PublicLabel = safe.ToString().Trim('_');
-            if (PublicLabel.Length == 0) PublicLabel = "User";
+            string label = safe.ToString().Trim('_');
+            return label.Length == 0 ? "User" : label;
+        }
+
+        public UsernameNameGenerator(string userName, byte[] buildSalt)
+        {
+            var normalized = NormalizeUserName(userName);
+            PublicLabel = PublicPrefix(normalized);
             using (var sha = SHA256.Create())
             {
                 if (buildSalt == null) key = sha.ComputeHash(Encoding.UTF8.GetBytes("AvatarBuildObfuscator/names/v2\0" + normalized));

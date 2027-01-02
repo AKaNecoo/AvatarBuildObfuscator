@@ -72,16 +72,24 @@ namespace AvatarTools.Obfuscation.Editor
         }
 
         // Only the SDK's public login state and display name. No account data is cached.
-        internal static string DisplayName()
+        internal static string DisplayName() => ReadDisplayName(out _);
+
+        internal static string ReadDisplayName(out string issue) =>
+            ReadPublicName(() => Type.GetType("VRC.Core.APIUser, VRCCore-Editor", false), out issue);
+
+        private static string ReadPublicName(Func<Type> getApi, out string issue)
         {
+            issue = "deliveryUnavailable";
             try
             {
-                var api = Type.GetType("VRC.Core.APIUser, VRCCore-Editor", false);
-                if (api?.GetProperty("IsLoggedIn")?.GetValue(null) is bool loggedIn && loggedIn)
-                {
-                    var user = api.GetProperty("CurrentUser")?.GetValue(null);
-                    if (user != null) return DeliveryInspection.Clean(api.GetProperty("displayName")?.GetValue(user) as string);
-                }
+                var api = getApi();
+                if (!(api?.GetProperty("IsLoggedIn")?.GetValue(null) is bool loggedIn)) return "";
+                if (!loggedIn) { issue = "deliverySignedOut"; return ""; }
+                var user = api.GetProperty("CurrentUser")?.GetValue(null);
+                if (user == null || !(api.GetProperty("displayName")?.GetValue(user) is string value)) return "";
+                string name = DeliveryInspection.Clean(value);
+                issue = name.Length == 0 ? "deliveryEmptyName" : name != value ? "deliveryAdjustedName" : null;
+                return name;
             }
             catch (Exception) { /* Do not log account details or SDK exceptions. */ }
             return "";
