@@ -1,5 +1,9 @@
 # Testing and validation
 
+## 0.9.5-beta.2
+
+The unpacked VPM candidate passed 250 tests in Gamma and 250 tests in Linear (4 suites per color space) in Unity 6000.0.67f1 on Windows x64 with Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. Unity 2022.3.22f1 with Avatar SDK 3.10.7 passed 198 checks targeting Win64. Shared layer checks cover different inputs, ordering and opacity, inactive users, exclusions, extra references, budgets and SDK reattachment. The Windows bundle fixture checks that two materials share one composite and both original layer signatures are absent.
+
 ## 0.9.5-beta.1
 
 The unpacked VPM candidate passed 233 tests in Gamma and 233 tests in Linear (4 suites per color space) in Unity 6000.0.67f1 on Windows x64 with Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. Unity 2022.3.22f1 with Avatar SDK 3.10.7 passed 145 checks targeting Win64. Static layer fixtures cover ordered blending, unsupported inputs, rollback, rendered output and serialized layer references.
