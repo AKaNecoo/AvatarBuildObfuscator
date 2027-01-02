@@ -3,9 +3,7 @@
 
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
-using System.Text.RegularExpressions;
 using UnityEditor;
 using UnityEditor.Animations;
 using UnityEngine;
@@ -14,12 +12,32 @@ using Object = UnityEngine.Object;
 namespace AvatarTools.Obfuscation.Editor
 {
     [Serializable]
+    public sealed class MetadataReadback
+    {
+        // Counts and flags only. Never persist labels, contact text or encoded names.
+        public int Version;
+        public int InvalidFingerprints, InvalidNotices, MissingFingerprints, MissingNotices;
+        public bool FingerprintConflict, NoticeConflict, DuplicateHierarchy;
+        public bool DeliveryWritten, DeliveryConflict, IncompleteDelivery, DuplicateDelivery, CrossChannelConflict;
+        public int InvalidDeliveryLabels, DeliveryHierarchyPairs, DeliveryMaterialPairs;
+        public int ExpectedDeliveryMaterials, MissingDeliveryMaterials;
+
+        public int Issues => InvalidFingerprints + InvalidNotices + MissingFingerprints + MissingNotices +
+            (FingerprintConflict ? 1 : 0) + (NoticeConflict ? 1 : 0) + (DuplicateHierarchy ? 1 : 0) +
+            (DeliveryConflict ? 1 : 0) + (IncompleteDelivery ? 1 : 0) + (DuplicateDelivery ? 1 : 0);
+    }
+
+    [Serializable]
     public sealed class BuildMetadataResult
     {
         public int materials, noticeMaterials, fingerprintMaterials, hierarchyNotices, hierarchyFingerprints, invalidFingerprints;
         public List<string> fingerprints = new List<string>();
+        public MetadataReadback readback = new MetadataReadback { Version = 1 };
         [NonSerialized] public DeliveryInspection delivery;
         public List<string> matchingReports = new List<string>();
+        public bool CanLookup => fingerprints.Count == 1 && invalidFingerprints == 0 && !readback.FingerprintConflict &&
+            !readback.DuplicateHierarchy && !readback.NoticeConflict && readback.InvalidNotices == 0 &&
+            !readback.DeliveryConflict && !readback.DuplicateDelivery && readback.InvalidDeliveryLabels == 0;
     }
 
     // Visit only object and string fields. Do not descend into strings (one
@@ -91,15 +109,8 @@ namespace AvatarTools.Obfuscation.Editor
         }
     }
 
-    public static class BuildMetadataInspection
+    public static partial class BuildMetadataInspection
     {
-        public static string ReportsFolder => Path.Combine(Path.GetDirectoryName(Application.dataPath), "Library/AvatarBuildObfuscator/Reports");
-        internal static IEnumerable<FileInfo> ReportHistory()
-        {
-            if (!Directory.Exists(ReportsFolder)) return Array.Empty<FileInfo>();
-            return new DirectoryInfo(ReportsFolder).GetFiles("*.json")
-                .Where(f => Regex.IsMatch(f.Name, @"\A[0-9a-f]{32}(-[0-9a-f]{32})?\.json\z"));
-        }
         internal static Object[] Dependencies(GameObject avatar) => CollectDependencies(avatar, null);
 
         // Count serialized slots while walking each owner once. Reusing a material
@@ -143,58 +154,100 @@ namespace AvatarTools.Obfuscation.Editor
         }
 
         public static BuildMetadataResult Inspect(GameObject avatar, IEnumerable<Material> materials = null, bool matchLocalReports = true)
-            => InspectCore(avatar, materials, matchLocalReports, true);
+            => InspectCore(avatar, materials, matchLocalReports);
 
-        internal static BuildMetadataResult InspectForAudit(GameObject avatar, IEnumerable<Material> materials)
-            => InspectCore(avatar, materials, false, false);
-
-        private static BuildMetadataResult InspectCore(GameObject avatar, IEnumerable<Material> materials, bool matchLocalReports, bool readDelivery)
+        internal static BuildMetadataResult InspectCore(GameObject avatar, IEnumerable<Material> materials, bool matchLocalReports,
+            HashSet<Object> owned = null, string expectedFingerprint = null, string expectedNotice = null, bool delivered = false)
         {
             if (avatar == null) throw new ArgumentNullException(nameof(avatar));
-            var result = new BuildMetadataResult();
+            var result = new BuildMetadataResult { delivery = new DeliveryInspection() };
+            var readback = result.readback;
             var all = (materials ?? Dependencies(avatar).OfType<Material>())
                 .Where(m => m != null).Distinct().ToArray();
             result.materials = all.Length;
-            if (readDelivery)
-            {
-                result.delivery = new DeliveryInspection();
-                result.delivery.ReadHierarchy(avatar);
-            }
+            var hierarchy = avatar.GetComponentsInChildren<Transform>(true);
+            result.delivery.ReadHierarchy(avatar, hierarchy);
+            string firstNotice = null;
+            var seen = new HashSet<string>(StringComparer.Ordinal);
             foreach (var material in all)
             {
-                result.delivery?.ReadMaterial(material);
-                if (!string.IsNullOrEmpty(material.GetTag(GuardProcessor.NoticeTag, false, ""))) result.noticeMaterials++;
-                string value = material.GetTag(GuardProcessor.FingerprintTag, false, "");
-                if (value.Length > 0) { result.fingerprintMaterials++; AddFingerprint(result, value); }
-            }
-            foreach (var t in avatar.GetComponentsInChildren<Transform>(true))
-            {
-                if (t.name == OwnershipNotice.Chinese || t.name == OwnershipNotice.Japanese ||
-                    t.name == "AUTHORIZATION_NOTICE: " + OwnershipNotice.English) result.hierarchyNotices++;
-                const string prefix = "BUILD_FINGERPRINT_";
-                if (t.name.StartsWith(prefix, StringComparison.Ordinal))
-                { result.hierarchyFingerprints++; AddFingerprint(result, t.name.Substring(prefix.Length)); }
-            }
-            if (!matchLocalReports || result.fingerprints.Count == 0) return result;
-            foreach (var file in ReportHistory().OrderByDescending(f => f.LastWriteTimeUtc))
-            {
-                string fingerprint = file.Name.Substring(0, 32);
-                if (!result.fingerprints.Contains(fingerprint)) continue;
-                try
+                bool copy = owned != null && owned.Contains(material);
+                bool hasPair = result.delivery.ReadMaterial(material);
+                if (delivered && copy && material.shader != null)
                 {
-                    var report = JsonUtility.FromJson<GuardReport>(File.ReadAllText(file.FullName));
-                    if (report != null && report.BuildFingerprint == fingerprint) result.matchingReports.Add(file.FullName);
+                    readback.ExpectedDeliveryMaterials++;
+                    if (!hasPair) readback.MissingDeliveryMaterials++;
                 }
-                catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is ArgumentException) { }
+                string value = material.GetTag(GuardProcessor.FingerprintTag, false, "");
+                if (value.Length > 0) { result.fingerprintMaterials++; AddFingerprint(value); }
+                else if (copy && expectedFingerprint != null) readback.MissingFingerprints++;
+                string notice = material.GetTag(GuardProcessor.NoticeTag, false, "");
+                if (notice.Length == 0)
+                {
+                    if (copy && expectedNotice != null) readback.MissingNotices++;
+                    continue;
+                }
+                result.noticeMaterials++;
+                if (firstNotice == null) firstNotice = notice;
+                if (notice != firstNotice || (copy && expectedNotice != null && expectedNotice != notice))
+                    readback.NoticeConflict = true;
+                // The optional fingerprint is also the last field of the material notice.
+                // Never use arbitrary notice text as a report lookup key.
+                const string marker = "\nBuild fingerprint: ";
+                int at = notice.LastIndexOf(marker, StringComparison.Ordinal);
+                if (at < 0 || !notice.Contains(OwnershipNotice.Chinese) || !notice.Contains(OwnershipNotice.English) ||
+                    !notice.Contains(OwnershipNotice.Japanese)) readback.InvalidNotices++;
+                else if (notice.Substring(at + marker.Length) != value) readback.NoticeConflict = true;
             }
+            int languages = 0;
+            Transform metadataParent = null;
+            foreach (var t in hierarchy)
+            {
+                string name = t.name;
+                int bit = name == OwnershipNotice.Chinese ? 1 : name == OwnershipNotice.Japanese ? 2 :
+                    name == "AUTHORIZATION_NOTICE: " + OwnershipNotice.English ? 4 : 0;
+                const string prefix = "BUILD_FINGERPRINT_";
+                if (bit != 0)
+                {
+                    if ((languages & bit) != 0) readback.DuplicateHierarchy = true;
+                    languages |= bit;
+                    result.hierarchyNotices++;
+                }
+                else if (name.StartsWith(prefix, StringComparison.Ordinal))
+                {
+                    if (++result.hierarchyFingerprints > 1) readback.DuplicateHierarchy = true;
+                    AddFingerprint(name.Substring(prefix.Length));
+                }
+                else continue;
+                if (t == avatar.transform || (metadataParent != null && metadataParent != t.parent))
+                    readback.DuplicateHierarchy = true;
+                metadataParent = t.parent;
+            }
+            if ((expectedNotice != null || result.noticeMaterials != 0 || languages != 0) && languages != 7)
+                readback.MissingNotices++;
+            if ((expectedFingerprint != null || result.fingerprintMaterials != 0) && result.hierarchyFingerprints == 0)
+                readback.MissingFingerprints++;
+            readback.InvalidFingerprints = result.invalidFingerprints;
+            readback.FingerprintConflict = seen.Count > 1 || (expectedFingerprint != null && seen.Any(id => id != expectedFingerprint));
+            var delivery = result.delivery;
+            readback.DeliveryWritten = delivered;
+            readback.DeliveryHierarchyPairs = delivery.HierarchyPairs;
+            readback.DeliveryMaterialPairs = delivery.MaterialPairs;
+            readback.InvalidDeliveryLabels = delivery.Malformed;
+            readback.DuplicateDelivery = delivery.Duplicate;
+            readback.DeliveryConflict = delivery.Conflict;
+            readback.CrossChannelConflict = delivery.CrossChannelConflict;
+            readback.IncompleteDelivery = delivery.Incomplete || (delivered &&
+                (delivery.HierarchyPairs != 1 || readback.MissingDeliveryMaterials != 0));
+            if (matchLocalReports && result.CanLookup)
+                result.matchingReports.AddRange(FindReports(result.fingerprints[0]).Select(file => file.FullName));
             return result;
-        }
 
-        private static void AddFingerprint(BuildMetadataResult result, string value)
-        {
-            // Do not allow model metadata to become an arbitrary file path.
-            if (Regex.IsMatch(value, "\\A[0-9a-f]{32}\\z") && !result.fingerprints.Contains(value)) result.fingerprints.Add(value);
-            else if (!Regex.IsMatch(value, "\\A[0-9a-f]{32}\\z")) result.invalidFingerprints++;
+            void AddFingerprint(string value)
+            {
+                if (!ValidFingerprint(value)) result.invalidFingerprints++;
+                else if (seen.Add(value)) result.fingerprints.Add(value);
+            }
         }
     }
 }

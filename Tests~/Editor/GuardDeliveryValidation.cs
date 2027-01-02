@@ -16,7 +16,7 @@ namespace AvatarTools.Obfuscation.Validation
     {
         // The simulated SDK pass is confined to this test assembly. It never invokes
         // upload, reads login state or changes the SDK's active build mode.
-        private static void SimulateSdkFinish(GameObject root, bool publish, Func<string> account)
+        private static GuardProcessor SimulateSdkFinish(GameObject root, bool publish, Func<string> account)
         {
             var pending = (Dictionary<int, GuardProcessor>)typeof(BuildAuditCompletion)
                 .GetField("pending", BindingFlags.NonPublic | BindingFlags.Static).GetValue(null);
@@ -25,6 +25,7 @@ namespace AvatarTools.Obfuscation.Validation
             pending.Remove(key);
             typeof(GuardProcessor).GetMethod("FinishSdkPass", BindingFlags.NonPublic | BindingFlags.Instance)
                 .Invoke(processor, new object[] { publish, account });
+            return processor;
         }
 
         public static string RunDelivery(string output)
@@ -37,6 +38,8 @@ namespace AvatarTools.Obfuscation.Validation
             Run("A preset cannot opt into publication or overwrite creator information", DeliveryPreset);
             Run("Separate partial hierarchy entries must not become a complete mark", DeliveryPartial);
             Run("Conflicting material and hierarchy values remain visible", DeliveryConflict);
+            Run("Duplicate and noncanonical delivery labels cannot form a clean pair", DeliveryMalformed);
+            Run("Final delivery readback detects lost labels without persisting identities", DeliveryReadback);
             Run("Delivery values cannot become rich text or stale panel results", DeliveryPanel);
             Run("A direct SDK request cannot authorize a local build", DeliveryLocalRequest);
             Directory.CreateDirectory(Path.GetDirectoryName(output));
@@ -90,6 +93,10 @@ namespace AvatarTools.Obfuscation.Validation
                 metadata.hierarchyFingerprints == (marker.embedBuildFingerprint ? 1 : 0), "Unrelated metadata changed");
             if (expect)
             {
+                Check(report.MetadataCheck?.DeliveryWritten == true && report.MetadataCheck.DeliveryHierarchyPairs == 1 &&
+                    report.MetadataCheck.ExpectedDeliveryMaterials == result.Materials &&
+                    report.MetadataCheck.DeliveryMaterialPairs == result.Materials && report.MetadataMismatches == 0,
+                    "Post-save delivery verification failed");
                 Check(result.Containers == 1 && result.Accounts.Single() == nickname &&
                     result.Creators.Single() == (mode == "holder" ? marker.rightsHolder : marker.deliveryCreator), "Delivery pair changed");
                 Check(result.Materials == (marker.renameAssets ? 1 : 0), "Unexpected material tags");
@@ -169,13 +176,83 @@ namespace AvatarTools.Obfuscation.Validation
             SimulateSdkFinish(root, true, () => "Original");
             renderer.sharedMaterial.SetOverrideTag(DeliveryInspection.AccountTag, "Other");
             var data = BuildMetadataInspection.Inspect(root).delivery;
-            Check(data.Conflict && data.Accounts.Count() == 2 && !data.Incomplete, "Conflict not detected");
+            Check(data.Conflict && data.CrossChannelConflict && data.Accounts.Count() == 2 && !data.Incomplete,
+                "Conflict not detected");
             renderer.sharedMaterial.SetOverrideTag(DeliveryInspection.CreatorTag, "");
             Check(BuildMetadataInspection.Inspect(root).delivery.Incomplete, "Partial tag not detected");
         }
 
+        private static void DeliveryMalformed()
+        {
+            var root = Root();
+            var parent = new GameObject("Labels").transform;
+            parent.SetParent(root.transform);
+            new GameObject(DeliveryInspection.CreatorPrefix + "Creator").transform.SetParent(parent);
+            var account = new GameObject("Label").transform;
+            account.SetParent(parent);
+            foreach (string raw in new[] { "ABO_UPLOAD_ACCOUNT:", DeliveryInspection.AccountPrefix + "%2f",
+                DeliveryInspection.AccountPrefix + "unescaped/path", DeliveryInspection.AccountPrefix + "a\u202Eb",
+                DeliveryInspection.AccountPrefix + new string('x', 129) })
+            {
+                account.name = raw;
+                var mark = BuildMetadataInspection.Inspect(root, null, false).delivery;
+                Check(mark.Found && mark.Incomplete && mark.Malformed > 0 && mark.HierarchyPairs == 0 &&
+                    !mark.Accounts.Any(), "Malformed hierarchy value accepted");
+            }
+            account.name = DeliveryInspection.AccountPrefix + "A%2FB";
+            new GameObject(account.name).transform.SetParent(parent);
+            var duplicate = BuildMetadataInspection.Inspect(root, null, false).delivery;
+            Check(duplicate.Duplicate && duplicate.Incomplete && !duplicate.Conflict &&
+                duplicate.HierarchyPairs == 0 && duplicate.Accounts.Single() == "A/B",
+                "An exact duplicate label was deduplicated into a valid pair");
+        }
+
+        private static void DeliveryReadback()
+        {
+            const string creator = "SyntheticCreator_private", account = "SyntheticAccount_private";
+            var root = Root();
+            var marker = root.GetComponent<AvatarBuildObfuscator>();
+            marker.embedDeliveryWatermark = marker.auditBuild = marker.renameAssets = true;
+            marker.deliveryCreator = creator;
+            var renderer = Renderer(root, "Body", Mesh());
+            renderer.sharedMaterial = Track(new Material(Shader.Find("Unlit/Color")));
+            var report = Process(root);
+            Check(!report.MetadataCheck.DeliveryWritten, "NDMF reported an upload");
+            var processor = SimulateSdkFinish(root, true, () => account);
+            string latest = Path.Combine(BuildMetadataInspection.ReportsFolder, "latest.json");
+            var check = JsonUtility.FromJson<GuardReport>(File.ReadAllText(latest)).MetadataCheck;
+            Check(check.Version == 1 && check.DeliveryWritten && check.DeliveryHierarchyPairs == 1 &&
+                check.DeliveryMaterialPairs == 1 && check.Issues == 0, "Final stage did not verify both channels");
+            var labels = root.GetComponentsInChildren<Transform>(true).Where(t =>
+                t.name.StartsWith(DeliveryInspection.AccountPrefix, StringComparison.Ordinal) ||
+                t.name.StartsWith(DeliveryInspection.CreatorPrefix, StringComparison.Ordinal)).ToArray();
+            var injected = new GameObject(DeliveryInspection.AccountPrefix + "InjectedAccount_private");
+            injected.transform.SetParent(labels[0].parent);
+            new GameObject("Nested").transform.SetParent(injected.transform);
+            var copy = renderer.sharedMaterial;
+            copy.SetOverrideTag(DeliveryInspection.AccountTag, "ForeignAccount_private");
+            processor.AuditOutput("sdk-preprocess");
+            Check(report.MetadataCheck.CrossChannelConflict && report.MetadataCheck.DuplicateDelivery &&
+                report.MetadataMismatches > 0 && !File.ReadAllText(latest).Contains("_private") &&
+                !JsonUtility.ToJson(report).Contains("_private"), "Delivery conflict was hidden or private names leaked");
+            UnityEngine.Object.DestroyImmediate(injected);
+            foreach (var t in labels) UnityEngine.Object.DestroyImmediate(t.gameObject);
+            copy.SetOverrideTag(DeliveryInspection.CreatorTag, "");
+            copy.SetOverrideTag(DeliveryInspection.AccountTag, "");
+            processor.AuditOutput("sdk-preprocess");
+            check = report.MetadataCheck;
+            Check(check.DeliveryWritten && check.IncompleteDelivery && check.DeliveryHierarchyPairs == 0 &&
+                check.DeliveryMaterialPairs == 0 && check.MissingDeliveryMaterials == 1 &&
+                report.MetadataMismatches > 0 && !check.DuplicateDelivery && !check.DeliveryConflict,
+                "All labels vanished but readback stayed clean or reused stale flags");
+        }
+
         private static void DeliveryPanel()
         {
+            var audited = Root();
+            var marker = audited.GetComponent<AvatarBuildObfuscator>();
+            marker.randomizeEachBuild = marker.auditBuild = marker.embedBuildFingerprint = true;
+            string id = Process(audited).BuildFingerprint;
             var root = Root();
             var material = Track(new Material(Shader.Find("Unlit/Color")));
             material.SetOverrideTag(DeliveryInspection.CreatorTag, "<b>Name</b>");
@@ -198,6 +275,24 @@ namespace AvatarTools.Obfuscation.Validation
                     "Panel did not render plain text: " + status.text);
                 selector.value = null;
                 Check(!status.text.Contains("SyntheticAccount"), "Stale account in panel");
+                var input = UnityEngine.UIElements.UQueryExtensions.Q<UnityEngine.UIElements.TextField>(
+                    window.rootVisualElement, "fingerprint-input");
+                var remove = UnityEngine.UIElements.UQueryExtensions.Q<UnityEngine.UIElements.VisualElement>(
+                    window.rootVisualElement, "remove-history");
+                selector.value = audited;
+                type.GetMethod("InspectMetadata", flags).Invoke(window, null);
+                Check(input.value == id && remove.enabledSelf && UnityEngine.UIElements.UQueryExtensions.Q<UnityEngine.UIElements.VisualElement>(
+                    window.rootVisualElement, "metadata-readback") != null, "Model lookup did not open its report");
+                selector.value = null;
+                Check(string.IsNullOrEmpty(input.value), "Stale model fingerprint in panel");
+                input.value = id.Substring(1);
+                type.GetMethod("LookupFingerprint", flags).Invoke(window, null);
+                Check(!remove.enabledSelf && type.GetField("report", flags).GetValue(window) == null,
+                    "Partial ID retained a removable report");
+                input.value = id;
+                type.GetMethod("LookupFingerprint", flags).Invoke(window, null);
+                Check(remove.enabledSelf && ((GuardReport)type.GetField("report", flags).GetValue(window)).BuildFingerprint == id,
+                    "Explicit local lookup did not open the exact ID");
             }
             window.Close();
         }

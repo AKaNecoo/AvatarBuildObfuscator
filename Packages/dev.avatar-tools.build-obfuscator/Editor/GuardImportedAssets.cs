@@ -506,10 +506,19 @@ namespace AvatarTools.Obfuscation.Editor
                     sdkResourceCompletion = false;
                 }
             }
-            bool delivered = EmbedDelivery(publish, displayName);
-            if (refresh || delivered) TimeStage("sdk-save", SaveDirtyAssets);
-            if (settings.AuditBuild) AuditOutput("sdk-preprocess");
-            else if (report.BakedLayers > 0) CheckLayerReferences(BuildMetadataInspection.Dependencies(root));
+            deliveryWritten = EmbedDelivery(publish, displayName, out string expectedAccount);
+            if (refresh || deliveryWritten) TimeStage("sdk-save", SaveDirtyAssets);
+            // Read the live SDK graph after generated assets are saved. Keep the expected
+            // display name local to this pass, including when no report is written.
+            if (settings.AuditBuild) WriteAuditReport("sdk-preprocess", expectedAccount);
+            else if (deliveryWritten || report.BakedLayers > 0)
+            {
+                var assets = BuildMetadataInspection.Dependencies(root);
+                if (report.BakedLayers > 0) CheckLayerReferences(assets);
+                if (deliveryWritten) ReadBackMetadata(assets.OfType<Material>(), expectedAccount);
+            }
+            if (report.MetadataMismatches != 0)
+                Debug.LogWarning("[Avatar Build Obfuscator] SDK metadata readback found inconsistent or missing labels. Check the build copy.");
         }
 
         private void RefreshOwnedReferences()

@@ -138,6 +138,7 @@ namespace AvatarTools.Obfuscation.Editor
         public int CompactedBonePalettes, RemovedBoneEntries;
         public int MovedStateSlots, MovedMachineSlots;
         public int NoticeMaterials, FingerprintMaterials, MetadataMismatches;
+        public MetadataReadback MetadataCheck;
         public int NameCoverageVersion, NamedObjects, NamedResources, NamedShapeSlots;
         public int MappedObjects, MappedResources, MappedShapeSlots, SourceResourceReferences;
         public bool NoticeEnabled, FingerprintEnabled;
@@ -276,7 +277,7 @@ namespace AvatarTools.Obfuscation.Editor
             report.BuildFingerprint = names.BuildFingerprint();
             report.Randomized = settings.RandomizeEachBuild;
             report.Mode = settings.HasSubtreeOverrides ? "Mixed (" + settings.Mode + ")" : settings.Mode.ToString();
-            report.AvatarName = root.name;
+            report.AvatarName = DeliveryInspection.ForReport(root.name);
             report.CreatedUtc = DateTime.UtcNow.ToString("o");
             report.NoticeEnabled = settings.EmbedNotice;
             report.FingerprintEnabled = settings.EmbedFingerprint;
