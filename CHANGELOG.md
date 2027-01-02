@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.4-beta.5 — 2027-01-02
+
+- Use temporary builds to narrow down five types of compatibility issues in the comparison window.
+
 ## 0.9.4-beta.4 — 2027-01-02
 
 - Review public fields, stale avatar IDs and changes to the previewed SDK display name before delivery.

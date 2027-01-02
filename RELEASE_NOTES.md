@@ -1,11 +1,11 @@
 ## 中文
 
-- 新增交付预检，提醒公开信息、旧模型 ID 和预览期间的上传昵称变化。
+- 对照窗口新增按症状排查，可用临时副本检查五类兼容性问题。
 
 ## English
 
-- Review public fields, stale avatar IDs and changes to the previewed SDK display name before delivery.
+- Use temporary builds to narrow down five types of compatibility issues in the comparison window.
 
 ## 日本語
 
-- 公開項目、古いアバター ID、プレビュー中の SDK 表示名の変更を納品前に確認できます。
+- 比較画面で一時ビルドを使い、5 種類の互換性の問題を切り分けられます。
