@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.4-beta.3 — 2027-01-02
+
+- Check metadata at SDK completion, find local builds by full fingerprint and remove individual history records.
+
 ## 0.9.4-beta.2 — 2027-01-02
 
 - Respect the target platform when copying textures and skip desktop texture experiments on Android and iOS.

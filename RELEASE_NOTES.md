@@ -1,11 +1,11 @@
 ## 中文
 
-- 按构建平台保护贴图，Android 和 iOS 跳过桌面贴图实验。
+- 增加 SDK 收尾水印核对、完整指纹查询和单条本地构建历史清理。
 
 ## English
 
-- Respect the target platform when copying textures and skip desktop texture experiments on Android and iOS.
+- Check metadata at SDK completion, find local builds by full fingerprint and remove individual history records.
 
 ## 日本語
 
-- ビルド先に合わせてテクスチャを処理し、Android と iOS ではデスクトップ向けの実験をスキップします。
+- SDK 処理後のメタデータ確認、識別子による検索、履歴の個別削除に対応しました。
