@@ -68,6 +68,8 @@ VRChat Avatar 构建时混淆工具，自动处理 NDMF 构建副本，不覆盖
 
 **本地构建缓存**默认开启。重复构建时，ABO 会复查大型网格中已知有变化的顶点，并跳过相同 BC7 贴图已确认会超出画质容差的重压缩。可在组件中按工程关闭或清空缓存。
 
+SDK 收尾会重新检查当前引用。确认无需修复的动画对象可跳过重复扫描，后续变化仍会触发复查。
+
 Unity 6 在批量导入的副本全部就绪时跳过额外刷新。Unity 2022.3 在读取副本前统一刷新一次。报告列出导入各阶段的耗时。
 **本版优化**　减少网格和动画的重复分析，优化贴图旋转、临时内存和 SDK 批量保存。实际耗时取决于模型和导入设置。
 
@@ -153,6 +155,8 @@ Texture experiments require a Windows x64 target, the Windows editor with D3D11,
 
 **Local build cache** is on by default. On repeat builds, ABO rechecks known nonzero vertices on large meshes and skips BC7 recompression when the same input previously failed the quality check. Disable or clear the cache for this project in the component.
 
+SDK completion checks current references. It skips a second scan of verified animation objects and revisits them after relevant changes.
+
 After batch import, ABO skips an extra refresh in Unity 6 when all copies are available. Unity 2022.3 refreshes once before loading the files. The report breaks down import time by stage.
 **Performance update** Reduce repeated mesh and animation scans, accelerate texture rotation and batch saves of generated assets during SDK completion. Actual timings depend on the avatar and import settings.
 
@@ -237,6 +241,8 @@ lilToon 2.4.1、Poiyomi Toon 10.0.27・10.0.33、UnlitWF 2.14.0 の一部の明�
 **テクスチャ処理の範囲を限定** はレイヤー統合、UV アイランドの移動、回転に適用されます。マテリアルを直接指定するか、それを使うすべての Renderer を選択します。両リストが空の場合は処理しません。
 
 **ローカルビルドキャッシュ**は既定で有効です。再ビルド時は、大きなメッシュで前回変化があった頂点を再確認します。前回の再圧縮で画質の許容範囲を超えた BC7 テクスチャは、入力が同じなら再圧縮を省きます。コンポーネントからプロジェクト単位で無効化・消去できます。
+
+SDK の最終処理で現在の参照を確認します。検証済みのアニメーションは重複走査を省き、関連する変更があれば再確認します。
 
 Unity 6 では一括インポート後に全コピーを取得できれば追加更新を省きます。Unity 2022.3 では読み込み前に一度まとめて更新します。レポートで各工程の所要時間を確認できます。
 **今回の最適化**　メッシュとアニメーションの重複解析を減らし、テクスチャ回転と生成アセットの一括保存を高速化しました。効果はアバターとインポート設定によって異なります。

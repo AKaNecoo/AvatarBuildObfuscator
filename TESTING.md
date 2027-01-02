@@ -1,5 +1,9 @@
 # Testing and validation
 
+## 0.9.5-beta.7
+
+The unpacked VPM candidate passed 306 tests in Linear (9 suites per color space) in Unity 6000.0.67f1 on Windows x64 with Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. Unity 2022.3.22f1 with Avatar SDK 3.10.7 passed 215 checks targeting Win64. Reference tests exercise cyclic animation graphs, late textures, material and menu edits during callbacks, dirty subassets sharing one file and repeated SDK completion.
+
 ## 0.9.5-beta.6
 
 The unpacked VPM candidate passed 277 tests in Linear (6 suites per color space) in Unity 6000.0.67f1 on Windows x64 with Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. Unity 2022.3.22f1 with Avatar SDK 3.10.7 passed 150 checks targeting Win64. Import cases cover empty batches, deferred discovery, mixed texture and audio graphs, native copies and late generated inputs. Counts establish which work was skipped, not a guaranteed build-time reduction. On 2022.3 the initial lookup missed the first copied asset before a refresh. The eight-icon fixture now requires one refresh and exactly eight reads. On Unity 6 the same fixture requires eight reads without a refresh.

@@ -30,6 +30,8 @@ BlendShape and animation bindings look up renderer paths per Animator root. The 
 
 During batch import, ABO delays opening the editing scope until the first copy. Unity 2022.3 refreshes once before the first read of a nonempty file batch. Unity 6 attempts to load the copies directly when the scope closes. If any are missing, one refresh precedes a fresh read of the complete batch. Generated Crunch containers keep their refresh path. The split between native audio and file-imported textures on mixed graphs is unchanged. Import notes separate preparation, native registration, file copies, the batch import and validation. Those timings are nested within the import stage.
 
+SDK completion starts from the current graph after component replacement. Only reviewed native animation objects with references already resolved to owned objects may skip the second walk. Changes during repairs, serialization callbacks and managed references invalidate reuse. Materials and menus still receive their own checks. Dirty flags are read from the live objects on each invocation and saves are grouped by asset path.
+
 ### Subtree mode resolution
 
 The root component can assign Conservative or Aggressive to selected descendant Transforms. At Resolving, settings capture each source Transform and Renderer before upstream optimization; the nearest configured ancestor wins and the last duplicate entry wins. Null, invalid and outside-avatar entries are ignored with a report note. A surviving node retains its captured policy after reparenting. New descendants inherit a surviving explicit scope; otherwise they inherit the root default. Renderer modes are frozen before this processor mutates meshes.
