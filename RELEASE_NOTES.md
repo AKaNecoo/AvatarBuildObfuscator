@@ -1,11 +1,11 @@
 ## 中文
 
-- 减少动画引用的重复扫描和写入，保留 SDK 收尾复查。
+- 静态图层合成和 UV 岛换位支持部分亮度动画，其他动态依赖继续保留。
 
 ## English
 
-- Reduce repeated animation reference scans and writes during SDK completion.
+- Allow selected lighting curves during static layer baking and UV island moves.
 
 ## 日本語
 
-- SDK の最終処理でアニメーション参照の重複走査と書き込みを削減しました。
+- 一部の明るさアニメーションと静的レイヤー統合・UV アイランド移動を併用できます。

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.5-beta.8 — 2027-01-02
+
+- Allow selected lighting curves during static layer baking and UV island moves.
+
 ## 0.9.5-beta.7 — 2027-01-02
 
 - Reduce repeated animation reference scans and writes during SDK completion.
