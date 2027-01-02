@@ -143,7 +143,8 @@ namespace AvatarTools.Obfuscation.Validation
             };
             var prepare = typeof(GuardProcessor).GetMethod("PrepareNdmfBuild", BindingFlags.NonPublic | BindingFlags.Static);
             var processor = (GuardProcessor)prepare.Invoke(null, new object[]
-                { root, new GuardSettings(marker), save, generated, scenario != "other-target" });
+                { root, new GuardSettings(marker), save, generated,
+                    scenario == "other-target" ? BuildTarget.NoTarget : BuildTarget.StandaloneWindows64 });
             Object.DestroyImmediate(marker);
             var report = processor.Run();
             AssetDatabase.SaveAssetIfDirty(container);

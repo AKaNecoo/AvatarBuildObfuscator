@@ -45,7 +45,7 @@ namespace AvatarTools.Obfuscation.Editor
 
         private bool ProfileTextureSupported(Texture2D texture)
         {
-            if (texture == null || texture.width < 1 || texture.height < 1 ||
+            if (!texturePolicy.AllowExperiments || texture == null || texture.width < 1 || texture.height < 1 ||
                 texture.mipmapCount > 1 && QualitySettings.globalTextureMipmapLimit != 0 ||
                 texture.wrapModeU == TextureWrapMode.MirrorOnce || texture.wrapModeV == TextureWrapMode.MirrorOnce) return false;
             if (texture.isReadable && BytesPerPixel(texture.format) != 0) return true;
@@ -57,15 +57,15 @@ namespace AvatarTools.Obfuscation.Editor
                 for (int mip = 0; mip < texture.mipmapCount; mip++)
                     if (!TextureBlockRotation.SupportsSize(Math.Max(1, texture.width >> mip), Math.Max(1, texture.height >> mip))) return false;
                 return texture.isReadable || (SystemInfo.copyTextureSupport != CopyTextureSupport.None &&
-                    SystemInfo.graphicsDeviceType != GraphicsDeviceType.Null && RgbaWorkingBytes(texture) <= 256L * 1024 * 1024);
+                    RgbaWorkingBytes(texture) <= 256L * 1024 * 1024);
             }
             switch (texture.format)
             {
                 case TextureFormat.RGBA32: case TextureFormat.ARGB32: case TextureFormat.BGRA32:
                 case TextureFormat.RGB24:
-                    return SystemInfo.graphicsDeviceType != GraphicsDeviceType.Null;
+                    return true;
                 case TextureFormat.BC7:
-                    return RgbaWorkingBytes(texture) <= 256L * 1024 * 1024 && SystemInfo.graphicsDeviceType != GraphicsDeviceType.Null;
+                    return RgbaWorkingBytes(texture) <= 256L * 1024 * 1024;
                 default: return false;
             }
         }
@@ -93,6 +93,7 @@ namespace AvatarTools.Obfuscation.Editor
 
         private Texture2D RotateProfileInput(Texture2D source, Shader sampler, int shiftAxes = 0)
         {
+            if (!texturePolicy.AllowExperiments) throw new InvalidOperationException("Texture rotation is unavailable on this target");
             if (source.isReadable && BytesPerPixel(source.format) != 0) return RotateTexture(source, shiftAxes);
             if (source.streamingMipmaps && !owned.Contains(source))
                 return WithStreamingInput(source, staged => RotateProfileInput(staged, sampler, shiftAxes));

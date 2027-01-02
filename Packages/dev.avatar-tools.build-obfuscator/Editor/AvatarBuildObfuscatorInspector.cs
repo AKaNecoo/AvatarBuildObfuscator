@@ -257,6 +257,11 @@ namespace AvatarTools.Obfuscation.Editor
             DrawDelivery();
             DrawCache();
             showExperiments = EditorGUILayout.Foldout(showExperiments, InspectorLocalization.Text("experiments", language), true);
+            var policy = TextureBuildPolicy.Capture(EditorUserBuildSettings.activeBuildTarget);
+            bool textureExperiments = Property("experimentalUvTransform").boolValue || Property("experimentalIslandLayout").boolValue ||
+                Property("bakeStaticLayers").boolValue;
+            if (!policy.AllowExperiments && (policy.Mobile || textureExperiments || showExperiments))
+                EditorGUILayout.HelpBox(policy.ExperimentHelp(language), textureExperiments ? MessageType.Warning : MessageType.Info);
             if (showExperiments)
             {
                 Field("experimentalUvTransform");

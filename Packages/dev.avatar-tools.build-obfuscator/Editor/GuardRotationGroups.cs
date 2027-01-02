@@ -116,7 +116,7 @@ namespace AvatarTools.Obfuscation.Editor
             {
                 Own(pair.Value);
                 cache.Outputs.Add(pair.Key, pair.Value);
-                if (settings.AuditBuild || settings.BakeLayers) TrackTextureCopy(pair.Key, pair.Value, true);
+                if (TrackTextureCopies) TrackTextureCopy(pair.Key, pair.Value, true);
                 report.TransformedUvTextures++;
                 if (TryBlockFormat(pair.Key.format, out _)) report.LosslessCompressedUvTextures++;
                 else if (!pair.Key.isReadable || BytesPerPixel(pair.Key.format) == 0) report.DecodedUvTextures++;

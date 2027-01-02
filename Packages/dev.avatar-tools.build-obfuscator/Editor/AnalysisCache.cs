@@ -192,6 +192,6 @@ namespace AvatarTools.Obfuscation.Editor
     {
         private AnalysisCache buildCache;
         private AnalysisCache Cache => buildCache ?? (buildCache =
-            new AnalysisCache(AnalysisCache.Folder, EditorUserBuildSettings.activeBuildTarget));
+            new AnalysisCache(AnalysisCache.Folder, texturePolicy.Target));
     }
 }

@@ -3,7 +3,6 @@
 
 using System.Collections.Generic;
 using System.Linq;
-using UnityEditor;
 using UnityEngine;
 using UnityEngine.Rendering;
 
@@ -106,8 +105,6 @@ namespace AvatarTools.Obfuscation.Editor
         }
 
         private bool CanShiftProfiles(UvInputs inputs) => settings.LayoutUv &&
-            !unknownDriver && !hasAnimatedMeshReferences && !inputs.UnresolvedMaterialCurve &&
-            SystemInfo.graphicsDeviceType == GraphicsDeviceType.Direct3D11 &&
-            EditorUserBuildSettings.activeBuildTarget == BuildTarget.StandaloneWindows64;
+            !unknownDriver && !hasAnimatedMeshReferences && !inputs.UnresolvedMaterialCurve;
     }
 }

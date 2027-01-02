@@ -174,10 +174,20 @@ namespace AvatarTools.Obfuscation.Editor
             if (report.CompactedBonePalettes > 0)
                 summary.text += "\n" + T("精简的骨骼表／减少槽位", "Compacted bone tables / slots removed", "整理したボーン表／削減項目") +
                     "  " + report.CompactedBonePalettes + " / " + report.RemovedBoneEntries;
+            if (!string.IsNullOrEmpty(report.TextureTarget))
+            {
+                summary.text += "\n" + T("贴图处理", "Texture handling", "テクスチャ処理") + "  " + report.TextureTarget + " · " +
+                    (report.LightweightTextures ? T("轻量", "Lightweight", "軽量") : T("标准", "Standard", "標準"));
+                if (report.TextureExperimentsSkipped)
+                    summary.text += "  " + T("当前平台跳过贴图实验", "Texture experiments skipped on this platform", "この環境ではテクスチャ実験をスキップ");
+                if (report.PlatformRetainedTextures > 0)
+                    summary.text += "\n" + T("移动端保留原引用的贴图", "Textures kept by mobile checks", "モバイル向けの確認で元の参照を保持したテクスチャ") +
+                        "  " + report.PlatformRetainedTextures;
+            }
             if (report.GeneratedCrunchCopies > 0)
                 summary.text += "\n" + T("NDMF Crunch 贴图独立副本", "Independent NDMF Crunch copies", "NDMF Crunch テクスチャの独立コピー") +
                     ": " + report.GeneratedCrunchCopies;
-            if (report.NativeTextureCopies > 0)
+            if (report.NativeTextureCopies > 0 || report.ImportedTextureCopies > 0)
                 summary.text += "\n" + T("原生贴图副本／文件导入副本", "Native / file-imported texture copies", "ネイティブ・ファイル経由のテクスチャ複製") +
                     ": " + report.NativeTextureCopies + " / " + report.ImportedTextureCopies;
             if (report.BakedLayers > 0)
@@ -389,6 +399,7 @@ namespace AvatarTools.Obfuscation.Editor
                 case RetentionReason.Disabled: return T("形变改名已关闭", reason, "形状の改名が無効");
                 case RetentionReason.Layout: return T("形变结构不支持或处理回退", reason, "未対応の形状または処理の中断");
                 case RetentionReason.Crunch: return T("Crunch 贴图未取得通过验证的独立副本", reason, "検証済みの独立コピーがない Crunch テクスチャ");
+                case RetentionReason.MobileTexture: return T("移动端贴图未取得通过验证的独立副本", reason, "モバイル向けに確認済みのテクスチャコピーがありません");
                 case RetentionReason.ChangedAfterRename: return T("ABO 改名后名称再次变化", reason, "ABO による変更後に再改名");
                 case "Object added after initial scan": return T("初次扫描后新增对象", reason, "初回走査後に追加されたオブジェクト");
                 case "SDK/built-in identity contract": return T("SDK 或内置资源标识", reason, "SDK または組み込みアセットの識別子");

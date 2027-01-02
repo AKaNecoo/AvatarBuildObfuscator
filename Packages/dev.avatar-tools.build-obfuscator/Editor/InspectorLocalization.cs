@@ -92,6 +92,14 @@ namespace AvatarTools.Obfuscation.Editor
                 "将符合条件的 lilToon 第二或第三主色图层合并到底图。可能增加构建时间。动画、特殊混合、共享贴图或画质检查未通过时保留原图。建议先指定保护范围。",
                 "Bake an eligible second or third lilToon color layer into the base texture. This can add build time. Animation, special blending, shared textures and failed quality checks keep the inputs. Select a small scope first.",
                 "対応する lilToon のメインカラー第2層または第3層をベース画像に統合します。処理時間が増える場合があります。アニメーション、特殊合成、共有画像、画質検査に通らない場合は元の画像を維持します。まず範囲を限定してください。" } },
+            { "mobileTextureHelp", new[] {
+                "{0} 使用轻量贴图处理。构建时跳过旋转、UV 岛换位和图层合成，保留当前选项。资源改名仅使用通过检查的副本。请在目标设备上确认画面。",
+                "{0} uses lightweight texture handling. Rotation, UV island shifts and layer baking are skipped. Your settings are kept. Only verified texture copies can be renamed. Check the result on the target device.",
+                "{0} ではテクスチャの軽量処理を使用します。設定を保持したまま、回転・UV アイランドの移動・レイヤー合成をスキップします。確認済みのコピーだけを改名します。実機で表示を確認してください。" } },
+            { "texturePlatformHelp", new[] {
+                "当前目标为 {0}。旋转、UV 岛换位和图层合成需要 Windows x64 目标、Windows 编辑器、D3D11 和内置渲染管线。本次跳过，保留当前选项。",
+                "Current target is {0}. Rotation, UV island shifts and layer baking require a Windows x64 target, Windows Editor, D3D11 and the built-in render pipeline. This build skips them and keeps your settings.",
+                "現在のターゲットは {0} です。回転・UV アイランドの移動・レイヤー合成には Windows x64 ターゲット、Windows エディター、D3D11、ビルトインレンダーパイプラインが必要です。今回は設定を保持してスキップします。" } },
             { "textureBudgetMiB", new[] { "生成贴图预算（MiB）", "Texture budget (MiB)", "生成テクスチャ予算（MiB）" } },
             { "textureBudgetHelp", new[] {
                 "三项贴图实验共用。按生成贴图的全部 Mip 计量，包括中间结果。超出预算时跳过当前组，后续小组仍可处理。此值不代表下载大小或实际显存。",
@@ -196,7 +204,7 @@ namespace AvatarTools.Obfuscation.Editor
             { "aggressiveHelp", new[] { "激进模式处理未知驱动和名称依赖，也允许自定义 Shader 顶点重排。MMD 兼容名称、数据与索引默认保留，其余形变名仍可混淆。开启“允许混淆 MMD 表情”会取消整表保护。非标准世界、外部工具或 Shader 仍可能受影响。", "Aggressive processes unknown drivers and name dependencies and permits custom-shader vertex permutation. MMD-compatible names, data and indices are protected by default while other shape names can change. Explicit MMD obfuscation removes that protection. Nonstandard worlds, external tools or shaders may still be affected.", "積極モードは未知のドライバーや名前依存を処理し、独自 Shader の頂点順変更も許可します。MMD 互換名・データ・インデックスは既定で保持し、他の形状名は変更できます。MMD 表情の難読化を明示的に有効にすると保護を解除します。独自ワールド・外部ツール・Shader への影響は残ります。" } },
             { "conservativeHelp", new[] { "保守模式同样处理层级、自定义参数和 Animator 内部名；Avatar 重建需通过骨骼预检。未知驱动、外部字符串路径和未验证的顶点 ID 依赖会保留，MMD 兼容形变保持原名。", "Conservative also handles hierarchy, custom parameters and Animator internals; Avatar rebuilding must pass bone checks. Unknown drivers, external string paths and unverified vertex-ID dependencies are preserved. MMD compatibility shapes keep their names.", "保守モードも階層・独自パラメーター・Animator 内部名を処理し、Avatar 再構築はボーン検証を必須にします。未知のドライバー・外部文字列パス・未確認の頂点 ID 依存を保持し、MMD 互換形状は元名を維持します。" } },
             { "limits", new[] { "构建结果可直接使用，无 OSC、密码或运行时解密。贴图与必要动态形变仍可提取。VRChat 内置参数、已知面捕接口、代理动画和渲染属性契约保持兼容。", "Build output needs no OSC, password or runtime decryption. Textures and required dynamic shapes remain extractable. VRChat built-ins, known face-tracking inputs, SDK proxy motions and rendering property contracts are preserved.", "OSC・パスワード・実行時復号は不要です。テクスチャと必要な動的形状は抽出可能です。VRChat 組み込み引数・既知の面捕入力・SDK proxy・描画属性の契約を保持します。" } },
-            { "imports", new[] { "导入贴图（含不可读与 Crunch）在构建时独立复制。NDMF 生成的 Crunch 贴图仅在副本验证通过后改名。源文件和 Read/Write 设置保持不变。", "Imported textures, including unreadable and Crunch assets, use independent build copies. NDMF-generated Crunch textures are renamed only after copy verification. Source files and Read/Write settings stay unchanged.", "読み取り不可や Crunch を含むインポート済みテクスチャをビルド時に複製します。NDMF が生成した Crunch テクスチャはコピーの検証後にのみ改名します。元ファイルと Read/Write 設定は変えません。" } },
+            { "imports", new[] { "符合条件的导入贴图（含不可读与 Crunch）在构建时独立复制。NDMF 生成的 Crunch 贴图仅在副本验证通过后改名。源文件和 Read/Write 设置保持不变。", "Eligible imported textures, including unreadable and Crunch assets, use independent build copies. NDMF-generated Crunch textures are renamed only after copy verification. Source files and Read/Write settings stay unchanged.", "条件を満たすインポート済みテクスチャは読み取り不可や Crunch を含めてビルド時に複製します。NDMF が生成した Crunch テクスチャはコピーの検証後にのみ改名します。元ファイルと Read/Write 設定は変えません。" } },
             { "verification", new[] { "构建后在 Console 搜索 [Avatar Build Obfuscator] 查看数量和保留原因，并检查实际构建副本或产物。", "After building, search Console for [Avatar Build Obfuscator] to inspect counts and preservation reasons. Check the actual build copy/output.", "ビルド後、Console で [Avatar Build Obfuscator] を検索して件数と保持理由を確認し、実際のビルドコピー・出力を調べてください。" } }
         };
 

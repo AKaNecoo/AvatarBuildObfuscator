@@ -4,10 +4,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using UnityEditor;
 using UnityEngine;
 using UnityEngine.Experimental.Rendering;
-using UnityEngine.Rendering;
 using Object = UnityEngine.Object;
 
 namespace AvatarTools.Obfuscation.Editor
@@ -18,10 +16,8 @@ namespace AvatarTools.Obfuscation.Editor
 
         private void LayoutIslands(RendererIndex index, UvInputs inputs)
         {
-            if (unknownDriver || hasAnimatedMeshReferences || inputs.UnresolvedMaterialCurve ||
-                GraphicsSettings.currentRenderPipeline != null || SystemInfo.graphicsDeviceType != GraphicsDeviceType.Direct3D11 ||
-                EditorUserBuildSettings.activeBuildTarget != BuildTarget.StandaloneWindows64)
-            { report.Note("UV 岛：需要 Windows D3D11 内置管线，无未知驱动、动态网格或未解析的材质动画"); return; }
+            if (unknownDriver || hasAnimatedMeshReferences || inputs.UnresolvedMaterialCurve)
+            { report.Note("UV 岛：遇到未知驱动、动态网格或未解析的材质动画，保留原图"); return; }
 
             var streams = new HashSet<Mesh>(index.All.OfType<MeshRenderer>().Select(r => r.additionalVertexStreams));
             Dictionary<Texture, int> references = textureGrowth?.References;
@@ -106,7 +102,7 @@ namespace AvatarTools.Obfuscation.Editor
                 foreach (var pair in staged)
                 {
                     Own(pair.Value);
-                    if (settings.AuditBuild || settings.BakeLayers) TrackTextureCopy(pair.Key, pair.Value, true);
+                    if (TrackTextureCopies) TrackTextureCopy(pair.Key, pair.Value, true);
                     if (TryBlockFormat(pair.Key.format, out _)) report.LosslessCompressedUvTextures++;
                     report.UvTextureBytes += TexturePayloadBytes(pair.Value);
                 }

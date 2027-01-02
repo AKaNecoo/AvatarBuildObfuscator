@@ -204,6 +204,7 @@ namespace AvatarTools.Obfuscation.Validation
                 "Captured a local texture growth budget");
             var keys = new[] { "profiles", "profile", "profileOn", "profileOff", "profileLimited", "presetNeedsScope",
                 "profileMmdRisk", "profileWatermarkOff", "limitTextureGrowth", "textureGrowthMiB", "textureGrowthHelp" }
+                .Concat(new[] { "mobileTextureHelp", "texturePlatformHelp" })
                 .Concat(new[] { "Saved", "Quick", "Daily", "Mmd", "Focus", "Delivery" }.SelectMany(x => new[] { "profile" + x, "profile" + x + ".tip" }))
                 .Concat(saved.options.Select(x => x.property));
             foreach (var key in keys)

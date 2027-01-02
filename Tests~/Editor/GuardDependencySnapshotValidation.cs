@@ -305,7 +305,7 @@ namespace AvatarTools.Obfuscation.Validation
             Action<UnityEngine.Object> saver = value => Track(value);
             var prepare = typeof(GuardProcessor).GetMethod("PrepareNdmfBuild", BindingFlags.Static | BindingFlags.NonPublic);
             var processor = (GuardProcessor)prepare.Invoke(null,
-                new object[] { root, new GuardSettings(marker), saver, folder + "/Generated", false });
+                new object[] { root, new GuardSettings(marker), saver, folder + "/Generated", BuildTarget.NoTarget });
             menu.controls.Add(new VRCExpressionsMenu.Control { name = "Added after preparation", icon = late });
             processor.PrepareImportedAssets(folder + "/Generated");
             var report = processor.Run();

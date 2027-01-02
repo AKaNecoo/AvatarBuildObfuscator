@@ -119,8 +119,8 @@ namespace AvatarTools.Obfuscation.Editor
         // Mesh UVs/tangents and unrelated projection maps are left untouched by this route.
         private void TransformProfileTextures(RendererIndex renderers, UvInputs inputs, RotationCache cache)
         {
-            if (GraphicsSettings.currentRenderPipeline != null || unknownDriver && !settings.HasSubtreeOverrides && settings.Mode == ProtectionMode.Conservative)
-            { report.Note("实验 UV：Shader适配仅支持内置渲染管线；保守模式保留未知驱动"); return; }
+            if (unknownDriver && !settings.HasSubtreeOverrides && settings.Mode == ProtectionMode.Conservative)
+            { report.Note("实验 UV：保守模式保留未知驱动"); return; }
             var meshes = new HashSet<Mesh>();
             var deferred = CanShiftProfiles(inputs)
                 ? new List<(string family, List<List<UvSlot>> groups, List<Renderer> users)>() : null;

@@ -45,6 +45,7 @@ namespace AvatarTools.Obfuscation.Editor
         public const string DuplicatePath = "Ambiguous renderer path";
         public const string Proxy = "SDK proxy animation binding";
         public const string Crunch = "Crunch texture without a verified independent copy";
+        public const string MobileTexture = "No verified texture copy for the mobile target";
         public const string ChangedAfterRename = "Name changed after ABO assignment";
         public const string Disabled = "Shape renaming disabled";
         public const string Layout = "Unsupported shape layout or processing fallback";
@@ -257,12 +258,15 @@ namespace AvatarTools.Obfuscation.Editor
                 var name = asset.name;
                 bool named = !string.IsNullOrEmpty(name);
                 if (named) report.NamedResources++;
+                bool retainedMobile = texturePolicy.Mobile && asset is Texture &&
+                    sharedAssets.TryGetValue(asset, out var mapped) && mapped == asset;
                 if (sourceAssets.Contains(asset.GetInstanceID()))
                 {
                     report.SourceResourceReferences++;
                     string path = AssetDatabase.GetAssetPath(asset);
                     Audit("source-resource-reference", asset, path, IsProxyAsset(asset, path) ? "SDK/built-in identity contract" :
                         !settings.RenameAssets ? "Resource naming disabled; source data retained" : asset is Shader ? "Fixed shader identity or unsupported shader source" :
+                        retainedMobile ? RetentionReason.MobileTexture :
                         asset is Texture2D texture && IsCrunch(texture) ? RetentionReason.Crunch :
                         "Unsupported, explicitly preserved or unavailable independent copy; see build notes");
                 }
@@ -278,6 +282,7 @@ namespace AvatarTools.Obfuscation.Editor
                         expected != null ? RetentionReason.ChangedAfterRename :
                         IsProxyAsset(asset, path) ? "SDK/built-in identity contract" :
                         !settings.RenameAssets ? "Resource naming disabled" :
+                        retainedMobile ? RetentionReason.MobileTexture :
                         asset is Texture2D retained && IsCrunch(retained) ? RetentionReason.Crunch :
                         "Renaming disabled or resource contract retained");
                 }
