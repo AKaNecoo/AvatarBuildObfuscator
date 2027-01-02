@@ -1,14 +1,14 @@
 ## 中文
 
-- 共用贴图的材质可合并计算净增量，减少因单独计算而跳过的旋转。
-- 按症状排查可在单次构建结束后安全停止，保留进度和源数据核对结果。
+- 新增贴图净增量限制，支持共用贴图联合旋转。移动平台跳过桌面贴图实验。
+- 新增交付预检、完整指纹查询和按症状排查。
 
 ## English
 
-- Rotate shared textures together when the combined result fits the net growth limit.
-- Cancel diagnosis between builds while keeping progress and source checks.
+- Limit net texture growth and rotate shared textures together. Mobile targets skip desktop texture experiments.
+- Review delivery details, find local reports by fingerprint and diagnose compatibility issues by symptom.
 
 ## 日本語
 
-- テクスチャを共有するマテリアルの純増量をまとめて計算し、上限内なら一緒に回転します。
-- ビルドの区切りで切り分けをキャンセルでき、進捗と元データの確認結果が残ります。
+- テクスチャの純増量を制限し、共有テクスチャをまとめて回転できます。モバイル向けではデスクトップ用のテクスチャ実験機能をスキップします。
+- 納品前の確認、ビルド識別子による検索、症状別の切り分けを追加しました。

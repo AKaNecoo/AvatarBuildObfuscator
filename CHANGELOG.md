@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.4 — 2027-01-02
+
+- Optionally cap net texture growth and rotate shared textures together. Keep desktop texture experiments off on Android and iOS.
+- Review public delivery details before upload, verify metadata at SDK completion and look up local reports by full fingerprint.
+- Diagnose five types of compatibility issues on temporary copies and cancel between builds. See [testing and limits](TESTING.md#094).
+
 ## 0.9.4-beta.6 — 2027-01-02
 
 - Rotate shared textures together when the combined result fits the net growth limit.
