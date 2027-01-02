@@ -54,6 +54,8 @@ VRChat Avatar 构建时混淆工具，自动处理 NDMF 构建副本，不覆盖
 
 **UV 岛换位**和**UV 与贴图旋转**均为实验功能，默认关闭。Windows D3D11 下优先移动兼容的 lilToon 2.4.1 或内置 Unlit 网格 UV 和贴图。局部换位先尝试上下或左右两半，再尝试中间半幅或边缘四分之一。两项同时开启时，符合条件的 lilToon 平铺主贴图及第二、第三层贴图可在旋转时沿水平、垂直或两个方向平移半幅。共享同一贴图的采样组需要兼容。报告会列出实际处理数量。
 
+贴图旋转支持部分带光照动画的 lilToon 2.4.1、Poiyomi Toon 10.0.27 和 10.0.33、UnlitWF 2.14.0 材质。已锁定的 Poiyomi 材质及影响采样的动画仍会保留。
+
 **生成贴图预算** 由三项贴图实验共用，默认 256 MiB，可调至 1–256 MiB。相同输入的旋转结果可跨材质复用。超出预算时只跳过当前组。预算包含中间贴图及各级 Mip，实际下载大小和显存占用请另行检查。
 
 贴图实验仅在 Windows 编辑器使用 D3D11、内置渲染管线并以 Windows x64 为目标时运行。Android 和 iOS 保留不兼容的原图，其他混淆照常处理。
@@ -71,7 +73,7 @@ VRChat Avatar 构建时混淆工具，自动处理 NDMF 构建副本，不覆盖
 
 构建报告可按完整的 32 位小写十六进制指纹查找本机记录。SDK 收尾时会检查声明、指纹和交付信息是否缺失或冲突。确认删除单条历史后，最近一次构建快照仍会保留。
 
-实验旋转支持部分 lilToon 2.4.1、Poiyomi 10.0.27、UnlitWF 2.14.0，以及已验证的 NonToon 0.3.0 默认单贴图配置。具体范围见仓库兼容说明。即使主贴图保留，符合条件的 lilToon 第二、第三层贴图和 Poiyomi 透明遮罩、细节贴图仍可独立旋转。两者的部分静态发光贴图和遮罩也支持独立旋转。
+实验旋转支持部分 lilToon 2.4.1、Poiyomi 10.0.27 和 10.0.33、UnlitWF 2.14.0，以及已验证的 NonToon 0.3.0 默认单贴图配置。具体范围见仓库兼容说明。即使主贴图保留，符合条件的 lilToon 第二、第三层贴图和 Poiyomi 透明遮罩、细节贴图仍可独立旋转。两者的部分静态发光贴图和遮罩也支持独立旋转。
 
 混淆可能增加 Avatar 的下载大小，增幅因模型和选项而异；实验性贴图旋转可能进一步增大体积。上传前请查看 SDK 构建统计。
 
@@ -133,6 +135,8 @@ Both modes preserve the shape table when animation addresses weights by index. N
 
 **UV island shifts** and **UV / texture rotation** are experimental and off by default. On Windows D3D11, ABO first tries moving mesh UVs and textures together on supported lilToon 2.4.1 and built-in Unlit materials. For local shifts, ABO tries each half first, then the center half or an outer quarter. With both options enabled, eligible repeating lilToon main, second and third color maps can rotate with a half-tile shift along U, V or both. Groups sharing a texture must agree on the shift. See the build report for counts.
 
+Texture rotation allows selected lighting curves on lilToon 2.4.1, Poiyomi Toon 10.0.27 and 10.0.33, and UnlitWF 2.14.0. Locked Poiyomi materials and animations that change sampling remain protected.
+
 **Texture budget** is shared by the three texture experiments (1–256 MiB, default 256). Materials can reuse a rotation of the same input. Groups that exceed the remaining budget are skipped. The budget includes intermediate textures and all mip levels. Check download size and GPU memory separately.
 
 Texture experiments require a Windows x64 target, the Windows editor with D3D11, and the built-in render pipeline. Android and iOS retain unsupported textures while other obfuscation can still run.
@@ -150,7 +154,7 @@ Open **Delivery watermark and preflight** to review the public prefix, notice an
 
 Search local build reports with the full 32-character lowercase hexadecimal fingerprint. The SDK completion check flags missing or conflicting notices, fingerprints and delivery labels. Deleting one history entry leaves the latest snapshot intact.
 
-Experimental rotation covers selected lilToon 2.4.1, Poiyomi 10.0.27 and UnlitWF 2.14.0 configurations, plus the reviewed NonToon 0.3.0 default single-texture setup; see the repository compatibility matrix. Eligible lilToon second and third layers, Poiyomi alpha masks and detail maps can rotate independently. Both shaders also support selected static emission maps and masks, even when the main texture stays unchanged.
+Experimental rotation covers selected lilToon 2.4.1, Poiyomi 10.0.27 and 10.0.33, and UnlitWF 2.14.0 configurations, plus the reviewed NonToon 0.3.0 default single-texture setup; see the repository compatibility matrix. Eligible lilToon second and third layers, Poiyomi alpha masks and detail maps can rotate independently. Both shaders also support selected static emission maps and masks, even when the main texture stays unchanged.
 
 Obfuscation may increase the avatar's download size; the amount depends on the model and enabled options. Experimental texture rotation may increase it further. Check the SDK build statistics before uploading.
 
@@ -212,6 +216,8 @@ VRChat アバターのビルド時難読化ツールです。NDMF がコピー�
 
 **UV アイランドの移動**と**UV・テクスチャ回転**は実験機能で、初期設定では無効です。Windows D3D11 では、対応する lilToon 2.4.1 と組み込み Unlit のメッシュ UV と画像を先に移動します。局所移動では上下・左右の半分を先に試し、次に中央半分または端の4分の1を試します。両方を有効にすると、条件を満たす lilToon の繰り返し画像（メインカラー、第2・第3レイヤー）を回転時に縦・横または両方向に半タイルずらせます。共有画像では各グループの設定に互換性が必要です。処理件数はビルドレポートで確認できます。
 
+lilToon 2.4.1、Poiyomi Toon 10.0.27・10.0.33、UnlitWF 2.14.0 の一部の明るさアニメーションに対応しました。ロック済みの Poiyomi マテリアルやサンプリングを変えるアニメーションは保持します。
+
 **生成テクスチャ予算** は3つのテクスチャ実験で共有します（1～256 MiB、既定値 256）。同じ入力の回転結果はマテリアル間で再利用します。予算を超えたグループのみスキップします。中間出力と全ミップを含むため、ダウンロードサイズと実際の VRAM 使用量は別途ご確認ください。
 
 テクスチャ実験には Windows x64 向けのビルド、Windows エディターの D3D11 とビルトインレンダーパイプラインが必要です。Android と iOS では未対応のテクスチャを保持し、他の難読化を続けます。
@@ -229,7 +235,7 @@ VRChat アバターのビルド時難読化ツールです。NDMF がコピー�
 
 32 桁の小文字の 16 進数でビルド履歴を検索できます。SDK 処理の最後に、宣言、識別子、納品情報の欠落や不一致を確認します。履歴を 1 件削除しても最新のスナップショットは残ります。
 
-実験的な回転は lilToon 2.4.1・Poiyomi 10.0.27・UnlitWF 2.14.0 の一部設定と、検証済みの NonToon 0.3.0 標準・単一テクスチャ設定に対応します。詳細はリポジトリの対応表をご確認ください。メインテクスチャを保持する場合も、対象の lilToon 第2・第3レイヤーや Poiyomi のアルファマスクとディテールマップを個別に回転できます。両シェーダーの静的な発光マップとマスクも一部対応しています。
+実験的な回転は lilToon 2.4.1・Poiyomi 10.0.27・10.0.33、UnlitWF 2.14.0 の一部設定と、検証済みの NonToon 0.3.0 標準・単一テクスチャ設定に対応します。詳細はリポジトリの対応表をご確認ください。メインテクスチャを保持する場合も、対象の lilToon 第2・第3レイヤーや Poiyomi のアルファマスクとディテールマップを個別に回転できます。両シェーダーの静的な発光マップとマスクも一部対応しています。
 
 難読化によりアバターのダウンロードサイズが増える場合があります。増加量はモデルや設定によって異なり、実験的なテクスチャ回転でさらに増える場合があります。アップロード前に SDK のビルド統計をご確認ください。
 

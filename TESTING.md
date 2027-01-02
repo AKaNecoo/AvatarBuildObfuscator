@@ -1,5 +1,9 @@
 # Testing and validation
 
+## 0.9.5-beta.3
+
+The unpacked VPM candidate passed 342 tests in Linear (4 suites per color space) in Unity 6000.0.67f1 on Windows x64 with Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. Unity 2022.3.22f1 with Avatar SDK 3.10.7 passed 144 checks targeting Win64. Sampling checks use the standard Poiyomi Toon 10.0.27 shader in Unity 6 and 10.0.33 in Unity 2022.3. Fixtures cover lighting curves, mixed slots, property blocks, emission strength, pan, material swaps and lock flags. Flag checks do not exercise the full Thry locking process.
+
 ## 0.9.5-beta.2
 
 The unpacked VPM candidate passed 250 tests in Gamma and 250 tests in Linear (4 suites per color space) in Unity 6000.0.67f1 on Windows x64 with Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. Unity 2022.3.22f1 with Avatar SDK 3.10.7 passed 198 checks targeting Win64. Shared layer checks cover different inputs, ordering and opacity, inactive users, exclusions, extra references, budgets and SDK reattachment. The Windows bundle fixture checks that two materials share one composite and both original layer signatures are absent.
