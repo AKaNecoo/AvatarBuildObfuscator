@@ -285,6 +285,11 @@ namespace AvatarTools.Obfuscation.Editor
                     finally { EditorGUI.indentLevel--; }
                     if (Property("mergeProportionalBlendShapes").boolValue) Help("proportionalHelp", MessageType.Warning);
                 }
+                Field("bakeConstantDrives");
+                Field("mergeRigidAccessories");
+                Field("mergeSkinnedAccessories");
+                Field("compactBonePalette");
+                Field("reorderAnimator");
                 DrawAccessoryShapes();
                 Help("experimentsHelp", MessageType.Warning);
             }
@@ -309,6 +314,10 @@ namespace AvatarTools.Obfuscation.Editor
                 InspectorLocalization.Text("accessoryShapes", language) + " (" + entries.arraySize + ")", true);
             if (!entries.isExpanded) return;
             Help("accessoryShapes.tip", MessageType.Warning);
+            using (new EditorGUI.DisabledScope(Property("allowMmdObfuscation").boolValue ||
+                !Property("renameDynamicBlendShapes").boolValue))
+                Field("deepAccessoryShapes");
+            if (Property("deepAccessoryShapes").boolValue) Help("deepAccessoryShapes.tip", MessageType.Warning);
             if (Property("allowMmdObfuscation").boolValue || !Property("renameDynamicBlendShapes").boolValue)
                 Help("accessoryInactive", MessageType.Info);
             var avatar = ((AvatarBuildObfuscator)target).transform;

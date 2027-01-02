@@ -21,6 +21,7 @@ namespace AvatarTools.Obfuscation.Validation
         {
             Directory.CreateDirectory(Folder + "/Fixtures"); AssetDatabase.Refresh();
             results = new Results();
+            RunRigidAccessories();
             foreach (string scenario in new[] { "default", "uv", "mask", "compile", "animated", "material", "mesh",
                          "shared", "block", "indexed", "fur", "fur-default", "fur-animated" })
                 Run("Vertex ID guard: " + scenario, () => VertexIdGuard(scenario));
@@ -43,8 +44,17 @@ namespace AvatarTools.Obfuscation.Validation
             Run("Removing zero-weight shapes preserves split vertex streams", PreserveSplitStreams);
             Run("Vertex shuffling keeps the original seeded block order", SeededVertexOrder);
             Run("Vertex reordering preserves packed streams, base vertices and submesh bounds", ReorderedStreams);
-            Run("Vertex and palette remaps preserve variable weights across distinct skeletons", ReorderedSharedSkin);
+            Run("Vertex and palette remaps preserve variable weights across distinct skeletons", () => ReorderedSharedSkin(false, true));
+            Run("Compact palettes preserve sparse weights and sharing without any shuffle or asset naming", () => ReorderedSharedSkin(true, false));
+            Run("Compact palettes compose with vertex and bone shuffling", () => ReorderedSharedSkin(true, true));
+            Run("Unused trailing slots can be trimmed down to slot zero", () => CompactTwoSlots(false));
+            Run("Padding and the only weighted slot need no copy", () => CompactTwoSlots(true));
+            Run("Explicit zero-weight indices are still referenced", ExplicitZeroWeight);
+            Run("Comparison checks compacted palettes against the original referenced slots", CompareCompactSkin);
+            foreach (var scenario in new[] { "manual", "excluded", "ambiguous", "swap", "static", "cloth", "incomplete", "unknown", "shader" })
+                Run("Shared palette compaction guard: " + scenario, () => CompactSkinGuard(scenario));
             Run("Invalid skinning tables remain ineligible for palette remapping", InvalidPaletteWeights);
+            RunSkinnedAccessories();
             Run("Synchronized groups retain independent curves in Conservative", () => SynchronizedGroups(ProtectionMode.Conservative));
             Run("Synchronized groups retain independent curves in Aggressive", () => SynchronizedGroups(ProtectionMode.Aggressive));
             Run("Shared clips obey each Animator root and excluded renderer", ScopedSynchronizedShapes);
@@ -378,28 +388,32 @@ namespace AvatarTools.Obfuscation.Validation
                     output.GetIndices(i).Select(j => order[j]).SequenceEqual(source.GetIndices(i)), "Submesh association changed");
         }
 
-        private static void ReorderedSharedSkin()
+        private static void ReorderedSharedSkin(bool compact, bool shuffle)
         {
             var root = Root();
             var marker = root.GetComponent<AvatarBuildObfuscator>();
-            marker.reorderMeshVertices = marker.reorderBonePalette = true;
+            marker.compactBonePalette = compact;
+            marker.renameAssets = !compact;
+            marker.reorderMeshVertices = marker.reorderBonePalette = shuffle;
             var mesh = Track(new Mesh());
             var counts = new byte[] { 1, 3, 5, 1, 5, 3, 1, 5, 1 };
             var vertices = Enumerable.Range(0, counts.Length).Select(i => new Vector3(i, i % 2, 0)).ToArray();
             mesh.vertices = vertices;
             mesh.triangles = Enumerable.Range(0, counts.Length).ToArray();
-            var poses = Enumerable.Range(0, 5).Select(i => Matrix4x4.Translate(Vector3.left * i)).ToArray();
+            var indices = compact ? new[] { 1, 3, 4, 5, 7 } : new[] { 0, 1, 2, 3, 4 };
+            var poses = Enumerable.Range(0, compact ? 9 : 5).Select(i => Matrix4x4.Translate(Vector3.left * i)).ToArray();
             mesh.bindposes = poses;
             var weights = counts.SelectMany((n, vertex) => Enumerable.Range(0, n).Select(j => new BoneWeight1
             {
-                boneIndex = (vertex + j) % 5,
+                boneIndex = indices[(vertex + j) % 5],
                 weight = (j + 1 == n ? (65535 >> j) : (32768 >> j)) / 65535f
             })).ToArray();
             using (var c = new NativeArray<byte>(counts, Allocator.Temp))
             using (var w = new NativeArray<BoneWeight1>(weights, Allocator.Temp)) mesh.SetBoneWeights(c, w);
             var original = mesh.GetAllBoneWeights().ToArray();
+            var bounds = mesh.bounds = new Bounds(Vector3.up, Vector3.one * 42);
             var users = new[] { Renderer(root, "Left", mesh), Renderer(root, "Right", mesh) };
-            var skeletons = users.Select(user => Enumerable.Range(0, 5).Select(i =>
+            var skeletons = users.Select(user => Enumerable.Range(0, poses.Length).Select(i =>
             {
                 var bone = new GameObject(user.name + i).transform;
                 bone.SetParent(root.transform, false);
@@ -410,17 +424,24 @@ namespace AvatarTools.Obfuscation.Validation
             {
                 users[u].bones = skeletons[u];
                 users[u].rootBone = skeletons[u][2];
+                users[u].localBounds = new Bounds(Vector3.right * u, Vector3.one * (20 + u));
             }
+            var localBounds = users.Select(r => r.localBounds).ToArray();
             var report = Process(root, ProtectionMode.Aggressive);
             var output = users[0].sharedMesh;
-            Check(report.ReorderedMeshes == 1 && report.ReorderedBonePalettes == 1 && output != mesh &&
-                users[1].sharedMesh == output, report.Summary);
+            Check(report.ReorderedMeshes == (shuffle ? 1 : 0) && report.ReorderedBonePalettes == (shuffle ? 1 : 0) &&
+                report.CompactedBonePalettes == (compact ? 1 : 0) && report.RemovedBoneEntries == (compact ? 3 : 0) &&
+                output != mesh && users[1].sharedMesh == output && output.bounds.Equals(bounds), report.Summary);
             var oldBones = users[0].bones.Select(b => Array.IndexOf(skeletons[0], b)).ToArray();
+            var expected = compact ? new[] { 0, 1, 3, 4, 5, 7 } : indices;
+            Check(oldBones.OrderBy(i => i).SequenceEqual(expected) && oldBones.SequenceEqual(expected) != shuffle,
+                "Wrong compacted entries or unexpected palette order");
             Check(oldBones[0] == 0 && report.RemappedBoneEntries == oldBones.Where((b, i) => b != i).Count() &&
                 output.bindposes.SequenceEqual(oldBones.Select(b => poses[b])), "Padding slot or bind pose changed");
             for (int u = 0; u < users.Length; u++)
-                Check(users[u].rootBone == skeletons[u][2] && users[u].bones.SequenceEqual(oldBones.Select(b => skeletons[u][b])),
-                    "Shared renderer used another skeleton");
+                Check(users[u].rootBone == skeletons[u][2] && users[u].bones.SequenceEqual(oldBones.Select(b => skeletons[u][b])) &&
+                    users[u].localBounds.Equals(localBounds[u]) && skeletons[u].All(t => t != null && t.parent == root.transform),
+                    "Shared skeleton, root, hierarchy or local bounds changed");
             var mapped = output.GetAllBoneWeights().ToArray();
             var mappedCounts = output.GetBonesPerVertex().ToArray();
             int position = 0;
@@ -435,9 +456,107 @@ namespace AvatarTools.Obfuscation.Validation
                         "Influence identity, order or weight changed");
                 }
             }
-            Check(position == mapped.Length && mesh.vertices.SequenceEqual(vertices) && mesh.bindposes.SequenceEqual(poses) &&
+            Check(position == mapped.Length && mesh.bounds.Equals(bounds) && mesh.vertices.SequenceEqual(vertices) && mesh.bindposes.SequenceEqual(poses) &&
                 mesh.GetBonesPerVertex().ToArray().SequenceEqual(counts) && mesh.GetAllBoneWeights().ToArray().SequenceEqual(original),
                 "Source skinning or vertices changed");
+        }
+
+        private static void CompactTwoSlots(bool useSecond)
+        {
+            var root = Root();
+            var marker = root.GetComponent<AvatarBuildObfuscator>();
+            marker.renameAssets = marker.reorderBonePalette = false;
+            marker.compactBonePalette = true;
+            var mesh = Mesh();
+            mesh.bindposes = new[] { Matrix4x4.identity, Matrix4x4.identity };
+            mesh.boneWeights = Enumerable.Repeat(new BoneWeight { boneIndex0 = useSecond ? 1 : 0, weight0 = 1 }, 3).ToArray();
+            var skin = Renderer(root, "Skin", mesh);
+            var other = new GameObject("Anchor").transform;
+            other.SetParent(root.transform, false);
+            skin.bones = new[] { root.transform, other };
+            skin.rootBone = other;
+            var before = Baked(skin).vertices;
+            var report = Process(root);
+            Check(report.RemovedBoneEntries == (useSecond ? 0 : 1) && report.ReorderedBonePalettes == 0 &&
+                (skin.sharedMesh == mesh) == useSecond && skin.bones.Length == (useSecond ? 2 : 1) &&
+                skin.sharedMesh.bindposeCount == skin.bones.Length && mesh.bindposeCount == 2 &&
+                other != null && skin.rootBone == other && skin.bones[0] == root.transform &&
+                Difference(before, Baked(skin).vertices) < 1e-6f, report.Summary);
+        }
+
+        private static void ExplicitZeroWeight()
+        {
+            // Native setters can normalize stored weights. Test the raw index contract directly.
+            var method = typeof(GuardProcessor).GetMethod("ReferencedPaletteTail",
+                System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic);
+            using (var weights = new NativeArray<BoneWeight1>(new[] {
+                new BoneWeight1 { boneIndex = 4, weight = 1 }, new BoneWeight1 { boneIndex = 2, weight = 0 }
+            }, Allocator.Temp))
+                Check(((int[])method.Invoke(null, new object[] { weights, 6 })).SequenceEqual(new[] { 2, 4 }),
+                    "An explicitly stored zero-weight influence disappeared");
+        }
+
+        private static void CompareCompactSkin()
+        {
+            var root = ComparisonRig(out var source);
+            root.GetComponent<AvatarBuildObfuscator>().compactBonePalette = true;
+            source.sharedMesh.bindposes = source.sharedMesh.bindposes.Concat(new[] { Matrix4x4.identity }).ToArray();
+            source.bones = source.bones.Concat(new[] { source.bones[1] }).ToArray();
+            using (var comparison = new BuildComparison())
+            {
+                var result = comparison.Run(root, ProtectionMode.Aggressive, true);
+                Check(result.status == "sample-checks-passed" && result.posedMeshSamples == 3 &&
+                    comparison.Obfuscated.GetComponentInChildren<SkinnedMeshRenderer>(true).bones.Length == 3 &&
+                    source.bones.Length == 4 && result.sourceMemoryUnchanged && result.sourceFilesUnchanged, JsonUtility.ToJson(result));
+            }
+        }
+
+        private static void CompactSkinGuard(string scenario)
+        {
+            var root = Root();
+            var marker = root.GetComponent<AvatarBuildObfuscator>();
+            marker.compactBonePalette = marker.reorderBonePalette = true;
+            var mesh = Mesh();
+            var bones = Enumerable.Range(0, 4).Select(i =>
+            {
+                var bone = new GameObject("Joint" + i).transform;
+                bone.SetParent(root.transform, false);
+                return bone;
+            }).ToArray();
+            mesh.bindposes = bones.Select(_ => Matrix4x4.identity).ToArray();
+            mesh.boneWeights = new[] { 0, 2, 3 }.Select(i => new BoneWeight { boneIndex0 = i, weight0 = 1 }).ToArray();
+            var a = Renderer(root, "Body", mesh);
+            var b = Renderer(root, "Part", scenario == "swap" ? Track(Object.Instantiate(mesh)) : mesh);
+            a.bones = b.bones = bones;
+            a.rootBone = b.rootBone = bones[0];
+            switch (scenario)
+            {
+                case "manual": marker.preserveBonePaletteRenderers = new[] { b }; break;
+                case "excluded": marker.excludedRenderers = new[] { b }; break;
+                case "ambiguous": new GameObject("Part").transform.SetParent(root.transform, false); break;
+                case "cloth": b.gameObject.AddComponent<Cloth>(); break;
+                case "incomplete": b.bones = new[] { bones[0] }; break;
+                case "unknown": root.AddComponent<UnknownShapeDriver>(); break;
+                case "shader": b.sharedMaterial = Track(new Material(Shader.Find("Hidden/Internal-Colored"))); break;
+                case "static":
+                    var go = new GameObject("Static");
+                    go.transform.SetParent(root.transform, false);
+                    go.AddComponent<MeshFilter>().sharedMesh = mesh;
+                    go.AddComponent<MeshRenderer>();
+                    break;
+                case "swap":
+                    var clip = Track(new AnimationClip());
+                    AnimationUtility.SetObjectReferenceCurve(clip, EditorCurveBinding.PPtrCurve("Part", typeof(SkinnedMeshRenderer), "m_Mesh"),
+                        new[] { new ObjectReferenceKeyframe { value = mesh } });
+                    Controller(root, clip);
+                    break;
+            }
+            var second = b.bones;
+            var report = Process(root);
+            Check(report.CompactedBonePalettes == 0 && report.ReorderedBonePalettes == 0 &&
+                a.bones.SequenceEqual(bones) && b.bones.SequenceEqual(second) && a.sharedMesh.bindposeCount == 4 &&
+                b.sharedMesh.bindposeCount == 4 && a.sharedMesh.boneWeights.SequenceEqual(mesh.boneWeights),
+                scenario + ": " + report.Summary);
         }
 
         private static void InvalidPaletteWeights()

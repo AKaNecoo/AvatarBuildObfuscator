@@ -175,7 +175,7 @@ namespace AvatarTools.Obfuscation.Editor
             if (!moved) return Result.problems.Count == before ? Skipped : Different;
             poseInputs[label] = muscles;
             foreach (var key in sites[0].Keys)
-                if (sites[0][key].renderer is SkinnedMeshRenderer first && first.sharedMesh != null &&
+                if (!CompareAccessory(key, label) && sites[0][key].renderer is SkinnedMeshRenderer first && first.sharedMesh != null &&
                     sites[1][key].renderer is SkinnedMeshRenderer second && second.sharedMesh != null)
                     CompareMesh(first, second, key, pose: label);
             Result.posedMeshSamples += Result.geometrySamples - samples;

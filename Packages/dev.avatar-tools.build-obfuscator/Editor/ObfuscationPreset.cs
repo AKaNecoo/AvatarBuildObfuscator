@@ -13,7 +13,12 @@ namespace AvatarTools.Obfuscation.Editor
         [Serializable] public sealed class Option { public string property; public bool enabled; }
         public ProtectionMode mode;
         public List<Option> options = new List<Option>();
-        private static readonly HashSet<string> Allowed = new HashSet<string>(StringComparer.Ordinal)
+        private static readonly string[] StructuralOptions =
+        {
+            "bakeConstantDrives", "mergeRigidAccessories", "mergeSkinnedAccessories",
+            "compactBonePalette", "reorderAnimator", "deepAccessoryShapes"
+        };
+        private static readonly HashSet<string> Allowed = new HashSet<string>(StructuralOptions, StringComparer.Ordinal)
         {
             "randomizeEachBuild", "auditBuild", "pruneEmptyBlendShapes", "embedOwnershipNotice", "embedBuildFingerprint",
             "experimentalUvTransform", "experimentalIslandLayout", "bakeStaticLayers", "mergeSynchronizedBlendShapes",
@@ -67,7 +72,8 @@ namespace AvatarTools.Obfuscation.Editor
                 if (saved.options == null || (saved.mode != ProtectionMode.Conservative && saved.mode != ProtectionMode.Aggressive))
                     return new Plan { Error = "presetInvalid" };
                 if (target.FindProperty("mode").intValue != (int)saved.mode) plan.Mode = saved.mode;
-                // Older presets never opt into proportional merging. Last known entry wins.
+                // Older presets never opt into new experiments. Last known entry wins.
+                foreach (string option in StructuralOptions) values[option] = false;
                 values["mergeProportionalBlendShapes"] = false;
                 foreach (var option in saved.options)
                     if (option != null && Allowed.Contains(option.property)) values[option.property] = option.enabled;
@@ -79,6 +85,7 @@ namespace AvatarTools.Obfuscation.Editor
             }
             else if (profile == Profile.Mmd)
             {
+                values["deepAccessoryShapes"] = false;
                 values["allowMmdObfuscation"] = values["renameMmdObjectNames"] = false;
             }
             else if (profile == Profile.Quick || profile == Profile.Daily || profile == Profile.Delivery)
@@ -94,6 +101,7 @@ namespace AvatarTools.Obfuscation.Editor
                 else
                 {
                     values["experimentalUvTransform"] = values["experimentalIslandLayout"] = values["bakeStaticLayers"] = false;
+                    foreach (string option in StructuralOptions) values[option] = false;
                     values["mergeSynchronizedBlendShapes"] = values["mergeProportionalBlendShapes"] = false;
                 }
             }

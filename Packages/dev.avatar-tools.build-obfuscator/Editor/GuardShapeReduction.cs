@@ -16,6 +16,7 @@ namespace AvatarTools.Obfuscation.Editor
     public sealed partial class GuardProcessor
     {
         private enum ShapeRemoval { Empty, Merged }
+        private readonly HashSet<SkinnedMeshRenderer> indexedShapeDrivers = new HashSet<SkinnedMeshRenderer>();
         private readonly Dictionary<SkinnedMeshRenderer, Dictionary<string, ShapeRemoval>> removedShapeCurves =
             new Dictionary<SkinnedMeshRenderer, Dictionary<string, ShapeRemoval>>();
         private readonly Dictionary<SkinnedMeshRenderer, HashSet<string>> fixedShapeNames = new Dictionary<SkinnedMeshRenderer, HashSet<string>>();
@@ -44,16 +45,26 @@ namespace AvatarTools.Obfuscation.Editor
             foreach (var binding in bindings.Floats)
             {
                 TrackVertexIdCurve(site.Root, binding);
-                if (!IsShapeBinding(binding)) continue;
+                if (!IsShapeBinding(binding))
+                {
+                    // An indexed weight curve cannot be remapped by the name-based writer.
+                    if (binding.type == typeof(SkinnedMeshRenderer) &&
+                        binding.propertyName.StartsWith("m_BlendShapeWeights", StringComparison.Ordinal))
+                        foreach (var renderer in ResolveRenderers(site.Root, binding.path))
+                            indexedShapeDrivers.Add(renderer);
+                    continue;
+                }
                 string name = binding.propertyName.Substring(11);
                 var targets = ResolveRenderers(site.Root, binding.path);
                 bool ambiguous = targets.Count() != 1;
                 foreach (var renderer in targets)
                 {
+                    if (settings.DeepAccessoryShapes && (ambiguous || binding.isDiscreteCurve || string.IsNullOrEmpty(name)))
+                        uncertainAccessoryBindings.Add(renderer);
                     Mark(animated, renderer, name);
                     if (settings.AuditBuild) TraceShapeCurve(renderer, name, siteIndex, proxy, ambiguous);
                     if (proxy) Mark(fixedShapeNames, renderer, name);
-                    if (unknownDriver || (!settings.PruneEmptyShapes && !settings.MergeShapes)) continue;
+                    if (unknownDriver || (!settings.PruneEmptyShapes && !settings.MergeShapes && !settings.BakeConstantDrives)) continue;
                     if (!shapeCurves.TryGetValue(renderer, out var list))
                         shapeCurves.Add(renderer, list = new List<ShapeCurve>());
                     list.Add(new ShapeCurve { Site = siteIndex, Binding = binding, Name = name, Ambiguous = ambiguous || proxy });
@@ -67,7 +78,7 @@ namespace AvatarTools.Obfuscation.Editor
             nativeShapes.TryGetValue(renderer, out var native) && native.Contains(name);
 
         private void PlanShapeReductions(SkinnedMeshRenderer renderer, Mesh mesh, string[] shapeNames, float[] weights,
-            out bool[] empty, out Dictionary<int, List<int>> merges, Dictionary<int, float> scales)
+            out bool[] empty, out Dictionary<int, List<int>> merges, Dictionary<int, float> scales, Dictionary<int, float[]> mixedGrids)
         {
             empty = new bool[shapeNames.Length]; merges = new Dictionary<int, List<int>>();
             if (unknownDriver || (!settings.PruneEmptyShapes && !settings.MergeShapes)) return;
@@ -137,7 +148,8 @@ namespace AvatarTools.Obfuscation.Editor
             if ((!settings.MergeShapes && !empty.Any(x => x)) || !shapeCurves.TryGetValue(renderer, out var curves)) return;
 
             var blocked = new HashSet<string>(StringComparer.Ordinal);
-            var drives = scales != null && CanScaleDrives(renderer, shapeNames)
+            var drives = settings.MergeShapes && (scales != null || Enumerable.Range(0, shapeNames.Length).Any(i => mesh.GetBlendShapeFrameCount(i) > 1))
+                && HasSimpleShapeDrivers(renderer, shapeNames)
                 ? new Dictionary<string, ScaledDrive>(StringComparer.Ordinal) : null;
             var signatures = ShapeDriveSignatures(curves, blocked, drives);
             for (int i = 0; i < empty.Length; i++) if (blocked.Contains(shapeNames[i])) empty[i] = false;
@@ -156,7 +168,9 @@ namespace AvatarTools.Obfuscation.Editor
                 if (!merges.TryGetValue(leader, out var members)) merges.Add(leader, members = new List<int>());
                 members.Add(i);
             }
-            if (drives != null) FoldProportionalDrives(shapeNames, weights, leaders, drives, merges, scales);
+            if (scales != null && drives != null) FoldProportionalDrives(shapeNames, weights, leaders, drives, merges, scales);
+            if (drives != null && leaders.Count > 1 && leaders.Keys.Any(k => k.frames.Length != 0))
+                FoldFrameGrids(mesh, shapeNames, leaders, merges, scales, mixedGrids, drives);
         }
 
         private static bool ExactZero(in Vector3 v) => v.x == 0f && v.y == 0f && v.z == 0f;
@@ -197,7 +211,7 @@ namespace AvatarTools.Obfuscation.Editor
                 if (curve == null) { blocked.Add(item.Name); continue; }
                 if (!settings.MergeShapes) continue;
                 // AnimationCurve.keys copies every key. Use one snapshot for validation
-                // and all three signatures, retaining each site's separate identity.
+                // and both exact and proportional comparisons at each clip site.
                 var keys = curve.keys;
                 if (drives != null)
                 {
@@ -210,7 +224,7 @@ namespace AvatarTools.Obfuscation.Editor
             return signatures.ToDictionary(x => x.Key, x => x.Value.ToString(), StringComparer.Ordinal);
         }
 
-        private static string CurveFingerprint(AnimationCurve curve, Keyframe[] keys, int factor = 1)
+        private static string CurveFingerprint(AnimationCurve curve, Keyframe[] keys)
         {
             using (var stream = new MemoryStream())
             using (var writer = new BinaryWriter(stream))
@@ -219,7 +233,7 @@ namespace AvatarTools.Obfuscation.Editor
                 writer.Write((int)curve.preWrapMode); writer.Write((int)curve.postWrapMode);
                 foreach (var key in keys)
                 {
-                    writer.Write(key.time); writer.Write(key.value * factor); writer.Write(key.inTangent * factor); writer.Write(key.outTangent * factor);
+                    writer.Write(key.time); writer.Write(key.value); writer.Write(key.inTangent); writer.Write(key.outTangent);
                     writer.Write(key.inWeight); writer.Write(key.outWeight); writer.Write((int)key.weightedMode);
                 }
                 writer.Flush(); return Convert.ToBase64String(sha.ComputeHash(stream.GetBuffer(), 0, (int)stream.Length));

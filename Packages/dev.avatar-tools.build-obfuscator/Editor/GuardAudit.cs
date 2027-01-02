@@ -35,11 +35,13 @@ namespace AvatarTools.Obfuscation.Editor
         public const string MmdTable = "Conservative MMD shape table";
         public const string MmdName = "MMD-compatible shape name";
         public const string CharacterRange = "MMD precaution based on character range";
+        public const string AccessorySafety = "Accessory with facial, protected or unresolved references";
         public const string ManualShape = "Explicitly preserved shape";
         public const string ExcludedRenderer = "Renderer excluded from shape processing";
         public const string ManualObject = "Explicit preserved subtree or ancestor";
         public const string Unknown = "Conservative unknown-driver preservation";
         public const string MeshSwap = "Animated mesh swap";
+        public const string IndexedWeights = "Animation addresses shape weights by index";
         public const string DuplicatePath = "Ambiguous renderer path";
         public const string Proxy = "SDK proxy animation binding";
         public const string Crunch = "Crunch texture without a verified independent copy";

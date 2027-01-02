@@ -1,14 +1,14 @@
 ## 中文
 
-- 优化形态键、动画和材质分析，加快压缩贴图旋转和 SDK 资源保存。
-- 单个模型五组对照中，ABO 耗时降幅中位数为 11.7%，本地构建总耗时降幅为 2.1%。
+- 扩大形态键合并与烘焙范围，保护按索引驱动的形态键。
+- 新增配件合并、骨骼表精简和 Animator 重排等实验选项，默认关闭。
 
 ## English
 
-- Speed up BlendShape, animation and material analysis, compressed texture rotation and SDK asset saves.
-- Across five paired builds of one avatar, tracked ABO time fell by a median 11.7% and total local build time by 2.1%.
+- Expand BlendShape merging and baking while preserving index-driven shapes.
+- Add optional accessory merging, bone table compaction and Animator reordering. New experiments default off.
 
 ## 日本語
 
-- BlendShape、アニメーション、マテリアルの解析と、圧縮テクスチャの回転、SDK のアセット保存を高速化しました。
-- 同じアバターで5組の比較を行い、短縮率の中央値は ABO の処理で11.7%、ローカルビルド全体で2.1%でした。
+- BlendShape の統合とベイクの対象を広げ、インデックス指定の形状を保護します。
+- アクセサリーの統合、ボーン表の整理、Animator の並べ替えなどの実験機能を追加しました。既定では無効です。

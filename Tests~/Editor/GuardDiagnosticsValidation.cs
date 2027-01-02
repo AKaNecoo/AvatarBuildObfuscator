@@ -38,7 +38,8 @@ namespace AvatarTools.Obfuscation.Validation
             Run("Preset apply cannot overwrite identity or object references", PresetIsolation);
             Run("Only the exact constant optimizer duration sentinel is classified", DurationPlaceholder);
             Run("Comparison samples all group members and unrelated renderers together", CompareMergedShapes);
-            Run("NDMF comparison remaps selected accessory bindings on the build copy only", CompareAccessoryNames);
+            Run("NDMF comparison remaps selected accessory bindings on the build copy only", () => CompareAccessoryNames(false));
+            Run("NDMF comparison bakes only the confirmed accessory and respects mesh swaps", () => CompareAccessoryNames(true));
             Run("A root-level name cannot hide a broken nested Animator binding", NestedBindingMismatch);
             Run("Retained names report MMD and explicit exclusions separately", AuditRetentionReasons);
             Run("Shape evidence is local to each Animator root and survives SDK completion", TraceScopedClips);
@@ -605,20 +606,23 @@ namespace AvatarTools.Obfuscation.Validation
             }
         }
 
-        private static void CompareAccessoryNames()
+        private static void CompareAccessoryNames(bool deep)
         {
             var root = Root();
             root.AddComponent<VRCAvatarDescriptor>();
             var marker = root.GetComponent<AvatarBuildObfuscator>();
             marker.mode = ProtectionMode.Aggressive;
+            marker.deepAccessoryShapes = deep;
             var source = Mesh("閉じる", "開く");
             var target = Renderer(root, "Prop", source);
+            target.SetBlendShapeWeight(1, 42);
             var swapped = Renderer(root, "Swap", source);
             var clip = Clip("Prop", "閉じる");
             AnimationUtility.SetObjectReferenceCurve(clip, EditorCurveBinding.PPtrCurve("Swap", typeof(SkinnedMeshRenderer), "m_Mesh"),
                 new[] { new ObjectReferenceKeyframe { time = 0, value = source } });
             Controller(root, clip);
-            marker.accessoryShapeSelections = new[] { Accessory(target, "閉じる"), Accessory(swapped, "閉じる") };
+            var selected = deep ? new[] { "閉じる", "開く" } : new[] { "閉じる" };
+            marker.accessoryShapeSelections = new[] { Accessory(target, selected), Accessory(swapped, selected) };
             using (var comparison = new BuildComparison())
             {
                 var result = comparison.Run(root, null, false);
@@ -626,14 +630,17 @@ namespace AvatarTools.Obfuscation.Validation
                     JsonUtility.ToJson(result));
                 var output = comparison.Obfuscated;
                 var mesh = output.transform.Find("Prop").GetComponent<SkinnedMeshRenderer>().sharedMesh;
-                Check(mesh.GetBlendShapeName(0) != "閉じる" && mesh.GetBlendShapeName(1) == "開く" &&
-                    output.transform.Find("Swap").GetComponent<SkinnedMeshRenderer>().sharedMesh.GetBlendShapeName(0) == "閉じる",
+                var swapMesh = output.transform.Find("Swap").GetComponent<SkinnedMeshRenderer>().sharedMesh;
+                Check(mesh.blendShapeCount == (deep ? 1 : 2) && mesh.GetBlendShapeName(0) != "閉じる" &&
+                    (deep ? Vector3.Distance(mesh.vertices[0], source.vertices[0]) > .01f : mesh.GetBlendShapeName(1) == "開く") &&
+                    swapMesh.blendShapeCount == 2 && swapMesh.GetBlendShapeName(0) == "閉じる" && swapMesh.GetBlendShapeName(1) == "開く",
                     "Accessory reference was lost or mesh swap protection changed");
                 var copied = output.GetComponent<Animator>().runtimeAnimatorController.animationClips.Single();
                 Check(AnimationUtility.GetCurveBindings(copied).Single().propertyName == "blendShape." + mesh.GetBlendShapeName(0),
                     "Copied animation does not match the selected shape");
             }
-            Check(target.sharedMesh == source && source.GetBlendShapeName(0) == "閉じる" &&
+            Check(target.sharedMesh == source && source.blendShapeCount == 2 && source.GetBlendShapeName(0) == "閉じる" &&
+                source.vertices[0] == Vector3.zero && target.GetBlendShapeWeight(1) == 42 &&
                 marker.accessoryShapeSelections[0].renderer == target, "NDMF comparison modified the source");
         }
 

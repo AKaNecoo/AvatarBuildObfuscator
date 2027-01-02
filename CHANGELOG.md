@@ -1,5 +1,51 @@
 # Changelog
 
+## 0.9.3 — 2027-01-02
+
+- Extend synchronized and proportional BlendShape merging, remove cancelling groups when clip timing is preserved and optionally bake constant animation values.
+- Add opt-in rigid and skinned accessory merging, bone table compaction, Animator graph reordering and deeper processing for explicitly selected accessory shapes.
+- Preserve index-driven shapes and protect MMD paths. New experiments default off. See [testing and limits](TESTING.md#093).
+
+## 0.9.3-beta.10 — 2027-01-02
+
+- Preserve index-driven shape tables, keep structure experiments off for older presets and show Animator reorder counts.
+
+## 0.9.3-beta.9 — 2027-01-01
+
+- Allow deeper processing for explicitly confirmed accessory shapes while retaining MMD path protection.
+
+## 0.9.3-beta.8 — 2027-01-01
+
+- Optionally rearrange Animator states and sub-state machines while preserving entry states, layer order and transition priority. Show accessory and palette counts even when shape processing is off.
+
+## 0.9.3-beta.7 — 2027-01-01
+
+- Optionally compact skin bone tables before shuffling or independently of it.
+
+## 0.9.3-beta.6 — 2027-01-01
+
+- Optionally merge compatible skinned accessories, including parts with different bone orders.
+
+## 0.9.3-beta.5 — 2027-01-01
+
+- Optionally combine compatible rigid accessories sharing one opaque built-in Unlit material.
+
+## 0.9.3-beta.4 — 2027-01-01
+
+- Optionally bake animated shapes whose eligible curves always match their initial weight.
+
+## 0.9.3-beta.3 — 2027-01-01
+
+- Remove fully cancelled synchronized shapes when another curve preserves the entire clip.
+
+## 0.9.3-beta.2 — 2027-01-01
+
+- Support fixed integer ratios from 2:1 to 100:1 when merging proportional single-frame shapes.
+
+## 0.9.3-beta.1 — 2027-01-01
+
+- Merge eligible synchronized BlendShapes across different intermediate frame weights while retaining their breakpoints.
+
 ## 0.9.2 — 2027-01-01
 
 - Reuse hierarchy, animation and shader analysis during a build. Recheck the last nonzero frame and vertex first on large BlendShapes.

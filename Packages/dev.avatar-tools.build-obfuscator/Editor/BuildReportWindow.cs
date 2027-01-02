@@ -145,6 +145,9 @@ namespace AvatarTools.Obfuscation.Editor
             if (report.SelectedAccessoryShapes > 0)
                 summary.text += "\n" + T("配件形变改名／有效选择", "Accessory shapes renamed / valid selections",
                     "アクセサリーの改名数／有効な選択数") + ": " + report.RenamedAccessoryShapes + " / " + report.SelectedAccessoryShapes;
+            if (report.DeepAccessoryRenderers > 0)
+                summary.text += "\n" + T("深度处理的配件网格", "Accessory meshes processed in depth",
+                    "詳細処理したアクセサリーメッシュ") + ": " + report.DeepAccessoryRenderers;
             if (report.ShapeMergeEnabled || report.PrunedEmptyShapes > 0 || report.FrozenShapes > 0)
             {
                 summary.text += "\n" + T("烘焙移除／空形变移除／合并减少", "Baked / empty / merged away",
@@ -157,7 +160,20 @@ namespace AvatarTools.Obfuscation.Editor
                         "Of these: nonstandard frames baked away / multi-frame merges / proportional merges",
                         "内訳：非標準フレームのベイク削除／複数フレームの統合削減／比例統合の削減") + ": " +
                         report.ExtendedFrozenShapes + " / " + report.MultiFrameMerges + " / " + report.ProportionalMerges;
+                if (report.BakedConstantDrives > 0)
+                    summary.text += "\n" + T("恒定形变／移除曲线", "Constant shapes / removed curves", "一定値の形状／削除したカーブ") +
+                        "  " + report.BakedConstantDrives + " / " + report.RemovedConstantDriveCurves;
             }
+            if (report.MovedStateSlots + report.MovedMachineSlots > 0)
+                summary.text += "\n" + T("顺序变化的状态／子状态机", "Reordered states / sub-state machines",
+                    "順序が変わったステート／サブステートマシン") + "  " + report.MovedStateSlots + " / " + report.MovedMachineSlots;
+            if (report.MergedRigidAccessories > 0)
+                summary.text += "\n" + T("减少静态配件渲染器", "Rigid renderers removed", "削減した固定レンダラー") + "  " + report.MergedRigidAccessories;
+            if (report.MergedSkinnedAccessories > 0)
+                summary.text += "\n" + T("减少蒙皮配件渲染器", "Skinned renderers removed", "削減したスキンレンダラー") + "  " + report.MergedSkinnedAccessories;
+            if (report.CompactedBonePalettes > 0)
+                summary.text += "\n" + T("精简的骨骼表／减少槽位", "Compacted bone tables / slots removed", "整理したボーン表／削減項目") +
+                    "  " + report.CompactedBonePalettes + " / " + report.RemovedBoneEntries;
             if (report.GeneratedCrunchCopies > 0)
                 summary.text += "\n" + T("NDMF Crunch 贴图独立副本", "Independent NDMF Crunch copies", "NDMF Crunch テクスチャの独立コピー") +
                     ": " + report.GeneratedCrunchCopies;
@@ -352,12 +368,14 @@ namespace AvatarTools.Obfuscation.Editor
                 case RetentionReason.MmdPath: return T("MMD 对象路径", reason, "MMD オブジェクトパス");
                 case RetentionReason.MmdTable: return T("保守模式保留 MMD 整表", reason, "保守モードの MMD 全形状保持");
                 case RetentionReason.CharacterRange: return T("按字符范围保留（可能用于 MMD）", reason, "文字種に基づく保持（MMD の可能性）");
+                case RetentionReason.AccessorySafety: return T("配件存在面部、受保护或无法确认的引用", reason, "アクセサリーに表情、保護対象または未確認の参照あり");
                 case RetentionReason.MmdName: return T("MMD 兼容形变名称", reason, "MMD 互換の形状名");
                 case RetentionReason.ManualShape: return T("手动保留形变", reason, "手動で保持した形状");
                 case RetentionReason.ExcludedRenderer: return T("已跳过此 Renderer 的形变", reason, "形状処理から除外した Renderer");
                 case RetentionReason.ManualObject: return T("手动保留的子树或祖先", reason, "手動で保持したサブツリーまたは祖先");
                 case RetentionReason.Unknown: return T("保守模式遇到未知驱动", reason, "保守モードの未知の制御");
                 case RetentionReason.MeshSwap: return T("动画切换网格", reason, "アニメーションによるメッシュ切替");
+                case RetentionReason.IndexedWeights: return T("动画按索引驱动形变", reason, "インデックス指定の形状アニメーション");
                 case RetentionReason.DuplicatePath: return T("Renderer 路径重复", reason, "Renderer パスの重複");
                 case RetentionReason.Proxy: return T("SDK 代理动画绑定", reason, "SDK プロキシアニメーションの参照");
                 case RetentionReason.Disabled: return T("形变改名已关闭", reason, "形状の改名が無効");

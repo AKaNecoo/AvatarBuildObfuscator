@@ -50,6 +50,7 @@ namespace AvatarTools.Obfuscation.Editor
         private sealed class Site
         {
             public Renderer renderer;
+            public Transform owner;
             public string path;
             public int rootBone;
             public int[] palette;
@@ -85,7 +86,8 @@ namespace AvatarTools.Obfuscation.Editor
         {
             int index = obfuscated ? 1 : 0;
             if (issue == null || issue.rendererKey == null || sites.Count != 2 || !Result.issues.Contains(issue)) return null;
-            return sites[index].TryGetValue(issue.rendererKey, out var site) ? site.renderer : null;
+            string key = obfuscated ? OutputKey(issue.rendererKey) : issue.rendererKey;
+            return sites[index].TryGetValue(key, out var site) ? site.renderer : null;
         }
 
         public Transform LocateTransform(ComparisonIssue issue, bool obfuscated)
@@ -118,10 +120,24 @@ namespace AvatarTools.Obfuscation.Editor
             return ids;
         }
 
+        // Before changing any indices, derive the expected multiset independently
+        // from the original influences. Untouched palettes keep the full check.
+        internal static void ExpectCompactedPalette(SkinnedMeshRenderer skin)
+        {
+            if (active?.capture == null) return;
+            var site = active.capture.Values.FirstOrDefault(s => s.renderer == skin);
+            if (site == null || !site.palette.SequenceEqual(Palette(skin))) return;
+            var indices = new HashSet<int> { 0 };
+            foreach (var influence in skin.sharedMesh.GetAllBoneWeights()) indices.Add(influence.boneIndex);
+            var bones = skin.bones;
+            site.palette = indices.Select(i => BoneId(bones[i])).OrderBy(id => id).ToArray();
+        }
+
         internal static void Capture(GameObject root)
         {
             if (active == null) return;
             active.capture = new Dictionary<string, Site>();
+            active.rendererKeys.Clear();
             active.rigs.Add(new Rig(root));
             foreach (var renderer in root.GetComponentsInChildren<Renderer>(true))
             {
@@ -129,7 +145,7 @@ namespace AvatarTools.Obfuscation.Editor
                     "|" + Array.IndexOf(renderer.GetComponents<Renderer>(), renderer);
                 var site = new Site
                 {
-                    renderer = renderer,
+                    renderer = renderer, owner = renderer.transform,
                     path = renderer.transform == root.transform ? root.name :
                         AnimationUtility.CalculateTransformPath(renderer.transform, root.transform)
                 };
@@ -137,10 +153,12 @@ namespace AvatarTools.Obfuscation.Editor
                 {
                     site.rootBone = BoneId(skin.rootBone);
                     site.palette = Palette(skin);
+                    active.CaptureBoneKeys(skin, root.transform);
                 }
                 var mesh = RenderMesh(renderer);
                 if (mesh != null) for (int i = 0; i < mesh.blendShapeCount; i++) site.shapes[mesh.GetBlendShapeName(i)] = mesh.GetBlendShapeName(i);
                 active.capture.Add(key, site);
+                active.rendererKeys.Add(renderer, key);
             }
         }
 
@@ -151,7 +169,7 @@ namespace AvatarTools.Obfuscation.Editor
         }
 
         internal static void RecordShapeChanges(SkinnedMeshRenderer renderer, Dictionary<string, string> renamed,
-            string[] originals, Dictionary<int, List<int>> merges, Dictionary<int, float> scales)
+            string[] originals, Dictionary<int, List<int>> merges, Dictionary<int, float> scales, bool[] empty)
         {
             if (active?.capture == null) return;
             var site = active.capture.Values.FirstOrDefault(s => s.renderer == renderer);
@@ -159,6 +177,9 @@ namespace AvatarTools.Obfuscation.Editor
             foreach (var pair in renamed) site.shapes[pair.Key] = pair.Value;
             foreach (var pair in merges)
             {
+                // A cancelled group has no output weight to sample. Leave the
+                // priority slot available for the first live merged group.
+                if (empty[pair.Key]) continue;
                 var partners = pair.Value.Select(index => originals[index]).ToArray();
                 site.mergedPartners[originals[pair.Key]] = partners;
                 site.partnerScales[originals[pair.Key]] = pair.Value.Select(i =>
@@ -214,7 +235,7 @@ namespace AvatarTools.Obfuscation.Editor
                         capture = null;
                         var outputFolder = Result.inMemoryOnly ? null : generatedPath + "/" + i;
                         using (new OverrideTemporaryDirectoryScope(outputFolder)) AvatarProcessor.ProcessAvatar(copy);
-                        if (capture == null || capture.Values.Any(s => s.renderer == null)) throw new InvalidOperationException("Renderer capture is incomplete after preprocessing.");
+                        if (!CaptureComplete(copy)) throw new InvalidOperationException("Renderer capture is incomplete after preprocessing.");
                         sites.Add(capture);
                         CheckBindings(copy);
                         copy.SetActive(false);
@@ -254,7 +275,7 @@ namespace AvatarTools.Obfuscation.Editor
         private static string Memory(GameObject source) => string.Join("\n", source.GetComponentsInChildren<Component>(true).Where(c => c != null)
             .Select(c => c.GetInstanceID() + ":" + EditorJsonUtility.ToJson(c))) + "\n" + string.Join(";", source.GetComponentsInChildren<Transform>(true).Select(t => t.GetInstanceID() + ":" + t.GetSiblingIndex() + ":" + t.gameObject.activeSelf));
 
-        private static Mesh RenderMesh(Renderer renderer) => renderer is SkinnedMeshRenderer skin ? skin.sharedMesh :
+        private static Mesh RenderMesh(Renderer renderer) => renderer == null ? null : renderer is SkinnedMeshRenderer skin ? skin.sharedMesh :
             renderer is MeshRenderer && renderer.GetComponent<MeshFilter>() != null ? renderer.GetComponent<MeshFilter>().sharedMesh : null;
 
         private static Dictionary<string, string> SourceFiles(GameObject source, IEnumerable<Object> dependencies)
@@ -366,6 +387,7 @@ namespace AvatarTools.Obfuscation.Editor
             { Problem("geometry", "Upstream renderer identities differ between the two builds; automatic geometry pairing is unavailable."); return; }
             foreach (var key in sites[0].Keys)
             {
+                if (CompareAccessory(key, null)) continue;
                 var a = sites[0][key]; var b = sites[1][key];
                 CompareMaterials(key, a.renderer.sharedMaterials, b.renderer.sharedMaterials);
                 if (!(a.renderer is SkinnedMeshRenderer sa) || !(b.renderer is SkinnedMeshRenderer sb)) continue;
@@ -415,12 +437,17 @@ namespace AvatarTools.Obfuscation.Editor
             public readonly List<Vector3> normals = new List<Vector3>();
             public readonly List<int> indices = new List<int>();
 
-            public void Bake(SkinnedMeshRenderer renderer, Transform root)
+            public void Bake(Renderer renderer, Transform root)
             {
-                mesh.Clear(false);
-                renderer.BakeMesh(mesh);
-                mesh.GetVertices(vertices);
-                mesh.GetNormals(normals);
+                var geometry = mesh;
+                if (renderer is SkinnedMeshRenderer skin)
+                {
+                    mesh.Clear(false);
+                    skin.BakeMesh(mesh);
+                }
+                else geometry = RenderMesh(renderer);
+                geometry.GetVertices(vertices);
+                geometry.GetNormals(normals);
                 var toRoot = root.worldToLocalMatrix * renderer.transform.localToWorldMatrix;
                 var normalMatrix = toRoot.inverse.transpose;
                 for (int i = 0; i < vertices.Count; i++) vertices[i] = toRoot.MultiplyPoint3x4(vertices[i]);
@@ -437,22 +464,40 @@ namespace AvatarTools.Obfuscation.Editor
             leftBuffer = rightBuffer = null;
         }
 
-        private void CompareMesh(SkinnedMeshRenderer a, SkinnedMeshRenderer b, string key,
-            string pose = null, string shape = null, float weight = 0)
+        private void CompareMesh(Renderer a, Renderer b, string key,
+            string pose = null, string shape = null, float weight = 0, AccessoryGroup group = null, int offset = 0)
         {
             string label = key + (shape != null ? " / " + shape : pose != null ? " / " + pose : "");
             string category = shape != null ? "shape" : "geometry";
             var left = leftBuffer ?? (leftBuffer = new BakeBuffer());
             var right = rightBuffer ?? (rightBuffer = new BakeBuffer());
             left.Bake(a, Baseline.transform);
-            right.Bake(b, Obfuscated.transform);
-            if (left.mesh.subMeshCount != right.mesh.subMeshCount)
+            if (group == null) right.Bake(b, Obfuscated.transform);
+            if (group == null && left.mesh.subMeshCount != right.mesh.subMeshCount)
             { Problem(category, "Submesh count changed: " + label, key, pose, shape, weight); return; }
             float error = 0, normalError = 0;
             (int x, int y, int sub) positionPeak = (-1, -1, -1), normalPeak = (-1, -1, -1);
             bool sampled = false, invalid = left.normals.Count != right.normals.Count;
             bool normals = left.normals.Count == left.vertices.Count && right.normals.Count == right.vertices.Count;
-            for (int sub = 0; sub < left.mesh.subMeshCount; sub++)
+            void CompareVertex(int x, int y, int sub)
+            {
+                sampled = true;
+                float distance = (left.vertices[x] - right.vertices[y]).sqrMagnitude;
+                if (!Finite(distance)) invalid = true;
+                else if (distance > error) { error = distance; positionPeak = (x, y, sub); }
+                if (!normals) return;
+                float n = (left.normals[x] - right.normals[y]).sqrMagnitude;
+                if (!Finite(n)) invalid = true;
+                else if (n > normalError) { normalError = n; normalPeak = (x, y, sub); }
+            }
+            if (group != null)
+            {
+                if (left.vertices.Count != RenderMesh(a).vertexCount)
+                { Problem(category, "Incomplete accessory bake: " + label, key, pose); return; }
+                invalid = !normals && (left.normals.Count != 0 || right.normals.Count != 0);
+                for (int x = 0; x < left.vertices.Count; x++) CompareVertex(x, group.Destination(offset + x), 0);
+            }
+            else for (int sub = 0; sub < left.mesh.subMeshCount; sub++)
             {
                 var topology = left.mesh.GetTopology(sub);
                 if (topology != right.mesh.GetTopology(sub))
@@ -463,17 +508,7 @@ namespace AvatarTools.Obfuscation.Editor
                 if (left.indices.Count != right.indices.Count)
                 { Problem(category, "Triangle count changed: " + label, key, pose, shape, weight); return; }
                 for (int i = 0; i < left.indices.Count; i++)
-                {
-                    sampled = true;
-                    int x = left.indices[i], y = right.indices[i];
-                    float distance = (left.vertices[x] - right.vertices[y]).sqrMagnitude;
-                    if (!Finite(distance)) invalid = true;
-                    else if (distance > error) { error = distance; positionPeak = (x, y, sub); }
-                    if (!normals) continue;
-                    float n = (left.normals[x] - right.normals[y]).sqrMagnitude;
-                    if (!Finite(n)) invalid = true;
-                    else if (n > normalError) { normalError = n; normalPeak = (x, y, sub); }
-                }
+                    CompareVertex(left.indices[i], right.indices[i], sub);
             }
             if (!sampled) return;
             error = Mathf.Sqrt(error);
@@ -531,6 +566,7 @@ namespace AvatarTools.Obfuscation.Editor
             Array.Clear(previews, 0, previews.Length);
             ClearDifference();
             shaderOrigins.Clear();
+            rendererKeys.Clear(); boneKeys.Clear(); accessoryGroups.Clear(); accessoryOutputs.Clear();
             poseInputs.Clear();
             copies.Clear(); sites.Clear(); rigs.Clear(); capture = null;
             if (!string.IsNullOrEmpty(generatedPath) && generatedPath.StartsWith("Packages/nadena.dev.ndmf/__Generated/AvatarBuildObfuscatorDiagnostics_", StringComparison.Ordinal))
