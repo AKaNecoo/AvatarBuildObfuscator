@@ -175,7 +175,8 @@ namespace AvatarTools.Obfuscation.Editor
             internal int Axes;
             internal IslandBand Band;
             internal float Gap;
-            internal bool UseWholeMip(int w, int h) => !Band.Local || Gap * (Axes == 1 ? h : w) < 16;
+            internal bool UseWholeMip(int w, int h) =>
+                !Band.Local || Gap * (Band.Paired ? Math.Min(w, h) : Axes == 1 ? h : w) < 16;
         }
 
         // Prefer the original split on either axis. Only if neither works, try
@@ -188,19 +189,37 @@ namespace AvatarTools.Obfuscation.Editor
 
         private IslandMove ChooseIslandMove(IslandMeshLayout[] layouts, Texture2D[] textures)
         {
-            if (layouts.Sum(l => l.Islands.Length) < 2) return null;
+            int count = layouts.Sum(l => l.Islands.Length);
+            if (count < 2) return null;
             var rng = new System.Random(names.NextSeed());
             int first = rng.Next(2) + 1;
             var axes = new[] { first, 3 - first };
             int possible = IslandAxes(layouts);
             if (possible == 0) return null;
-            if (textures.All(t => t.anisoLevel <= 1 && t.mipMapBias >= 0))
+            if (count >= 3 && textures.All(t => t.anisoLevel <= 1 && t.mipMapBias >= 0))
             {
                 var rejectedGap = new float[3];
                 foreach (var candidates in IslandBands)
                 foreach (int axis in axes)
                 {
                     if ((possible & axis) == 0) continue;
+                    var move = TryRegions(axis, candidates);
+                    if (move != null) return move;
+                }
+
+                // Obstructions in the same rows AND columns can block every
+                // full band. Try a pair of smaller patches before wrapping.
+                // A quarter window can never clear more than 1/8 on either side.
+                if (textures.All(t => Math.Min(t.width, t.height) >= 128))
+                foreach (int axis in axes)
+                {
+                    if ((possible & axis) == 0 || rejectedGap[axis] >= .125f) continue;
+                    var move = TryRegions(axis, IslandPairs(layouts, axis));
+                    if (move != null) return move;
+                }
+
+                IslandMove TryRegions(int axis, IEnumerable<IslandBand> candidates)
+                {
                     // A wider clearance requires fewer identical tail mips.
                     // Smaller gaps on the same axis cannot rescue a failed tail.
                     IslandMove best = null;
@@ -213,12 +232,34 @@ namespace AvatarTools.Obfuscation.Editor
                         if (++ties == 1 || rng.Next(ties) == 1)
                             best = new IslandMove { Axes = axis, Band = band, Gap = gap };
                     }
-                    if (best == null) continue;
+                    if (best == null) return null;
                     if (textures.All(t => !best.UseWholeMip(t.width, t.height) && TailMatches(t, best))) return best;
                     rejectedGap[axis] = best.Gap;
+                    return null;
                 }
             }
             return new IslandMove { Axes = possible == 3 ? rng.Next(1, 4) : possible };
+        }
+
+        private static IEnumerable<IslandBand> IslandPairs(IslandMeshLayout[] layouts, int axis)
+        {
+            // Fold the two halves onto one eight-cell grid. Only pairs with
+            // centers in both windows need the full bounds and seam check.
+            var cells = new int[4, 8];
+            foreach (var layout in layouts)
+            foreach (var island in layout.Islands)
+            {
+                var center = island.center;
+                int u = (int)((axis == 1 ? center.x : center.y) * 8);
+                int v = (int)((axis == 1 ? center.y : center.x) * 8);
+                if (u < 8 && v < 8) cells[u % 4, v] |= u < 4 ? 1 : 2;
+            }
+            for (int u = 0; u <= 2; u++)
+            for (int v = 0; v <= 6; v++)
+            {
+                int occupied = cells[u, v] | cells[u + 1, v] | cells[u, v + 1] | cells[u + 1, v + 1];
+                if (occupied == 3) yield return IslandBand.Pair(u, v);
+            }
         }
 
         private static int IslandAxes(IslandMeshLayout[] layouts)
@@ -245,10 +286,14 @@ namespace AvatarTools.Obfuscation.Editor
             foreach (var r in layout.Islands)
             {
                 float min = axis == 1 ? r.yMin : r.xMin, max = axis == 1 ? r.yMax : r.xMax;
-                gap = Mathf.Min(gap, band.Clearance(min, max));
+                var center = r.center;
+                bool moving = band.Contains(axis, center.x, center.y);
+                float clearance = band.Paired ? band.PairClearance(axis == 1 ? r.xMin : r.yMin,
+                    axis == 1 ? r.xMax : r.yMax, min, max, moving) : band.Clearance(min, max);
+                gap = Mathf.Min(gap, clearance);
                 if (gap <= 0) return 0;
-                if (!band.Contains(min)) stationary = true;
-                else occupied |= (axis == 1 ? r.center.x : r.center.y) < .5f ? 1 : 2;
+                if (!moving) stationary = true;
+                else occupied |= (axis == 1 ? center.x : center.y) < .5f ? 1 : 2;
             }
             return stationary && occupied == 3 ? gap : 0;
         }

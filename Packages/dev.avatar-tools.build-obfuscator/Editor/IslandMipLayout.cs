@@ -5,8 +5,8 @@ using System;
 
 namespace AvatarTools.Obfuscation.Editor
 {
-    // A single interval describes both UV selection and the exact block/texel
-    // rows or columns to move. The default value moves the entire atlas.
+    // UVs, texels and blocks must agree on the same region. A patch limits
+    // a band along the movement axis as well. Default still means full atlas.
     internal readonly struct IslandBand
     {
         internal static readonly IslandBand LowHalf = new IslandBand(0, 2);
@@ -14,18 +14,64 @@ namespace AvatarTools.Obfuscation.Editor
         internal static readonly IslandBand Middle = new IslandBand(1, 3);
         internal static readonly IslandBand LowEdge = new IslandBand(0, 1);
         internal static readonly IslandBand HighEdge = new IslandBand(3, 4);
-        private readonly float min, max;
+        private readonly float min, max, patchStart;
         internal readonly int Divisions;
         internal bool Local => Divisions != 0;
+        internal bool Paired => Divisions == 8;
 
         private IslandBand(int firstQuarter, int endQuarter)
         {
             min = firstQuarter * .25f;
             max = endQuarter * .25f;
+            patchStart = 0;
             Divisions = (firstQuarter % 2 == 0 && endQuarter % 2 == 0) ? 2 : 4;
         }
 
-        internal bool Contains(float p) => !Local || p >= min && p < max;
+        private IslandBand(float along, float across)
+        {
+            patchStart = along;
+            min = across;
+            max = across + .25f;
+            Divisions = 8;
+        }
+
+        // Two quarter-sized windows, exactly half a period apart. Sliding
+        // by eighths lets a patch straddle the original quarter boundaries.
+        internal static IslandBand Pair(int along, int across)
+        {
+            if ((uint)along > 2 || (uint)across > 6) throw new ArgumentOutOfRangeException();
+            return new IslandBand(along * .125f, across * .125f);
+        }
+
+        internal bool Contains(int axis, float x, float y)
+        {
+            if (!Local) return true;
+            float across = axis == 1 ? y : x;
+            if (across < min || across >= max) return false;
+            if (!Paired) return true;
+            float along = axis == 1 ? x : y;
+            if (along >= .5f) along -= .5f;
+            return along >= patchStart && along < patchStart + .25f;
+        }
+
+        // A moving rectangle must fit inside both dimensions. A stationary
+        // one must be outside in at least one dimension, even across Repeat.
+        internal float PairClearance(float u0, float u1, float v0, float v1, bool moving)
+        {
+            float u = WindowGap(u0, u1, patchStart, .5f, moving);
+            float v = WindowGap(v0, v1, min, 1f, moving);
+            return moving ? Math.Min(u, v) : Math.Max(u, v);
+        }
+
+        private static float WindowGap(float low, float high, float start, float period, bool moving)
+        {
+            // The window closest to the interval center also has the smallest
+            // external gap. Include its periodic copies on both sides.
+            double delta = ((double)low + high) * .5 - (start + .125);
+            start += period * (float)Math.Round(delta / period);
+            return moving ? Math.Min(low - start, start + .25f - high) :
+                Math.Max(start - high, low - (start + .25f));
+        }
 
         // UVs lie in [0,1]. Where the band reaches an edge, Repeat makes the
         // opposite edge the same seam. A crossing returns nonpositive clearance.
@@ -53,18 +99,19 @@ namespace AvatarTools.Obfuscation.Editor
             int rows = compressed ? (height + 3) / 4 : height;
             if (width < 1 || height < 1 || (width & (width - 1)) != 0 || (height & (height - 1)) != 0 ||
                 (long)columns * rows * stride != input.Length || axes < 1 || axes > 3 ||
-                band.Local && (axes == 3 || (axes == 1 ? rows : columns) % band.Divisions != 0))
+                band.Local && (axes == 3 || (axes == 1 ? rows : columns) % band.Divisions != 0) ||
+                band.Paired && (axes == 1 ? columns : rows) % band.Divisions != 0)
                 throw new ArgumentException("Invalid atlas mip or split");
             var output = new byte[input.Length];
             int dx = (axes & 1) != 0 ? columns / 2 : 0;
             int dy = (axes & 2) != 0 ? rows / 2 : 0;
-            int parts = band.Local && axes == 2 ? band.Divisions : dx > 0 ? 2 : 1;
+            int parts = band.Paired || band.Local && axes == 2 ? band.Divisions : dx > 0 ? 2 : 1;
             int count = columns / parts * stride;
             for (int y = 0; y < rows; y++)
             for (int part = 0; part < parts; part++)
             {
                 int x = part * (columns / parts);
-                bool move = band.Contains(axes == 1 ? (float)y / rows : (float)part / parts);
+                bool move = band.Contains(axes, (float)part / parts, (float)y / rows);
                 int to = (y * columns + x) * stride;
                 int from = move ? ((y ^ dy) * columns + (x ^ dx)) * stride : to;
                 Buffer.BlockCopy(input, from, output, to, count);

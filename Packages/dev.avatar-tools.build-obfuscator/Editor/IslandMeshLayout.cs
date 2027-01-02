@@ -130,7 +130,7 @@ namespace AvatarTools.Obfuscation.Editor
             {
                 if (parent[i] == Unused) continue;
                 var center = Islands[~parent[i]].center;
-                if (!band.Contains(axes == 1 ? center.y : center.x)) continue;
+                if (!band.Contains(axes, center.x, center.y)) continue;
                 if ((axes & 1) != 0) result[i].x += center.x < .5f ? .5f : -.5f;
                 if ((axes & 2) != 0) result[i].y += center.y < .5f ? .5f : -.5f;
             }

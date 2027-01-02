@@ -175,6 +175,40 @@ internal static class TextureBlockChecks
             catch (ArgumentException) { rejected = true; }
             check(rejected, "Reject local moves through a BC block or along both axes");
         }
+        foreach (TextureBlockFormat format in Enum.GetValues(typeof(TextureBlockFormat)))
+        foreach (int axis in new[] { 1, 2 })
+        for (int along = 0; along <= 2; along++)
+        for (int across = 0; across <= 6; across++)
+        {
+            int width = axis == 1 ? 64 : 32, height = axis == 1 ? 32 : 64;
+            int stride = format == TextureBlockFormat.Dxt1 || format == TextureBlockFormat.Bc4 ? 8 : 16;
+            var input = new byte[width / 4 * (height / 4) * stride];
+            rng.NextBytes(input);
+            var original = (byte[])input.Clone();
+            var pair = IslandBand.Pair(along, across);
+            var moved = IslandMipLayout.Move(input, width, height, 0, format, axis, pair);
+            bool same = true;
+            for (int y = 0; y < height; y++)
+            for (int x = 0; x < width; x++)
+            {
+                int u = (axis == 1 ? x : y) % 32, v = axis == 1 ? y : x;
+                bool shift = u >= along * 8 && u < along * 8 + 16 && v >= across * 4 && v < across * 4 + 8;
+                int dx = shift && axis == 1 ? (x + 32) % width : x;
+                int dy = shift && axis == 2 ? (y + 32) % height : y;
+                same &= Texel(original, width, x, y, format) == Texel(moved, width, dx, dy, format);
+            }
+            string label = format + " paired windows " + along + "," + across + " axis " + axis;
+            check(same && original.SequenceEqual(input), "Paired BC texels: " + label);
+            check(original.SequenceEqual(IslandMipLayout.Move(moved, width, height, 0, format, axis, pair)),
+                "Paired BC bytes: " + label);
+        }
+        foreach (var (w, h, axis) in new[] { (16, 32, 1), (32, 16, 1), (16, 32, 2), (32, 16, 2), (32, 32, 3) })
+        {
+            bool rejected = false;
+            try { IslandMipLayout.Move(new byte[w * h], w, h, 0, TextureBlockFormat.Dxt5, axis, IslandBand.Pair(1, 1)); }
+            catch (ArgumentException) { rejected = true; }
+            check(rejected, "Reject paired windows cutting either BC dimension or moving both axes");
+        }
     }
 
     private static string Texel(byte[] data, int width, int x, int y, TextureBlockFormat format)
