@@ -34,6 +34,8 @@ namespace AvatarTools.Obfuscation.Validation
                 Run("Net texture growth, boundary " + test, () => GrowthLimit(test));
             foreach (string test in new[] { "mesh", "profile", "swap", "unknown-alias", "alias", "compressed" })
                 Run("Net texture growth, material group " + test, () => GrowthMaterialGroup(test));
+            foreach (string test in new[] { "shared", "linked-mask", "excluded", "separate", "shift", "work-cap", "mixed" })
+                Run("Shared texture cap, " + test, () => SharedProfileGrowth(test));
             foreach (string test in new[] { "layer", "rotated", "credit", "island" })
                 Run("Net texture growth, stages " + test, () => GrowthStages(test));
             foreach (string test in new[] { "budget", "excluded", "raw", "blocks", "shared", "composite" })
@@ -467,6 +469,59 @@ namespace AvatarTools.Obfuscation.Validation
                 skin.sharedMaterial.mainTextureScale == Vector2.one, "Mask or ST changed");
             if (unknown) Check(skin.sharedMaterial.GetTexture("_BaseMap") == material.GetTexture("_BaseMap"),
                 "Unknown alias was replaced");
+        }
+
+        private static void SharedProfileGrowth(string test)
+        {
+            var root = Root();
+            var marker = root.GetComponent<AvatarBuildObfuscator>();
+            marker.auditBuild = marker.experimentalUvTransform = marker.limitTextureGrowth = true;
+            marker.experimentalIslandLayout = test == "shift";
+            marker.renameAssets = false;
+            marker.textureGrowthMiB = 0;
+            marker.textureBudgetMiB = test == "work-cap" ? 1 : 8;
+            bool retained = test == "excluded" || test == "work-cap";
+            bool linked = test == "linked-mask";
+            var source = LayerPixels(false, test == "shift" ? "bilinear" : "regular");
+            var mask = LayerPixels(true, "regular");
+            var first = BudgetRenderer(root, "First", source, "lilToon");
+            var next = BudgetRenderer(root, "Next", source, "lilToon");
+            var last = linked ? BudgetRenderer(root, "Last", mask, "lilToon") : null;
+            if (linked) next.sharedMaterial.SetTexture("_MainColorAdjustMask", mask);
+            if (test == "work-cap")
+                foreach (var renderer in new[] { first, next })
+                {
+                    var large = Track(new Texture2D(400, 400, TextureFormat.RGBA32, false));
+                    large.Apply();
+                    renderer.sharedMaterial.SetTexture("_MainColorAdjustMask", large);
+                }
+            if (test == "excluded")
+                marker.excludeUvRenderers = new Renderer[] { BudgetRenderer(root, "Keep", source, "lilToon") };
+            var independent = test == "separate" || retained ? BudgetRenderer(root, "Separate", mask, "lilToon") : null;
+            if (test == "mixed")
+            {
+                first.sharedMaterial.SetFloat("_UseMain2ndTex", 1);
+                first.sharedMaterial.SetTexture("_Main2ndTex", mask);
+            }
+            var originals = new[] { first.sharedMaterial, next.sharedMaterial };
+            var serialized = originals.Select(m => EditorJsonUtility.ToJson(m)).ToArray();
+            var report = Process(root);
+            CheckGrowth(report, 0, test == "excluded" ? 1 : 0);
+            Check(serialized.SequenceEqual(originals.Select(m => EditorJsonUtility.ToJson(m))), "Source materials changed");
+            var a = first.sharedMaterial;
+            var b = next.sharedMaterial;
+            Check(a.mainTexture == b.mainTexture && (a.mainTexture == source) == retained &&
+                a.mainTextureScale == b.mainTextureScale && a.mainTextureOffset == b.mainTextureOffset &&
+                a.mainTextureScale == (retained ? Vector2.one : -Vector2.one), "Inconsistent shared rotation");
+            Check(report.TransformedUvMaterials == (retained ? 1 : 2 + (linked || test == "separate" ? 1 : 0)),
+                "Unexpected material count " + report.TransformedUvMaterials + " " + string.Join(", ", report.Notes));
+            if (!retained) Check(report.ReusedUvTextures == (linked ? 2 : 1), "Shared output not counted");
+            if (test == "shift") Check(report.ShiftedRotationGroups == 2, "Shift was not shared");
+            if (test == "work-cap") Check(report.TextureBudgetSkips == 1, "Combined work cap was bypassed");
+            if (linked) Check(b.GetTexture("_MainColorAdjustMask") == last.sharedMaterial.mainTexture &&
+                b.GetTexture("_MainColorAdjustMask") != mask, "Transitive mask was split");
+            if (independent != null) Check(independent.sharedMaterial.mainTexture != mask, "Unrelated group was lost");
+            if (test == "mixed") Check(a.GetTexture("_Main2ndTex") != mask, "Independent layer was lost");
         }
 
         private static void GrowthStages(string test)

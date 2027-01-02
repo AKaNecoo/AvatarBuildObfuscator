@@ -33,7 +33,7 @@ namespace AvatarTools.Obfuscation.Editor
             // mip count. Predict before staging any pixels. Reuses have no template
             // charge, but replacing the last original slot still frees its payload.
             internal bool TryPlan(string label, IEnumerable<(Material material, string property)> writes,
-                IEnumerable<Texture2D> newOutputs, out TextureGrowthPlan plan)
+                IEnumerable<Texture2D> newOutputs, out TextureGrowthPlan plan, Action deferExcess = null)
             {
                 plan = new TextureGrowthPlan(References, report);
                 try
@@ -63,6 +63,9 @@ namespace AvatarTools.Obfuscation.Editor
                 catch (OperationCanceledException) { throw; }
                 catch (Exception) { return Unknown(label); }
                 if (plan.NetBytes <= report.TextureGrowthLimitBytes) return true;
+                // A later profile might release the other references to this input.
+                // Defer only a known excess, never a failed reference or payload check.
+                if (deferExcess != null) { deferExcess(); return false; }
                 report.TextureGrowthSkips++;
                 report.Note("贴图净增量：" + label + " 处理后预计净增 " + plan.NetBytes + " 字节，超出上限，保留本组");
                 return false;
