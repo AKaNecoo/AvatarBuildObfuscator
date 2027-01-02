@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.5-beta.1 — 2027-01-02
+
+- Bake eligible second and third lilToon color layers together in shader order.
+
 ## 0.9.4 — 2027-01-02
 
 - Optionally cap net texture growth and rotate shared textures together. Keep desktop texture experiments off on Android and iOS.
