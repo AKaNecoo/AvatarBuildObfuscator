@@ -30,7 +30,8 @@ namespace AvatarTools.Obfuscation.Editor
         internal enum Profile { Saved, Quick, Daily, Mmd, Focus, Delivery }
 
         // Construct the preview and the edit from the same whitelist. Never store a profile
-        // or a preview on the avatar. Subtree modes, selections and consent stay local.
+        // or a preview on the avatar. Subtree modes, selections, consent and both
+        // texture budgets (including the growth limit switch) stay local.
         internal sealed class Plan
         {
             internal readonly List<string> Enable = new List<string>();

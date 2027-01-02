@@ -269,6 +269,12 @@ namespace AvatarTools.Obfuscation.Editor
                 {
                     Field("textureBudgetMiB");
                     Help("textureBudgetHelp", MessageType.Info);
+                    Field("limitTextureGrowth");
+                    if (Property("limitTextureGrowth").boolValue)
+                    {
+                        Field("textureGrowthMiB");
+                        Help("textureGrowthHelp", MessageType.Info);
+                    }
                 }
                 Field("limitTextureProtection");
                 if (Property("limitTextureProtection").boolValue)

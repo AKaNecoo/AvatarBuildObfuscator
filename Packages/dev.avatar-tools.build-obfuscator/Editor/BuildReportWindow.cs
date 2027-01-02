@@ -201,6 +201,14 @@ namespace AvatarTools.Obfuscation.Editor
                     "Rotation reuses / over-budget groups / rotation rollbacks", "回転結果の再利用・予算超過・回転の復元") +
                     ": " + report.ReusedUvTextures + " / " + report.TextureBudgetSkips + " / " + report.UvRollbacks;
             }
+            if (report.TextureGrowthLimited)
+            {
+                summary.text += "\n" + T("实验贴图净变化／上限", "Net texture change / limit during experiments",
+                    "実験によるテクスチャ増減量・上限") + ": " + report.TextureGrowthBytes.ToString("+#,0;-#,0;0") +
+                    " B / " + report.TextureGrowthLimitBytes / (1024 * 1024) + " MiB";
+                summary.text += "\n" + T("跳过组数（超净增量上限／无法计量）", "Groups skipped (growth limit / unknown cost)",
+                    "スキップしたグループ（純増量超過・計測不能）") + ": " + report.TextureGrowthSkips + " / " + report.TextureGrowthUnknownSkips;
+            }
             if (report.TransformedUvMaterials > 0)
             {
                 summary.text += "\n" + T("采样变换材质／贴图／GPU解码", "Sampling materials / textures / GPU decoded", "サンプリング変換マテリアル・テクスチャ・GPU読出し") + ": " +

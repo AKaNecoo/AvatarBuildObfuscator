@@ -24,8 +24,8 @@ namespace AvatarTools.Obfuscation.Editor
             { report.Note("UV 岛：需要 Windows D3D11 内置管线，无未知驱动、动态网格或未解析的材质动画"); return; }
 
             var streams = new HashSet<Mesh>(index.All.OfType<MeshRenderer>().Select(r => r.additionalVertexStreams));
-            Dictionary<Texture, int> references = null;
-            var layoutUsers = new Dictionary<Object, int>();
+            Dictionary<Texture, int> references = textureGrowth?.References;
+            var layoutUsers = textureGrowth?.LayoutUsers ?? new Dictionary<Object, int>();
             foreach (var material in inputs.Materials)
             {
                 var users = inputs.Users[material];
@@ -47,6 +47,7 @@ namespace AvatarTools.Obfuscation.Editor
                 IslandMeshLayout[] layouts;
                 Vector2[][] uv;
                 IslandMove move;
+                TextureGrowthPlan growth = null;
                 try
                 {
                     slots = IslandSlots(material);
@@ -65,6 +66,8 @@ namespace AvatarTools.Obfuscation.Editor
                         meshes.Any(m => !layoutUsers.TryGetValue(m, out int n) || n != index.ByMesh[m].Count())) continue;
                     if (textures.Any(t => !references.TryGetValue(t, out int count) || count != slots.Values.Count(s => s == t)))
                     { report.Note("UV 岛：贴图有其他引用，保留以免增加副本"); continue; }
+                    if (textureGrowth != null && !textureGrowth.TryPlan("UV 岛", slots.Keys.Select(p => (material, p)),
+                        textures, out growth)) continue;
                     layouts = meshes.Select(m => new IslandMeshLayout(m)).ToArray();
                     move = ChooseIslandMove(layouts, textures);
                     if (move == null) continue;
@@ -99,6 +102,7 @@ namespace AvatarTools.Obfuscation.Editor
                     report.Note("UV 岛：写入失败，已恢复网格和材质");
                     continue;
                 }
+                growth?.Commit(slots.Values.Select(t => staged[t]));
                 foreach (var pair in staged)
                 {
                     Own(pair.Value);

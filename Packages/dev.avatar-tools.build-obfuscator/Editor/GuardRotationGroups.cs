@@ -44,6 +44,10 @@ namespace AvatarTools.Obfuscation.Editor
             { report.Note("实验 UV：" + label + "包含未支持格式、非自有或未完整加载的流送贴图、MirrorOnce或非有限坐标，保留"); return false; }
             long additional = textures.Where(t => !cache.Outputs.ContainsKey(t)).Sum(TexturePayloadBytes);
             if (!FitsTextureBudget(additional, label)) return false;
+            TextureGrowthPlan growth = null;
+            if (textureGrowth != null && !textureGrowth.TryPlan(label,
+                plan.Where(s => s.Texture != null).Select(s => (s.Material, s.Property)),
+                textures.Where(t => !cache.Outputs.ContainsKey(t)), out growth)) return false;
             const string qualityReason = "BC7逐Mip画质阈值1/255未通过";
             foreach (var texture in textures)
                 if (!cache.Outputs.ContainsKey(texture) && cache.Rejected.TryGetValue(texture, out var version) && version == texture.updateCount)
@@ -107,6 +111,7 @@ namespace AvatarTools.Obfuscation.Editor
                 return false;
             }
             // Do not publish, register or charge any output until every slot and UV is valid.
+            growth?.Commit(plan.Where(s => s.Texture != null).Select(s => s.Replacement));
             foreach (var pair in pending)
             {
                 Own(pair.Value);

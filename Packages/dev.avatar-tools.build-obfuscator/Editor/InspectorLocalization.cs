@@ -97,6 +97,12 @@ namespace AvatarTools.Obfuscation.Editor
                 "三项贴图实验共用。按生成贴图的全部 Mip 计量，包括中间结果。超出预算时跳过当前组，后续小组仍可处理。此值不代表下载大小或实际显存。",
                 "All three texture experiments share this limit. It counts all mips of generated textures, including intermediate results. Groups that do not fit are skipped. Smaller groups can still run. Download size and GPU residency vary.",
                 "3つのテクスチャ実験で共有します。中間出力を含む全ミップの合計です。予算を超えるグループをスキップし、収まるグループは処理します。ダウンロードサイズや実際の VRAM 使用量とは異なります。" } },
+            { "limitTextureGrowth", new[] { "限制贴图净增量", "Limit net texture growth", "テクスチャの純増量を制限" } },
+            { "textureGrowthMiB", new[] { "净增量上限（MiB）", "Net growth limit (MiB)", "純増量の上限（MiB）" } },
+            { "textureGrowthHelp", new[] {
+                "构建时，逐组比较三项实验开始前后模型仍引用的贴图，按全部 Mip 去重计量。原图仍被引用时，新增副本计入增量。0 允许等量替换和减小。超限或无法计量的组会保留原样。生成贴图预算仍单独生效。",
+                "At build time each group is checked against the textures referenced before the three experiments. Each texture counts once with all mips. A copy adds cost if the source stays in use. Zero allows equal or smaller totals. Groups over the limit or with unknown costs are skipped. The generation budget still applies separately.",
+                "ビルド時に、3つの実験の開始前を基準にグループごとに判定します。参照中の各画像を全ミップ込みで1回だけ数え、元画像が残る場合は複製分も加算します。0 では同量以下の処理を許可します。上限超過または計測不能なグループは変更しません。生成予算も別途適用されます。" } },
             { "limitTextureProtection", new[] { "仅保护指定贴图范围", "Limit texture processing", "テクスチャ処理の範囲を限定" } },
             { "textureProtectionRenderers", new[] { "重点 Renderer", "Target renderers", "対象 Renderer" } },
             { "textureProtectionMaterials", new[] { "重点材质", "Target materials", "対象マテリアル" } },
