@@ -170,7 +170,7 @@ namespace AvatarTools.Obfuscation.Editor
             "，MMD 兼容网格 " + PreservedMmdRenderers +
             (PreservedMmdShapeNames + RenamedMmdShapeNames > 0 ? "（形变名保留 " + PreservedMmdShapeNames + " / 改名 " + RenamedMmdShapeNames + "）" : "") +
             "，顺序变化对象 " + ReorderedGameObjects + "，复制对象 " + CopiedObjects +
-            (BakedLayers > 0 ? "，静态图层合成 " + BakedLayers + "，独立引用已移除 " + DetachedLayers : "") +
+            (BakedLayers > 0 ? "，已合成图层槽 " + BakedLayers + "，不再引用的独立贴图 " + DetachedLayers : "") +
             (TextureGrowthLimited ? "，实验贴图净变化 " + TextureGrowthBytes + " 字节，上限 " +
                 TextureGrowthLimitBytes / (1024 * 1024) + " MiB，超限/无法计量跳过 " +
                 TextureGrowthSkips + "/" + TextureGrowthUnknownSkips : "") +

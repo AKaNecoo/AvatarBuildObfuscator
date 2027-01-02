@@ -20,13 +20,14 @@ namespace AvatarTools.Obfuscation.Validation
             Run("Static layer is absent from the serialized Windows bundle", () => LayerBundle(false));
             Run("Mixed resolution layer removed from Windows bundle", () => LayerBundle(true));
             Run("Both ordered layers absent and all composite mips intact in Windows bundle", () => LayerBundle(true, true));
+            Run("Two materials keep one composite and drop both original overlays", () => LayerBundle(true, true, true));
             Directory.CreateDirectory(Path.GetDirectoryName(output));
             var json = JsonUtility.ToJson(results, true);
             File.WriteAllText(output, json);
             return json;
         }
 
-        private static void LayerBundle(bool half, bool stack = false)
+        private static void LayerBundle(bool half, bool stack = false, bool shared = false)
         {
             if (EditorUserBuildSettings.activeBuildTarget != BuildTarget.StandaloneWindows64)
                 throw new InvalidOperationException("Requires Windows Standalone x64");
@@ -80,6 +81,21 @@ namespace AvatarTools.Obfuscation.Validation
                 AssetDatabase.CreateAsset(material, folder + "/Source.mat");
                 renderer.sharedMaterial = material;
                 marker.textureProtectionMaterials = new[] { material };
+                Material peer = null;
+                string peerBefore = null;
+                if (shared)
+                {
+                    peer = Track(new Material(material));
+                    AssetDatabase.CreateAsset(peer, folder + "/Peer.mat");
+                    var extra = new GameObject("Peer");
+                    extra.transform.SetParent(root.transform, false);
+                    extra.AddComponent<MeshFilter>().sharedMesh = mesh;
+                    extra.AddComponent<MeshRenderer>().sharedMaterial = peer;
+                    marker.textureProtectionMaterials = new[] { material, peer };
+                    marker.limitTextureGrowth = true;
+                    marker.textureGrowthMiB = 0;
+                    peerBefore = EditorJsonUtility.ToJson(peer);
+                }
                 string before = EditorJsonUtility.ToJson(material);
                 using (new OverrideTemporaryDirectoryScope(folder + "/Generated"))
                     AvatarProcessor.ProcessAvatar(root);
@@ -108,7 +124,17 @@ namespace AvatarTools.Obfuscation.Validation
                 Check(!ContainsPixels(bytes, original.Take(128).ToArray()), "Original layer bytes still in bundle");
                 if (stack) Check(!ContainsPixels(bytes, originalThird.Take(128).ToArray()), "Original third layer bytes still in bundle");
                 bundle = AssetBundle.LoadFromFile(path);
-                var loaded = bundle.LoadAsset<GameObject>(prefab).GetComponent<MeshRenderer>().sharedMaterial;
+                var avatar = bundle.LoadAsset<GameObject>(prefab);
+                var loaded = avatar.GetComponent<MeshRenderer>().sharedMaterial;
+                if (shared)
+                {
+                    var other = avatar.GetComponentsInChildren<MeshRenderer>(true).Single(r => r.gameObject != avatar).sharedMaterial;
+                    Check(other != loaded && other.mainTexture == loaded.mainTexture &&
+                        !other.GetTexture("_Main2ndTex") && !other.GetTexture("_Main3rdTex") &&
+                        other.GetFloat("_UseMain2ndTex") == 0 && other.GetFloat("_UseMain3rdTex") == 0,
+                        "Shared output was duplicated or lost");
+                    Check(EditorJsonUtility.ToJson(peer) == peerBefore, "Peer changed");
+                }
                 var main = (Texture2D)loaded.GetTexture("_MainTex");
                 Check(loaded.GetTexture("_Main2ndTex") == null && loaded.GetFloat("_UseMain2ndTex") == 0 &&
                     main != null && main.mipmapCount == basis.mipmapCount && main.format == basis.format &&

@@ -209,7 +209,7 @@ namespace AvatarTools.Obfuscation.Editor
                 summary.text += "\n" + T("原生贴图副本／文件导入副本", "Native / file-imported texture copies", "ネイティブ・ファイル経由のテクスチャ複製") +
                     ": " + report.NativeTextureCopies + " / " + report.ImportedTextureCopies;
             if (report.BakedLayers > 0)
-                summary.text += "\n" + T("静态图层合成／独立引用已移除", "Static layers baked / detached", "静的レイヤー統合・個別参照の解消") +
+                summary.text += "\n" + T("已合成图层槽／不再引用的独立贴图", "Layer slots baked / distinct textures detached", "統合したレイヤースロット数／参照がなくなったテクスチャ数") +
                     ": " + report.BakedLayers + " / " + report.DetachedLayers;
             if (report.ShapeHintHits + report.Bc7RejectionHits > 0)
                 summary.text += "\n" + T("缓存命中（形变／BC7）", "Cache hits (shapes / BC7)", "キャッシュヒット（シェイプ／BC7）") +

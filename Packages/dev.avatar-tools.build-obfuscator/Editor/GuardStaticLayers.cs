@@ -160,7 +160,7 @@ namespace AvatarTools.Obfuscation.Editor
             if (unknownDriver || inputs.UnresolvedMaterialCurve)
             { report.Note("静态图层：遇到未知驱动或未解析的材质动画，保留原图"); return; }
 
-            Dictionary<Texture, int> references = textureGrowth?.References;
+            var plans = new List<LayerPlan>();
             foreach (var material in inputs.Materials)
             {
                 var users = inputs.Users[material];
@@ -173,44 +173,29 @@ namespace AvatarTools.Obfuscation.Editor
                     r.HasPropertyBlock() || AmbiguousShapePath(r.transform) || inputs.Animated.ContainsKey(r.transform) || inputs.Swaps.Contains(r.transform)))
                 { report.Note("静态图层：共享使用者涉及排除、属性块、材质动画、替换或特殊渲染器"); continue; }
 
-                LayerPlan plan;
-                Texture2D output;
-                TextureGrowthPlan growth = null;
                 try
                 {
-                    if (!TryLayerPlan(material, second, third, out plan)) continue;
-                    if (!FitsTextureBudget(TexturePayloadBytes(plan.Target), plan.Label,
-                        TextureStageLimit - report.LayerTextureBytes)) continue;
-
-                    if (references == null)
-                    {
-                        references = new Dictionary<Texture, int>();
-                        BuildMetadataInspection.CollectDependencies(root, references);
-                    }
-                    bool Exclusive(Texture image) => references.TryGetValue(image, out int count) && count == 1;
-                    if (!Exclusive(plan.Basis) || plan.Layers.Any(layer => !Exclusive(layer.Texture)))
-                    { report.Note("静态图层：底图或图层还有独立引用，保留以免增加副本"); continue; }
-                    if (textureGrowth != null && !textureGrowth.TryPlan(plan.Label,
-                        plan.Writes, new[] { plan.Target }, out growth)) continue;
-                    output = BakeLayerPlan(plan);
+                    if (TryLayerPlan(material, second, third, out var plan)) plans.Add(plan);
                 }
                 catch (OperationCanceledException) { throw; }
                 catch (Exception ex)
-                { report.Note("静态图层：读取或逐 Mip 画质检查失败，保留原图 (" + ex.GetType().Name + ")"); continue; }
-
-                bool committed = false;
-                try
+                { report.Note("静态图层：输入校验失败，保留原图 (" + ex.GetType().Name + ")"); }
+            }
+            if (plans.Count > 0)
+            {
+                var references = textureGrowth?.References;
+                if (references == null)
                 {
-                    committed = CommitLayers(plan, output);
-                    if (!committed)
-                    { report.Note("静态图层：材质写入失败，已恢复原图"); continue; }
+                    references = new Dictionary<Texture, int>();
+                    try { BuildMetadataInspection.CollectDependencies(root, references); }
+                    catch (OperationCanceledException) { throw; }
+                    catch (Exception ex)
+                    {
+                        report.Note("静态图层：引用检查失败，保留原图 (" + ex.GetType().Name + ")");
+                        return;
+                    }
                 }
-                finally { if (!committed) Object.DestroyImmediate(output); }
-                growth?.Commit(new[] { output });
-                Own(output);
-                if (settings.RenameAssets) report.RenamedAssets++;
-                report.LayerTextureBytes += TexturePayloadBytes(output);
-                RecordBakedLayers(plan, output);
+                foreach (var batch in LayerBatches(plans)) BakeLayerBatch(batch, references);
             }
             if (report.BakedLayers == 0) report.Note("静态图层：未合成任何图层");
         }
@@ -279,10 +264,13 @@ namespace AvatarTools.Obfuscation.Editor
         {
             var textures = new HashSet<int>(dependencies.OfType<Texture>().Select(t => GetTextureIdentity(t).source));
             var materials = new HashSet<Material>(dependencies.OfType<Material>());
-            report.DetachedLayers = baked.Count(b => b.Material != null && materials.Contains(b.Material) &&
-                b.Material.HasProperty(b.Slot) && b.Material.GetTexture(b.Slot) == null &&
-                b.Material.HasProperty("_MainTex") && b.Material.GetTexture("_MainTex") is Texture texture &&
-                GetTextureIdentity(texture).source == b.Composite && !textures.Contains(b.Source));
+            // Several material slots can point at a single original overlay.
+            // Report one removal only if every expected replacement is intact.
+            report.DetachedLayers = baked.GroupBy(b => b.Source).Count(group =>
+                !textures.Contains(group.Key) && group.All(b => b.Material != null && materials.Contains(b.Material) &&
+                    b.Material.HasProperty(b.Slot) && b.Material.GetTexture(b.Slot) == null &&
+                    b.Material.HasProperty("_MainTex") && b.Material.GetTexture("_MainTex") is Texture texture &&
+                    GetTextureIdentity(texture).source == b.Composite));
         }
     }
 }

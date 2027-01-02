@@ -15,6 +15,7 @@ namespace AvatarTools.Obfuscation.Validation
         public static string RunStaticLayers(string output)
         {
             results = new Results();
+            SharedLayerCases();
             Run("Static layer: exact linear channel reuse", LayerChannelReuse);
             foreach (string test in new[] { "second", "third", "linear", "bilinear", "variable", "off", "none", "selected",
                 "outside", "shared", "all-users", "excluded", "mask", "blend", "two", "lighting", "offset", "animated",

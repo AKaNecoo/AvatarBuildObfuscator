@@ -285,6 +285,28 @@ namespace AvatarTools.Obfuscation.Validation
             Check(m.GetTexture("_MainTex") == basis && m.GetTexture("_Main2ndTex") == first &&
                 m.GetTexture("_Main3rdTex") == last && m.GetFloat("_UseMain2ndTex") == 1 &&
                 m.GetFloat("_UseMain3rdTex") == 1, "Layer rollback incomplete");
+
+            var other = Track(new Material(m));
+            var next = Activator.CreateInstance(planType, true);
+            Set(next, "Material", other);
+            Set(next, "Basis", basis);
+            Set(next, "Target", basis);
+            Set(next, "First", Layer("2nd", first));
+            Set(next, "Last", Layer("3rd", last));
+            var batch = (System.Collections.IList)Activator.CreateInstance(typeof(System.Collections.Generic.List<>)
+                .MakeGenericType(planType));
+            var outputs = (System.Collections.IDictionary)Activator.CreateInstance(typeof(System.Collections.Generic.Dictionary<,>)
+                .MakeGenericType(planType, typeof(Texture2D)));
+            batch.Add(plan);
+            batch.Add(next);
+            outputs.Add(plan, first);
+            outputs.Add(next, wrong);
+            var joint = processor.GetMethod("CommitLayerBatch", BindingFlags.NonPublic | BindingFlags.Static);
+            Check(!(bool)joint.Invoke(null, new object[] { batch, outputs }), "Invalid batch committed");
+            foreach (var item in new[] { m, other })
+                Check(item.GetTexture("_MainTex") == basis && item.GetTexture("_Main2ndTex") == first &&
+                    item.GetTexture("_Main3rdTex") == last && item.GetFloat("_UseMain2ndTex") == 1 &&
+                    item.GetFloat("_UseMain3rdTex") == 1, "Another material was left partially baked");
         }
     }
 }
