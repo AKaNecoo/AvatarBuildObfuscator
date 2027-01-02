@@ -73,6 +73,14 @@ namespace AvatarTools.Obfuscation.Validation
             Run("Hidden shape replay restores original weights", () => ComparePeak("shape"));
             Run("Hierarchy audit records the rule that protected each path", HierarchyAudit);
             Run("Humanoid fallback identifies skinning and skeleton paths", HumanoidFallbackAudit);
+            Run("Diagnosis 01 - symptom options exclude identity and disabled operations", DiagnosisPlans);
+            Run("Diagnosis 02 - no enabled options skips both comparisons", DiagnosisDisabled);
+            Run("Diagnosis 03 - live source and invalid selection are rejected for overrides", DiagnosisSourceGuard);
+            Run("Diagnosis 04 - two NDMF comparisons isolate MMD settings and reports", DiagnosisMmd);
+            Run("Diagnosis 05 - NDMF skin trial changes actual palette work on copies only", DiagnosisSkin);
+            Run("Diagnosis 06 - unresolved NDMF baseline bindings stay separate", DiagnosisBindings);
+            Run("Diagnosis 07 - missing evidence and coverage changes prevent attribution", DiagnosisEvidence);
+            Run("Diagnosis 08 - diagnosis controls and results in three languages", DiagnosisPanel);
             Directory.CreateDirectory(Path.GetDirectoryName(output));
             File.WriteAllText(output, JsonUtility.ToJson(results, true)); return JsonUtility.ToJson(results, true);
         }

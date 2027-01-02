@@ -191,14 +191,20 @@ namespace AvatarTools.Obfuscation.Editor
         public BuildComparisonResult Run(GameObject source, ProtectionMode? mode = null)
             => Run(source, mode, true);
 
-        public BuildComparisonResult Run(GameObject source, ProtectionMode? mode, bool samplePoses)
+        private static void ValidateSource(GameObject source)
         {
-            if (active != null || copies.Count != 0) throw new InvalidOperationException("A comparison is already running or completed.");
+            if (active != null) throw new InvalidOperationException("A comparison is already running.");
             if (source == null || !source.scene.IsValid() || PrefabUtility.IsPartOfPrefabAsset(source) || source.GetComponent<VRCAvatarDescriptor>() == null ||
                 source.GetComponent<AvatarBuildObfuscator>() == null || !source.GetComponent<AvatarBuildObfuscator>().enabled)
                 throw new InvalidOperationException("Select a scene avatar root with an enabled Avatar Build Obfuscator.");
             if (EditorApplication.isCompiling || EditorApplication.isUpdating || EditorApplication.isPlayingOrWillChangePlaymode)
                 throw new InvalidOperationException("Wait for the Editor to become idle in Edit mode.");
+        }
+
+        public BuildComparisonResult Run(GameObject source, ProtectionMode? mode, bool samplePoses)
+        {
+            if (copies.Count != 0) throw new InvalidOperationException("This comparison is already completed.");
+            ValidateSource(source);
             Result = new BuildComparisonResult { createdUtc = DateTime.UtcNow.ToString("o"), status = "running", mode = (mode ?? source.GetComponent<AvatarBuildObfuscator>().mode).ToString() };
             Result.poseSamplingEnabled = samplePoses;
             var sourceMemory = Memory(source);
@@ -226,11 +232,13 @@ namespace AvatarTools.Obfuscation.Editor
                     {
                         EditorUtility.DisplayProgressBar("Avatar Build Obfuscator", i == 0 ? "Building baseline copy…" : "Building obfuscated copy…", i * .4f);
                         var copy = Object.Instantiate(source); copies.Add(copy);
-                        SceneManager.MoveGameObjectToScene(copy, scene);
+                        try { SceneManager.MoveGameObjectToScene(copy, scene); }
+                        catch { Object.DestroyImmediate(copy); throw; }
                         copy.name = source.name; copy.SetActive(true);
                         foreach (var t in copy.GetComponentsInChildren<Transform>(true))
                             if (PrefabUtility.IsAnyPrefabInstanceRoot(t.gameObject)) PrefabUtility.UnpackPrefabInstance(t.gameObject, PrefabUnpackMode.Completely, InteractionMode.AutomatedAction);
                         if (i == 0) foreach (var marker in copy.GetComponentsInChildren<AvatarBuildObfuscator>(true)) Object.DestroyImmediate(marker);
+                        else if (diagnostic != null) ConfigureDiagnosticCopy(copy);
                         else if (mode.HasValue) copy.GetComponent<AvatarBuildObfuscator>().mode = mode.Value;
                         capture = null;
                         var outputFolder = Result.inMemoryOnly ? null : generatedPath + "/" + i;
@@ -238,6 +246,11 @@ namespace AvatarTools.Obfuscation.Editor
                         if (!CaptureComplete(copy)) throw new InvalidOperationException("Renderer capture is incomplete after preprocessing.");
                         sites.Add(capture);
                         CheckBindings(copy);
+                        if (diagnostic != null && i == 0)
+                        {
+                            diagnostic.baselineBindings = diagnostic.bindings;
+                            diagnostic.baselineMissing = Result.missingBindings;
+                        }
                         copy.SetActive(false);
                     }
                     CompareGeometry();
@@ -265,11 +278,16 @@ namespace AvatarTools.Obfuscation.Editor
                 catch (Exception e) { Problem("source", "Source verification incomplete: " + e.Message); }
                 if (!Result.sourceMemoryUnchanged || !Result.sourceFilesUnchanged)
                 { Problem("source", "Source memory or saved dependency files changed during the check. No automatic restore was attempted."); Result.status = "source-change-detected"; }
-                var folder = Path.Combine(Path.GetDirectoryName(Application.dataPath), "Library/AvatarBuildObfuscator/Diagnostics");
-                Directory.CreateDirectory(folder);
-                File.WriteAllText(Path.Combine(folder, "latest.json"), JsonUtility.ToJson(Result, true));
+                if (diagnostic == null) SaveComparison("latest.json", Result);
             }
             return Result;
+        }
+
+        private static void SaveComparison(string filename, object report)
+        {
+            var folder = Path.Combine(Path.GetDirectoryName(Application.dataPath), "Library/AvatarBuildObfuscator/Diagnostics");
+            Directory.CreateDirectory(folder);
+            File.WriteAllText(Path.Combine(folder, filename), JsonUtility.ToJson(report, true));
         }
 
         private static string Memory(GameObject source) => string.Join("\n", source.GetComponentsInChildren<Component>(true).Where(c => c != null)
@@ -337,14 +355,15 @@ namespace AvatarTools.Obfuscation.Editor
                 for (int i = 0; i < mask.transformCount; i++)
                 {
                     string path = mask.GetTransformPath(i);
-                    if (!string.IsNullOrEmpty(path) && copy.transform.Find(path) == null &&
-                        !animators.Any(a => a.transform.Find(path) != null))
+                    if (string.IsNullOrEmpty(path)) continue;
+                    if (copy.transform.Find(path) == null && !animators.Any(a => a.transform.Find(path) != null))
                     {
                         if (musclesOnly && !mask.GetTransformActive(i) && path == template.GetTransformPath(i))
                         { Result.sdkMaskPlaceholders++; continue; }
                         Result.missingBindings++;
                         Problem("binding", "Unresolved AvatarMask path: " + mask.name + " / " + path);
                     }
+                    if (diagnostic != null) diagnostic.bindings++;
                 }
             }
             foreach (var clip in dependencies.OfType<AnimationClip>().Distinct())
@@ -359,6 +378,7 @@ namespace AvatarTools.Obfuscation.Editor
                     if (IsDurationPlaceholder(clip, binding)) { Result.knownDurationPlaceholders++; continue; }
                     foreach (var owner in roots)
                     {
+                        if (diagnostic != null) diagnostic.bindings++;
                         var target = AnimationUtility.GetAnimatedObject(owner, binding);
                         if (target != null && (!GuardProcessor.IsShapeBinding(binding) ||
                             target is SkinnedMeshRenderer skin && skin.sharedMesh != null &&

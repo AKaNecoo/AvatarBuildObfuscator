@@ -61,6 +61,7 @@ namespace AvatarTools.Obfuscation.Editor
                         using (context.OpenSerializationScope())
                         {
                             state.Report = processor.Run();
+                            BuildComparison.RecordDiagnosticPass(context.AvatarRootObject, state.Report);
                         }
                         Debug.Log("[Avatar Build Obfuscator] " + state.Report.Summary, context.AvatarRootObject);
                         foreach (var note in state.Report.Notes)
