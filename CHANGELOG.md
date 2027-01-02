@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.5-beta.5 — 2027-01-02
+
+- Use up to six repeat layouts on eligible main maps and nine on independent secondary layers.
+
 ## 0.9.5-beta.4 — 2027-01-02
 
 - Swap smaller UV island regions together with their masks.
