@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.5-beta.4 — 2027-01-02
+
+- Swap smaller UV island regions together with their masks.
+
 ## 0.9.5-beta.3 — 2027-01-02
 
 - Support Poiyomi Toon 10.0.33 and selected lighting curves in texture rotation.

@@ -1,11 +1,11 @@
 ## 中文
 
-- 贴图旋转支持 Poiyomi Toon 10.0.33 和部分光照动画。
+- UV 岛换位新增局部小区域交换，关联遮罩同步处理。
 
 ## English
 
-- Support Poiyomi Toon 10.0.33 and selected lighting curves in texture rotation.
+- Swap smaller UV island regions together with their masks.
 
 ## 日本語
 
-- テクスチャ回転が Poiyomi Toon 10.0.33 と一部の明るさアニメーションに対応しました。
+- UV アイランドと関連マスクを小さな領域単位で入れ替えられるようになりました。
