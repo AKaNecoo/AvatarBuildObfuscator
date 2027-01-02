@@ -54,6 +54,8 @@ VRChat Avatar 构建时混淆工具，自动处理 NDMF 构建副本，不覆盖
 
 **生成贴图预算** 由三项贴图实验共用，默认 256 MiB，可调至 1–256 MiB。相同输入的旋转结果可跨材质复用。超出预算时只跳过当前组。预算包含中间贴图及各级 Mip，实际下载大小和显存占用请另行检查。
 
+**限制贴图净增量**默认关闭。开启后可设 0–256 MiB，初始值 32 MiB。设为 0 时，仅允许贴图实验后仍被引用的贴图总量估算不增加。原图还有其他引用时仍计入。
+
 **仅保护指定贴图范围** 适用于图层合成、UV 岛换位和旋转。可选材质或 Renderer。共享材质需直接指定，或选中全部使用者。列表为空时跳过处理。
 
 **本地构建缓存**默认开启。重复构建时，ABO 会复查大型网格中已知有变化的顶点，并跳过相同 BC7 贴图已确认会超出画质容差的重压缩。可在组件中按工程关闭或清空缓存。
@@ -123,6 +125,8 @@ Both modes preserve the shape table when animation addresses weights by index. N
 
 **Texture budget** is shared by the three texture experiments (1–256 MiB, default 256). Materials can reuse a rotation of the same input. Groups that exceed the remaining budget are skipped. The budget includes intermediate textures and all mip levels. Check download size and GPU memory separately.
 
+**Limit net texture growth** defaults off. Choose 0–256 MiB (initial value 32). At zero, texture experiments may not increase the estimated total of referenced textures. Originals still in use count toward the total.
+
 **Limit texture processing** covers layer baking, UV island shifts and rotation. List a material or all renderers using it. Empty lists select nothing.
 
 **Local build cache** is on by default. On repeat builds, ABO rechecks known nonzero vertices on large meshes and skips BC7 recompression when the same input previously failed the quality check. Disable or clear the cache for this project in the component.
@@ -191,6 +195,8 @@ VRChat アバターのビルド時難読化ツールです。NDMF がコピー�
 **UV アイランドの移動**と**UV・テクスチャ回転**は実験機能で、初期設定では無効です。Windows D3D11 では、対応する lilToon 2.4.1 と組み込み Unlit のメッシュ UV と画像を先に移動します。局所移動では上下・左右の半分を先に試し、次に中央半分または端の4分の1を試します。両方を有効にすると、条件を満たす lilToon の繰り返し画像（メインカラー、第2・第3レイヤー）を回転時に縦・横または両方向に半タイルずらせます。共有画像では各グループの設定に互換性が必要です。処理件数はビルドレポートで確認できます。
 
 **生成テクスチャ予算** は3つのテクスチャ実験で共有します（1～256 MiB、既定値 256）。同じ入力の回転結果はマテリアル間で再利用します。予算を超えたグループのみスキップします。中間出力と全ミップを含むため、ダウンロードサイズと実際の VRAM 使用量は別途ご確認ください。
+
+**テクスチャの純増量を制限** は既定で無効です。0～256 MiB（初期値 32）で指定します。0 では処理後も参照されるテクスチャの推定合計が増える変更を見送ります。元画像が使われていれば合計に含めます。
 
 **テクスチャ処理の範囲を限定** はレイヤー統合、UV アイランドの移動、回転に適用されます。マテリアルを直接指定するか、それを使うすべての Renderer を選択します。両リストが空の場合は処理しません。
 

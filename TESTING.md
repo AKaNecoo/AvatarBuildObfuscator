@@ -1,5 +1,9 @@
 # Testing and validation
 
+## 0.9.4-beta.1
+
+The unpacked VPM candidate passed 353 tests in Linear (7 suites per color space) in Unity 6000.0.67f1 on Windows x64 with Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. Unity 2022.3.22f1 with Avatar SDK 3.10.7 passed 291 checks targeting Win64. Tests cover retained and detached inputs, shared outputs, zero and exact limits, references from other assets, grouped changes, local presets and interactions between the three texture passes.
+
 ## 0.9.3
 
 The release uses the code, defaults, shaders and asset GUIDs tested in [0.9.3-beta.10](#093-beta10). Only the package version and release URLs changed. A basic VRChat client smoke test was reported before promotion. Coverage of individual worlds, devices and features was not established.
