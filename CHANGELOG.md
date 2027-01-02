@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.3 — 2027-01-02
+
+- Extend synchronized and proportional BlendShape merging, remove cancelling groups when clip timing is preserved and optionally bake constant animation values.
+- Add opt-in rigid and skinned accessory merging, bone table compaction, Animator graph reordering and deeper processing for explicitly selected accessory shapes.
+- Preserve index-driven shapes and protect MMD paths. New experiments default off. See [testing and limits](TESTING.md#093).
+
 ## 0.9.3-beta.10 — 2027-01-02
 
 - Preserve index-driven shape tables, keep structure experiments off for older presets and show Animator reorder counts.

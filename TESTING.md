@@ -1,5 +1,9 @@
 # Testing and validation
 
+## 0.9.3
+
+The release uses the code, defaults, shaders and asset GUIDs tested in [0.9.3-beta.10](#093-beta10). Only the package version and release URLs changed. A basic VRChat client smoke test was reported before promotion. Coverage of individual worlds, devices and features was not established.
+
 ## 0.9.3-beta.10
 
 The unpacked VPM candidate passed 1070 tests in Gamma and 1070 tests in Linear (28 suites per color space) in Unity 6000.0.67f1 on Windows x64 with Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. The full suite includes indexed animation on shared mesh users, structure switch defaults and migrations, synchronized shape cancellation, constant baking, accessory comparisons, sparse skinning, controller playback and MMD path protection. The 2022.3 check is a reference compile only.
@@ -20,7 +24,7 @@ One authorized Windows avatar was built locally with SDK Test callbacks. Both co
 | Local build time | 181.96 s | 183.68 s |
 | Local bundle | 90.338 MiB | 90.352 MiB |
 
-The machine had concurrent graphics workloads, and the candidate enabled additional features. These figures describe the sampled builds only. The local timings exclude network transfer, editor startup and post-build sampling. VRChat client checks are still pending.
+The machine had concurrent graphics workloads, and the candidate enabled additional features. These figures describe the sampled builds only. The local timings exclude network transfer, editor startup and post-build sampling. See the [0.9.3 release entry](#093) for the separate client check.
 
 ## 0.9.3-beta.9
 
