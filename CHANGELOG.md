@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.4-beta.2 — 2027-01-02
+
+- Respect the target platform when copying textures and skip desktop texture experiments on Android and iOS.
+
 ## 0.9.4-beta.1 — 2027-01-02
 
 - Optionally limit net texture growth across layer baking, island moves and rotation.
