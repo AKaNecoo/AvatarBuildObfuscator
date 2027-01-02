@@ -230,7 +230,9 @@ namespace AvatarTools.Obfuscation.Editor
                 {
                     for (int i = 0; i < 2; i++)
                     {
-                        EditorUtility.DisplayProgressBar("Avatar Build Obfuscator", i == 0 ? "Building baseline copy…" : "Building obfuscated copy…", i * .4f);
+                        if (CancelDiagnosis()) return Result;
+                        if (requestCancellation == null)
+                            EditorUtility.DisplayProgressBar("Avatar Build Obfuscator", i == 0 ? "Building baseline copy…" : "Building obfuscated copy…", i * .4f);
                         var copy = Object.Instantiate(source); copies.Add(copy);
                         try { SceneManager.MoveGameObjectToScene(copy, scene); }
                         catch { Object.DestroyImmediate(copy); throw; }
@@ -252,7 +254,9 @@ namespace AvatarTools.Obfuscation.Editor
                             diagnostic.baselineMissing = Result.missingBindings;
                         }
                         copy.SetActive(false);
+                        if (diagnostic != null) diagnostic.completedBuilds++;
                     }
+                    if (CancelDiagnosis()) return Result;
                     CompareGeometry();
                 }
                 bool incomplete = Result.geometrySamples == 0 || Result.rigStatus == Skipped ||

@@ -81,6 +81,8 @@ namespace AvatarTools.Obfuscation.Validation
             Run("Diagnosis 06 - unresolved NDMF baseline bindings stay separate", DiagnosisBindings);
             Run("Diagnosis 07 - missing evidence and coverage changes prevent attribution", DiagnosisEvidence);
             Run("Diagnosis 08 - diagnosis controls and results in three languages", DiagnosisPanel);
+            Run("Diagnosis 09 - cancellation before, between and after builds releases copies", DiagnosisCancel);
+            Run("Diagnosis 10 - cancellation cannot hide a source change", DiagnosisCancelSource);
             Directory.CreateDirectory(Path.GetDirectoryName(output));
             File.WriteAllText(output, JsonUtility.ToJson(results, true)); return JsonUtility.ToJson(results, true);
         }

@@ -187,6 +187,65 @@ namespace AvatarTools.Obfuscation.Validation
             Check(Status() == "no-count-change", "Unchanged operations were attributed to a toggle.");
         }
 
+        private static CompatibilityDiagnosis WithDiagnosticProgress(GameObject root, Func<int, bool> cancel)
+        {
+            var method = typeof(BuildComparison).GetMethod("DiagnoseWithProgress", BindingFlags.NonPublic | BindingFlags.Static);
+            return (CompatibilityDiagnosis)method.Invoke(null, new object[] { root, CompatibilitySymptom.Mmd, false, cancel });
+        }
+
+        private static void DiagnosisCancel()
+        {
+            var root = Root();
+            root.name = "ABO_Diagnosis_CancelFixture";
+            root.AddComponent<VRCAvatarDescriptor>();
+            var marker = root.GetComponent<AvatarBuildObfuscator>();
+            marker.allowMmdObfuscation = marker.renameMmdObjectNames = true;
+            marker.freezeUnusedBlendShapes = false;
+            var mesh = Mesh("blink");
+            var renderer = Renderer(root, "Body", mesh);
+            Controller(root, Clip("Body", "blink"));
+            var before = EditorJsonUtility.ToJson(marker);
+            var folder = Path.Combine(Path.GetDirectoryName(Application.dataPath), "Library/AvatarBuildObfuscator/Diagnostics");
+            string Latest(string directory)
+            {
+                var path = Path.Combine(directory, "latest.json");
+                return File.Exists(path) ? File.ReadAllText(path) : null;
+            }
+            string previous = Latest(folder), audit = Latest(BuildMetadataInspection.ReportsFolder);
+            foreach (int stop in new[] { 0, 1, 2, 3, 4 })
+            {
+                var report = WithDiagnosticProgress(root, completed => completed == stop);
+                Check(report.status == "cancelled" && report.rounds.Count == (stop <= 2 ? 1 : 2) &&
+                    report.rounds.Sum(r => r.completedBuilds) == stop &&
+                    report.rounds.Last().result.status == "cancelled" &&
+                    report.rounds.All(r => r.result.sourceFilesUnchanged && r.result.sourceMemoryUnchanged),
+                    JsonUtility.ToJson(report));
+                var saved = JsonUtility.FromJson<CompatibilityDiagnosis>(File.ReadAllText(Path.Combine(folder, "diagnosis.json")));
+                Check(saved.status == "cancelled" && saved.rounds.Sum(r => r.completedBuilds) == stop &&
+                    previous == Latest(folder) && audit == Latest(BuildMetadataInspection.ReportsFolder),
+                    "A cancellation overwrote the wrong report or kept an old diagnosis.");
+                Check(EditorJsonUtility.ToJson(marker) == before && mesh != null && renderer.sharedMesh == mesh &&
+                    !EditorUtility.IsPersistent(mesh) && Resources.FindObjectsOfTypeAll<VRCAvatarDescriptor>()
+                        .Count(d => d.gameObject.name == root.name) == 1, "A cancelled iteration left a copy or changed the source.");
+            }
+        }
+
+        private static void DiagnosisCancelSource()
+        {
+            var root = Root();
+            root.AddComponent<VRCAvatarDescriptor>();
+            var marker = root.GetComponent<AvatarBuildObfuscator>();
+            marker.allowMmdObfuscation = true;
+            var report = WithDiagnosticProgress(root, completed =>
+            {
+                marker.allowMmdObfuscation = false; // Simulate an outside change to the test fixture.
+                return true;
+            });
+            Check(report.status == "source-change-detected" && report.rounds.Count == 1 &&
+                !report.rounds[0].result.sourceMemoryUnchanged && report.rounds[0].completedBuilds == 0 &&
+                !marker.allowMmdObfuscation, "Cancellation hid or reverted an external change.");
+        }
+
         private static void DiagnosisPanel()
         {
             var window = Track(ScriptableObject.CreateInstance<BuildComparisonWindow>());
@@ -210,6 +269,11 @@ namespace AvatarTools.Obfuscation.Validation
                 var panel = window.rootVisualElement.Q<ScrollView>("diagnosis-results");
                 Check(status.text.Contains("MMD") && !status.enableRichText && panel.contentContainer.childCount >= 2,
                     "Missing localized diagnosis or next step.");
+                var cancelled = new CompatibilityDiagnosis { status = "cancelled", options = Array.Empty<string>() };
+                cancelled.rounds.Add(new CompatibilityDiagnosis.Round { completedBuilds = 1, result = new BuildComparisonResult() });
+                typeof(BuildComparisonWindow).GetMethod("ShowDiagnosis", flags)
+                    .Invoke(window, new object[] { CompatibilitySymptom.Mmd, cancelled });
+                Check(panel.Query<Label>().ToList().Any(x => x.text.Contains("1/4")), "Missing cancellation progress.");
             }
         }
     }

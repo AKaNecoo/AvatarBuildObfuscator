@@ -43,7 +43,7 @@ namespace AvatarTools.Obfuscation.Editor
                 ScheduleCheck(() =>
                 {
                     ClearSession();
-                    try { ShowDiagnosis(symptom, BuildComparison.Diagnose(source, symptom, samplePoses)); }
+                    try { ShowDiagnosis(symptom, BuildComparison.DiagnoseWithProgress(source, symptom, samplePoses, DiagnosticProgress)); }
                     catch (Exception e)
                     {
                         status.text = T("未完成排查", "Diagnosis incomplete", "切り分け未完了") + " · " + e.Message;
@@ -59,6 +59,15 @@ namespace AvatarTools.Obfuscation.Editor
             };
             controls.Add(diagnose);
             root.Add(controls);
+        }
+
+        private bool DiagnosticProgress(int completed)
+        {
+            if (Application.isBatchMode) return false;
+            string label = T($"按症状排查 · 已构建 {completed}/4。当前构建结束后可停止。",
+                $"Diagnosis · {completed}/4 builds complete. Cancellation takes effect between builds.",
+                $"切り分け · {completed}/4 回完了。進行中のビルドが終わると停止します。");
+            return UnityEditor.EditorUtility.DisplayCancelableProgressBar("Avatar Build Obfuscator", label, completed / 4f);
         }
 
         private string SymptomName(CompatibilitySymptom symptom)
@@ -104,6 +113,7 @@ namespace AvatarTools.Obfuscation.Editor
         {
             switch (code)
             {
+                case "cancelled": return T("已取消排查，未给出结论。", "Diagnosis cancelled. No conclusion drawn.", "切り分けをキャンセルしました。判定は行っていません。");
                 case "no-enabled-options": return T("相关选项都已关闭，未构建。", "All related options are off. No builds ran.", "関連設定はすべてオフのため、ビルドしていません。");
                 case "source-change-detected": return T("源数据有变化或核对未完成，已停止。请检查源对象和文件，未自动还原。",
                     "Stopped after a source change or incomplete verification. Review the source objects and files. Nothing was automatically restored.",
@@ -130,12 +140,20 @@ namespace AvatarTools.Obfuscation.Editor
                 diagnosisView.Add(label);
             }
 
-            bool stopped = report.status == "failed" || report.status == "source-change-detected";
+            bool cancelled = report.status == "cancelled";
+            bool stopped = cancelled || report.status == "failed" || report.status == "source-change-detected";
+            if (cancelled)
+            {
+                int completed = report.rounds.Sum(round => round.completedBuilds);
+                Note(T($"已完成 {completed}/4 次构建，已清理临时副本。",
+                    $"{completed}/4 builds completed. Temporary copies cleared.",
+                    $"{completed}/4 回のビルドが完了し、一時コピーを削除しました。"));
+            }
             if (report.options.Length != 0)
                 Note(T("试验组计划关闭", "Options selected for the trial", "試験側でオフにする項目") + " · " +
                     string.Join(" / ", report.options.Select(key => InspectorLocalization.Text(key, language))));
             if (!stopped) Note(Suggestion(symptom));
-            if (report.rounds.Count > 0)
+            if (report.rounds.Count > 0 && !stopped)
                 Note(T("两轮均与各自的无 ABO 副本比对。两轮副本都关闭每次随机化和审计输出，试验组再一起关闭所列选项。数量相同也可能涉及不同对象。未应用到源模型。",
                     "Each round has its own baseline without ABO. Both ABO copies skip randomization and audit output. The trial also disables the listed options together. Equal counts can cover different objects. No settings were applied to the source.",
                     "各回で ABO なしのコピーと比較します。両方でランダム化と監査出力をオフにし、試験側では上記項目もまとめてオフにします。同じ件数でも対象が異なる場合があります。元の設定には適用しません。"));

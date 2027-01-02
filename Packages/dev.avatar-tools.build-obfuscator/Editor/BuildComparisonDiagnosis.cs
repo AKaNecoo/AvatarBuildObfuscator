@@ -27,7 +27,7 @@ namespace AvatarTools.Obfuscation.Editor
         {
             public BuildComparisonResult result;
             public bool trial;
-            public int bindings, baselineBindings, baselineMissing, relevantIssues;
+            public int completedBuilds, bindings, baselineBindings, baselineMissing, relevantIssues;
             public int changedPixels = -1;
             public List<Operation> operations = new List<Operation>();
         }
@@ -43,6 +43,17 @@ namespace AvatarTools.Obfuscation.Editor
         private CompatibilityDiagnosis.Round diagnostic;
         private CompatibilitySymptom diagnosticSymptom;
         private string[] diagnosticOptions;
+        private Func<int, bool> requestCancellation;
+
+        // A running NDMF pass must unwind normally. Only poll between whole builds
+        // and before sampling, while the normal source checks and disposal still apply.
+        private bool CancelDiagnosis()
+        {
+            if (requestCancellation == null ||
+                !requestCancellation((diagnostic.trial ? 2 : 0) + diagnostic.completedBuilds)) return false;
+            Result.status = "cancelled";
+            return true;
+        }
 
         // Keep the source read-only. Neither presets, identity, consent, budgets nor
         // object selections belong in a trial. The returned list owns no live references.
@@ -149,6 +160,10 @@ namespace AvatarTools.Obfuscation.Editor
         }
 
         public static CompatibilityDiagnosis Diagnose(GameObject source, CompatibilitySymptom symptom, bool samplePoses = true)
+            => DiagnoseWithProgress(source, symptom, samplePoses, null);
+
+        internal static CompatibilityDiagnosis DiagnoseWithProgress(GameObject source, CompatibilitySymptom symptom,
+            bool samplePoses, Func<int, bool> cancel)
         {
             ValidateSource(source);
             var report = new CompatibilityDiagnosis
@@ -167,13 +182,18 @@ namespace AvatarTools.Obfuscation.Editor
                         var round = new CompatibilityDiagnosis.Round { trial = i == 1 };
                         // Destroy both copies, temporary assets and preview scene before the next round.
                         using (var session = new BuildComparison
-                            { diagnostic = round, diagnosticSymptom = symptom, diagnosticOptions = report.options })
+                        {
+                            diagnostic = round, diagnosticSymptom = symptom,
+                            diagnosticOptions = report.options, requestCancellation = cancel
+                        })
                         {
                             round.result = session.Run(source, null, samplePoses);
                             report.rounds.Add(round);
-                            round.relevantIssues = RelevantIssues(symptom, round);
-                            if (symptom == CompatibilitySymptom.MaterialsOrUv && Usable(round))
-                                session.MeasureDiagnosticPreview();
+                            if (Usable(round))
+                            {
+                                round.relevantIssues = RelevantIssues(symptom, round);
+                                if (symptom == CompatibilitySymptom.MaterialsOrUv) session.MeasureDiagnosticPreview();
+                            }
                         }
                         if (source == null || dirty != source.scene.isDirty || memory != Memory(source) ||
                             !round.result.sourceFilesUnchanged || !round.result.sourceMemoryUnchanged)
@@ -183,7 +203,7 @@ namespace AvatarTools.Obfuscation.Editor
                         }
                         if (!Usable(round))
                         {
-                            report.status = "failed";
+                            report.status = round.result.status == "cancelled" ? "cancelled" : "failed";
                             break;
                         }
                         if (i == 1) report.status = Interpret(symptom, report.rounds[0], round);
@@ -208,7 +228,8 @@ namespace AvatarTools.Obfuscation.Editor
 
         private static bool Usable(CompatibilityDiagnosis.Round round) => round.operations.Count != 0 &&
             round.result.sourceMemoryUnchanged && round.result.sourceFilesUnchanged &&
-            round.result.status != "failed" && !round.result.issues.Any(issue => issue.category == "other");
+            round.result.status != "failed" && round.result.status != "cancelled" &&
+            !round.result.issues.Any(issue => issue.category == "other");
 
         private static int RelevantIssues(CompatibilitySymptom symptom, CompatibilityDiagnosis.Round round)
         {
