@@ -108,9 +108,9 @@ namespace AvatarTools.Obfuscation.Editor
             { "experiments", new[] { "实验功能（默认关闭）", "Experimental features (off by default)", "実験的な機能（既定で無効）" } },
             { "bakeStaticLayers", new[] { "合成静态图层（实验）", "Bake static layers (experimental)", "静的レイヤーを統合（実験）" } },
             { "staticLayerHelp", new[] {
-                "将符合条件的 lilToon 第二或第三主色图层合并到底图。可能增加构建时间。动画、特殊混合、共享贴图或画质检查未通过时保留原图。建议先指定保护范围。",
-                "Bake an eligible second or third lilToon color layer into the base texture. This can add build time. Animation, special blending, shared textures and failed quality checks keep the inputs. Select a small scope first.",
-                "対応する lilToon のメインカラー第2層または第3層をベース画像に統合します。処理時間が増える場合があります。アニメーション、特殊合成、共有画像、画質検査に通らない場合は元の画像を維持します。まず範囲を限定してください。" } },
+                "按顺序将符合条件的 lilToon 第二、第三主色图层合入底图。第三层独立滚动时可只合成第二层。遇到材质动画、特殊混合、共享贴图或画质检查失败时保留原图。可能增加构建时间，建议先指定保护范围。",
+                "Bake eligible second and third lilToon color layers into the base texture in order. An independently scrolling third layer can stay active above a baked second layer. Material animation, special blending, shared textures and failed quality checks keep the inputs. This can add build time. Select a small scope first.",
+                "対応する lilToon のメインカラー第2層、第3層を順番にベース画像に統合します。第3層が独立してスクロールする場合は第2層のみ統合できます。マテリアルのアニメーション、特殊合成、共有画像、画質検査に通らない場合は元の画像を維持します。処理時間が増える場合があるため、まず範囲を限定してください。" } },
             { "mobileTextureHelp", new[] {
                 "{0} 使用轻量贴图处理。构建时跳过旋转、UV 岛换位和图层合成，保留当前选项。资源改名仅使用通过检查的副本。请在目标设备上确认画面。",
                 "{0} uses lightweight texture handling. Rotation, UV island shifts and layer baking are skipped. Your settings are kept. Only verified texture copies can be renamed. Check the result on the target device.",

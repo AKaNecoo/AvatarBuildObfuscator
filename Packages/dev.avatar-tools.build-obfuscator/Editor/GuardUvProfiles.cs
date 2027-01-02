@@ -275,11 +275,13 @@ namespace AvatarTools.Obfuscation.Editor
 
         // lilGetSubTex uses the layer's own ST. Blend masks still follow uvMain.
         // Decals and animated atlases have additional transforms after ST.
-        private static bool LilLayerSampling(Material material, string layer, string tex, out Texture2D texture)
+        private static bool LilLayerSampling(Material material, string layer, string tex, out Texture2D texture,
+            bool keepScrolling = false)
         {
             texture = null;
             if (!Active(material, "_UseMain" + layer + "Tex") || !material.HasProperty(tex) ||
-                (texture = material.GetTexture(tex) as Texture2D) == null || VectorActive(material, tex + "_ScrollRotate") ||
+                (texture = material.GetTexture(tex) as Texture2D) == null ||
+                !keepScrolling && VectorActive(material, tex + "_ScrollRotate") ||
                 Active(material, tex + "_UVMode", tex + "IsDecal", tex + "IsLeftOnly", tex + "IsRightOnly", tex + "ShouldCopy",
                     tex + "ShouldFlipMirror", tex + "ShouldFlipCopy", tex + "IsMSDF", tex + "Angle") ||
                 !material.HasProperty(tex + "DecalAnimation") || !material.HasProperty(tex + "DecalSubParam") ||

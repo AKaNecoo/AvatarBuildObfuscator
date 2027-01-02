@@ -27,6 +27,14 @@ namespace AvatarTools.Obfuscation.Validation
             foreach (string mode in new[] { "base-point", "layer-point", "base-smooth", "layer-smooth", "trilinear", "no-mips",
                 "dxt5", "edge", "base-alpha", "low-alpha", "aspect", "ratio", "chain", "aniso" })
                 Run("Mixed resolution: " + mode, () => MixedLayer(mode));
+            foreach (string mode in new[] { "ordered", "linear", "small-overlays", "large-third", "small-base", "dxt5",
+                "scroll-third", "scroll-second", "third-mask", "third-blend", "third-alpha", "third-uv", "third-filter",
+                "third-animated", "third-reused", "alias", "four-to-one", "last-mip", "wrap-seam", "first-edge",
+                "last-edge", "combined-edge", "budget", "exact-budget", "late-reference", "off" })
+                Run("Ordered layers: " + mode, () => LayerStack(mode));
+            foreach (string mode in new[] { "near", "far", "cutout", "transparent", "scroll-third", "rotation", "unreadable" })
+                Run("Rendered layers: " + mode, () => LayerStackRender(mode));
+            Run("Ordered layers restore every slot on invalid output", LayerStackRollback);
             Directory.CreateDirectory(Path.GetDirectoryName(output));
             var json = JsonUtility.ToJson(results, true);
             File.WriteAllText(output, json);
