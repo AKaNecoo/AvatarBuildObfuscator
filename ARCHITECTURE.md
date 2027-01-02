@@ -210,6 +210,8 @@ The ordinary metadata container receives `ABO_CREATOR: ` and `ABO_UPLOAD_ACCOUNT
 
 The report window reads labels directly from a selected build copy or imported model. It groups hierarchy labels by parent, checks each material separately and flags incomplete pairs and conflicting names. A missing location may have been stripped. The account is excluded from the source component, presets, audit JSON and cross-build state. A display name identifies the account used at build time only. It can change and cannot establish authorship or responsibility for redistribution.
 
+During SDK completion, ABO rechecks the generated hierarchy and material tags after the asset saver runs. Missing fields, malformed encoding, duplicate labels and disagreements are reported separately. Only counts and flags go into the check result. The recipient display name is transient. An SDK preprocessing result cannot confirm an upload or prove ownership. The report window accepts an exact 32-character lowercase hexadecimal fingerprint and lists matching local reports, including repeated builds. A confirmed deletion removes one validated history file and leaves latest.json untouched. Search can fall back to that snapshot when no matching history survives.
+
 ### Exact pruning and experimental transforms
 
 Zero-delta pruning checks every position/normal/tangent delta in every frame for exact zero and removes matching copied animation curves. Native viseme/eyelid contracts, explicit preservation and unknown drivers are excluded. Proxy-bound shape names also retain identity because SDK proxy clips cannot be rewritten.
