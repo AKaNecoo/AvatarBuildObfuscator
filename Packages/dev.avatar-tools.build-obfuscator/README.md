@@ -26,7 +26,7 @@ VRChat Avatar 构建时混淆工具，自动处理 NDMF 构建副本，不覆盖
 
 组件可打开可搜索的构建报告、核对声明与指纹，或生成临时副本做构建对照。对照检查可切换姿势、筛选差异并定位部件，橙圈标出最大位置差或法线差。关闭窗口后清理副本，实际功能仍需在 VRChat 内测试。支持蒙皮骨骼索引表重排（保留第 0 项）、按 Renderer 保留处理项，以及不含身份信息的设置预设。
 
-**按症状排查** 可在对照窗口中检查手势或换装、MMD、表情或口型、材质或 UV、蒙皮问题。最多构建 4 次，只在临时副本上关闭相关选项。结果用于缩小排查范围，仍需在游戏里复测。
+**按症状排查** 可在对照窗口中检查手势或换装、MMD、表情或口型、材质或 UV、蒙皮问题。最多构建 4 次，只在临时副本上关闭相关选项。结果用于缩小排查范围，仍需在游戏里复测。可在进度窗口取消排查，当前单次构建结束后停止并清理副本。
 
 材质差异会标明槽位和贴图属性。选择渲染器可单独对照隐藏的衣物。热图用黄色到红色表示逐像素 RGB 差异，默认忽略不超过 3/255 的变化。动态 Shader 也可能造成差异，热图仅供目视检查。
 
@@ -58,7 +58,7 @@ VRChat Avatar 构建时混淆工具，自动处理 NDMF 构建副本，不覆盖
 
 贴图实验仅在 Windows 编辑器使用 D3D11、内置渲染管线并以 Windows x64 为目标时运行。Android 和 iOS 保留不兼容的原图，其他混淆照常处理。
 
-**限制贴图净增量**默认关闭。开启后可设 0–256 MiB，初始值 32 MiB。设为 0 时，仅允许贴图实验后仍被引用的贴图总量估算不增加。原图还有其他引用时仍计入。
+**限制贴图净增量**默认关闭。开启后可设 0–256 MiB，初始值 32 MiB。设为 0 时，仅允许贴图实验后仍被引用的贴图总量估算不增加。原图还有其他引用时仍计入。共用贴图的材质可合并计算，符合上限时一起旋转。此上限不控制下载大小。
 
 **仅保护指定贴图范围** 适用于图层合成、UV 岛换位和旋转。可选材质或 Renderer。共享材质需直接指定，或选中全部使用者。列表为空时跳过处理。
 
@@ -105,7 +105,7 @@ Open **Bundle size and texture memory** to check texture copies, shared referenc
 
 Open searchable build reports, inspect notices/fingerprints, or compare temporary builds from the component. Switch poses and filter issues to inspect matched parts. An orange ring marks the largest position or normal difference. Closing the window removes the copies. Test in VRChat as well. Supports bone palette shuffling with index 0 fixed, per-renderer preservation and identity-free operation presets.
 
-**Diagnose** in the comparison window checks gestures or outfits, MMD, facial expressions or lip sync, materials or UVs, and skinning. Up to four builds disable related settings on trial copies only. Use the results to narrow the search and retest in VRChat.
+**Diagnose** in the comparison window checks gestures or outfits, MMD, facial expressions or lip sync, materials or UVs, and skinning. Up to four builds disable related settings on trial copies only. Use the results to narrow the search and retest in VRChat. Cancel in the progress window to stop after the current build and clear the copies.
 
 Material issues identify the affected slot and texture property. Select a renderer to inspect hidden clothing. The heatmap shows per-pixel RGB differences from yellow to red and ignores differences up to 3/255 by default. Animated shaders can also cause differences. Use the heatmap for visual review.
 
@@ -137,7 +137,7 @@ Both modes preserve the shape table when animation addresses weights by index. N
 
 Texture experiments require a Windows x64 target, the Windows editor with D3D11, and the built-in render pipeline. Android and iOS retain unsupported textures while other obfuscation can still run.
 
-**Limit net texture growth** defaults off. Choose 0–256 MiB (initial value 32). At zero, texture experiments may not increase the estimated total of referenced textures. Originals still in use count toward the total.
+**Limit net texture growth** defaults off. Choose 0–256 MiB (initial value 32). At zero, texture experiments may not increase the estimated total of referenced textures. Originals still in use count toward the total. Materials sharing a texture can rotate together when their combined change fits. This does not cap download size.
 
 **Limit texture processing** covers layer baking, UV island shifts and rotation. List a material or all renderers using it. Empty lists select nothing.
 
@@ -184,7 +184,7 @@ VRChat アバターのビルド時難読化ツールです。NDMF がコピー�
 
 コンポーネントからレポート検索・声明と識別子の照合・一時ビルド比較ができます。ポーズを切り替え、差分を絞り込んで対象を確認できます。位置または法線の差が最大の点をオレンジの円で示します。ウィンドウを閉じると一時コピーを削除します。検査は VRChat 内のテストの代わりにはなりません。ボーン表の並べ替え（先頭は固定）・Renderer ごとの保持・名義情報を含まないプリセットに対応します。
 
-比較画面の **原因を切り分ける** では、ジェスチャー・着替え、MMD、表情・リップシンク、マテリアル・UV、スキニングを調べられます。最大 4 回のビルドで試験用コピーの関連設定だけをオフにします。結果を参考に VRChat 内で再確認してください。
+比較画面の **原因を切り分ける** では、ジェスチャー・着替え、MMD、表情・リップシンク、マテリアル・UV、スキニングを調べられます。最大 4 回のビルドで試験用コピーの関連設定だけをオフにします。結果を参考に VRChat 内で再確認してください。進捗画面でキャンセルすると、進行中のビルドが終わり次第停止し、コピーを削除します。
 
 マテリアルの差分にはスロットとテクスチャのプロパティが表示されます。レンダラーを選ぶと非表示の衣装も確認できます。差分図では画素ごとの RGB の差を黄から赤で示し、初期設定では 3/255 以下の差を無視します。動的なシェーダーでも差が生じるため、目視確認にお使いください。
 
@@ -216,7 +216,7 @@ VRChat アバターのビルド時難読化ツールです。NDMF がコピー�
 
 テクスチャ実験には Windows x64 向けのビルド、Windows エディターの D3D11 とビルトインレンダーパイプラインが必要です。Android と iOS では未対応のテクスチャを保持し、他の難読化を続けます。
 
-**テクスチャの純増量を制限** は既定で無効です。0～256 MiB（初期値 32）で指定します。0 では処理後も参照されるテクスチャの推定合計が増える変更を見送ります。元画像が使われていれば合計に含めます。
+**テクスチャの純増量を制限** は既定で無効です。0～256 MiB（初期値 32）で指定します。0 では処理後も参照されるテクスチャの推定合計が増える変更を見送ります。元画像が使われていれば合計に含めます。テクスチャを共有するマテリアルは、合計が上限内に収まれば一緒に回転できます。ダウンロードサイズの上限ではありません。
 
 **テクスチャ処理の範囲を限定** はレイヤー統合、UV アイランドの移動、回転に適用されます。マテリアルを直接指定するか、それを使うすべての Renderer を選択します。両リストが空の場合は処理しません。
 

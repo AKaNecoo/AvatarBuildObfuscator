@@ -1,5 +1,17 @@
 # Testing and validation
 
+## 0.9.4-beta.6
+
+The unpacked VPM candidate passed 1152 tests in Gamma and 1152 tests in Linear (29 suites per color space) in Unity 6000.0.67f1 on Windows x64 with Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. Unity 2022.3.22f1 with Avatar SDK 3.10.7 passed 580 checks targeting Win64. Unity 2022.3.22f1 with Avatar SDK 3.10.7 passed 27 checks targeting Android. Unity 2022.3.22f1 with Avatar SDK 3.10.7 passed 26 checks targeting iOS. Cancellation tests simulate requests at each boundary from zero through four completed builds and an external change during cancellation. They check temporary copy disposal, report isolation and source verification. The editor button itself requires interactive testing.
+
+The Unity 6 Inspector fixture logged the same TextCore font atlas assertion seen in prior runs, once per color space. Inspector and report checks passed in all three languages.
+
+Shared texture cases cover independent layers, linked masks, exclusions, shared offsets and a batch above the work budget. Android and iOS checks used editor targets and texture imports. They do not establish device support.
+
+A local Windows SDK Test build of a saved avatar copy used Aggressive mode, both MMD switches off and a 0 MiB net growth limit. Joint accounting restored seven rotations that the initial per-material calculation skipped. The final candidate and 0.9.3 both processed 62 textures across 28 materials. The measured change in known texture payload was −10,485,880 bytes for each. The local bundles were 94,768,447 and 94,758,269 bytes, respectively. These single runs cannot establish a speed or download-size trend.
+
+Across 35 paired samples, silhouette masks matched. The largest per-frame mean absolute RGB difference was 0.226/255. The frame with the largest difference also varied in older runs. Both builds had 298 BlendShapes, no unresolved shape bindings and no invalid viseme or eyelid references. Both retained 33 unresolved float bindings, two texture slot differences on reload and two texture format estimation errors. The first scene dirty event in both runs was an upstream animation pass. All 12,004 files checked under the fixture’s model and package directories retained their hashes. No upload or live delivery account was involved.
+
 ## 0.9.4-beta.5
 
 The unpacked VPM candidate passed 155 tests in Linear (5 suites per color space) in Unity 6000.0.67f1 on Windows x64 with Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. Unity 2022.3.22f1 with Avatar SDK 3.10.7 passed 85 checks targeting Win64. Diagnosis fixtures cover option groups, skipped trials, inadequate samples and paired NDMF comparisons on temporary objects. Client behavior still needs in-game checks.
