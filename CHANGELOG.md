@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.5-beta.3 — 2027-01-02
+
+- Support Poiyomi Toon 10.0.33 and selected lighting curves in texture rotation.
+
 ## 0.9.5-beta.2 — 2027-01-02
 
 - Bake shared layers in groups and reuse identical composites.

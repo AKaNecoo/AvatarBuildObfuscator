@@ -1,11 +1,11 @@
 ## 中文
 
-- 共享底图与图层可联合合成，相同结果只生成一份。
+- 贴图旋转支持 Poiyomi Toon 10.0.33 和部分光照动画。
 
 ## English
 
-- Bake shared layers in groups and reuse identical composites.
+- Support Poiyomi Toon 10.0.33 and selected lighting curves in texture rotation.
 
 ## 日本語
 
-- ベース画像やレイヤーを共有するマテリアルを一括処理し、同じ合成結果を再利用します。
+- テクスチャ回転が Poiyomi Toon 10.0.33 と一部の明るさアニメーションに対応しました。
