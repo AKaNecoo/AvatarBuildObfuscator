@@ -1,11 +1,11 @@
 ## 中文
 
-- 合成静态图层支持按顺序处理 lilToon 第二、第三主色层。
+- 共享底图与图层可联合合成，相同结果只生成一份。
 
 ## English
 
-- Bake eligible second and third lilToon color layers together in shader order.
+- Bake shared layers in groups and reuse identical composites.
 
 ## 日本語
 
-- lilToon の第2層と第3層を描画順にまとめて統合できます。
+- ベース画像やレイヤーを共有するマテリアルを一括処理し、同じ合成結果を再利用します。

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.5-beta.2 — 2027-01-02
+
+- Bake shared layers in groups and reuse identical composites.
+
 ## 0.9.5-beta.1 — 2027-01-02
 
 - Bake eligible second and third lilToon color layers together in shader order.
