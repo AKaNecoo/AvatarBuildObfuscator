@@ -7,6 +7,7 @@ using System.Linq;
 using System.Reflection;
 using AvatarTools.Obfuscation.Editor;
 using UnityEditor;
+using UnityEditor.Animations;
 using UnityEngine;
 using VRC.SDK3.Avatars.Components;
 using VRC.SDK3.Avatars.ScriptableObjects;
@@ -39,6 +40,10 @@ namespace AvatarTools.Obfuscation.Validation
         {
             results = new Results(); Directory.CreateDirectory(Folder + "/Fixtures"); AssetDatabase.Refresh();
             Run("Analysis discovers inactive skins added after construction", AnalysisMembership);
+            Run("SDK reads a closed cycle once, four states", () => ClosedSdkGraph(4));
+            Run("SDK reads a closed cycle once, 96 states", () => ClosedSdkGraph(96));
+            Run("SDK revisits animated textures and events added after an unchanged pass", LateTextureAnimation);
+            Run("A saver edit during SDK repair invalidates later native owners", SdkSaverEditsLaterOwner);
             Run("Dense float curves and skinning tables preserve the live asset graph", DenseReferences);
             Run("Dependency traversal handles cyclic managed data and repeated IDs on separate hosts", ManagedReferenceGraph);
             Run("A UV replacement keeps the same full mip cost", () => ResourceUvCosts(false));
@@ -63,6 +68,124 @@ namespace AvatarTools.Obfuscation.Validation
             }
             Directory.CreateDirectory(Path.GetDirectoryName(output));
             string json = JsonUtility.ToJson(results, true); File.WriteAllText(output, json); return json;
+        }
+
+        private static int SdkWork(GuardProcessor processor, string name) =>
+            (int)typeof(GuardProcessor).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic).GetValue(processor);
+
+        private static void RepeatSdkPass(GuardProcessor processor) =>
+            typeof(GuardProcessor).GetMethod("FinishSdkBuild", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(processor, null);
+
+        private static void ClosedSdkGraph(int count)
+        {
+            var root = Root();
+            var marker = root.GetComponent<AvatarBuildObfuscator>();
+            marker.renameParameters = marker.renameAnimatorInternals = false;
+            // An intentionally retained built-in shader must not force an unrelated
+            // native graph through a second walk when every texture slot is empty.
+            if (count == 4) root.AddComponent<MeshRenderer>().sharedMaterial =
+                Track(new Material(Shader.Find("Unlit/Texture")) { mainTexture = null });
+            var clip = Track(new AnimationClip { name = "Shared" });
+            var controller = Controller(root, clip);
+            var machine = controller.layers[0].stateMachine;
+            var first = machine.states[0].state;
+            var previous = first;
+            for (int i = 1; i < count; i++)
+            {
+                var next = machine.AddState("State" + i);
+                next.motion = clip;
+                previous.AddTransition(next);
+                previous = next;
+            }
+            previous.AddTransition(first);
+            var processor = new GuardProcessor(root, new GuardSettings(marker), o => Track(o));
+            var report = processor.Run();
+            int copies = report.CopiedObjects;
+            var output = (AnimatorController)root.GetComponent<Animator>().runtimeAnimatorController;
+            var states = output.layers[0].stateMachine.states.Select(x => x.state).ToArray();
+            Check(output != controller && states.Length == count && states[0].motion != clip &&
+                states.All(s => s.motion != null && s.motion == states[0].motion && s.transitions.Length == 1 &&
+                    states.Contains(s.transitions[0].destinationState)), "Cycle or shared clip changed");
+            for (int i = 0; i < 2; i++)
+            {
+                RepeatSdkPass(processor);
+                // The controller, machine, shared clip and every state and transition
+                // are reachable. Increasing the graph must not add second opens.
+                Check(SdkWork(processor, "SdkClosedOwners") >= 2 * count + 3 &&
+                    SdkWork(processor, "SdkReopenedOwners") == 0 && report.CopiedObjects == copies,
+                    "Repeated a serialized walk for an already closed Animator graph");
+            }
+            Check(first.motion == clip && previous.transitions.Single().destinationState == first,
+                "Source cycle was edited");
+        }
+
+        private static void LateTextureAnimation()
+        {
+            var root = Root();
+            var marker = root.GetComponent<AvatarBuildObfuscator>();
+            marker.renameGameObjects = false;
+            root.AddComponent<MeshRenderer>();
+            var source = Track(new AnimationClip { name = "Before" });
+            Controller(root, source);
+            var processor = new GuardProcessor(root, new GuardSettings(marker), o => Track(o));
+            processor.Run();
+            var copy = root.GetComponent<Animator>().runtimeAnimatorController.animationClips.Single();
+            RepeatSdkPass(processor);
+            Check(copy != source && SdkWork(processor, "SdkReopenedOwners") == 0, "Missing closed baseline");
+            var swap = Track(new Texture2D(4, 4) { name = "Late" });
+            var retained = Track(new Texture2D(4, 4) { name = "Late" });
+            retained.Apply(false, true);
+            var binding = EditorCurveBinding.PPtrCurve("", typeof(MeshRenderer), "material._MainTex");
+            AnimationUtility.SetObjectReferenceCurve(copy, binding, new[] {
+                new ObjectReferenceKeyframe { time = 0, value = swap },
+                new ObjectReferenceKeyframe { time = .5f, value = retained },
+                new ObjectReferenceKeyframe { time = 1, value = swap }
+            });
+            AnimationUtility.SetAnimationEvents(copy, new[] {
+                new AnimationEvent { time = .25f, functionName = "Signal", objectReferenceParameter = swap } });
+            RepeatSdkPass(processor);
+            var frames = AnimationUtility.GetObjectReferenceCurve(copy, binding);
+            var replacement = frames[0].value;
+            Check(SdkWork(processor, "SdkReopenedOwners") == 1 && frames.Length == 3 &&
+                replacement != null && replacement != swap && frames[1].value == retained && frames[2].value == replacement &&
+                AnimationUtility.GetAnimationEvents(copy).Single().objectReferenceParameter == replacement,
+                "Late keys/events, sharing or retained unreadable texture lost");
+            RepeatSdkPass(processor);
+            Check(AnimationUtility.GetObjectReferenceCurve(copy, binding)[0].value == replacement &&
+                AnimationUtility.GetObjectReferenceCurveBindings(source).Length == 0 &&
+                AnimationUtility.GetAnimationEvents(source).Length == 0 && swap.name == "Late" && !retained.isReadable,
+                "An SDK pass changed the original clip, source texture or replacement identity");
+        }
+
+        private static void SdkSaverEditsLaterOwner()
+        {
+            var root = Root();
+            var original = Track(new AnimationClip { name = "Before" });
+            var late = Track(new AnimationClip { name = "After" });
+            var controller = Controller(root, original);
+            var descriptor = root.AddComponent<VRCAvatarDescriptor>();
+            var input = Track(ScriptableObject.CreateInstance<VRCExpressionsMenu>());
+            descriptor.expressionsMenu = input;
+            AnimatorState pending = null;
+            bool edited = false;
+            var processor = new GuardProcessor(root, new GuardSettings(root.GetComponent<AvatarBuildObfuscator>()), o =>
+            {
+                Track(o);
+                if (pending == null || !(o is Texture2D)) return;
+                pending.motion = late;
+                edited = true;
+            });
+            processor.Run();
+            var output = (AnimatorController)root.GetComponent<Animator>().runtimeAnimatorController;
+            pending = output.layers[0].stateMachine.states.Single().state;
+            var before = pending.motion;
+            var icon = Track(new Texture2D(4, 4));
+            descriptor.expressionsMenu.controls.Add(new VRCExpressionsMenu.Control { icon = icon });
+            RepeatSdkPass(processor);
+            Check(edited && pending.motion != null && pending.motion != before && pending.motion != late &&
+                descriptor.expressionsMenu.controls.Single().icon != icon && input.controls.Count == 0 &&
+                controller.layers[0].stateMachine.states.Single().state.motion == original,
+                "Skipped a saver edit or rewrote a source object");
         }
 
         private static void ResourceUvCosts(bool shared)

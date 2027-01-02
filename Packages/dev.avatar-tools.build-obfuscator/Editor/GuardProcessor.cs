@@ -1138,6 +1138,7 @@ namespace AvatarTools.Obfuscation.Editor
                 if (component == null || component is Transform || component is AvatarBuildObfuscator) continue;
                 if (sdkResourceCompletion && component is VRC.SDKBase.IEditorOnly) continue;
                 var relativeRoot = component is Animator animator ? animator.transform : root.transform;
+                bool mapStrings = parameterNames.Count != 0 || hierarchyPaths.ContainsKey(relativeRoot);
                 using (var so = new SerializedObject(component))
                 {
                     var p = so.GetIterator(); bool changed = false;
@@ -1146,12 +1147,15 @@ namespace AvatarTools.Obfuscation.Editor
                     {
                         if (p.propertyType == SerializedPropertyType.String)
                         {
-                            var mapped = MapSerializedString(component, p, relativeRoot);
-                            if (mapped != p.stringValue) { p.stringValue = mapped; changed = true; }
+                            if (!mapStrings) continue;
+                            var value = p.stringValue;
+                            var mapped = MapSerializedString(component, p, relativeRoot, value);
+                            if (mapped != value) { p.stringValue = mapped; changed = true; }
                             continue;
                         }
                         if (p.propertyType != SerializedPropertyType.ObjectReference) continue;
                         var original = p.objectReferenceValue;
+                        if (original == null || original is GameObject || original is Component || original is MonoScript) continue;
                         var replacement = CloneAsset(original, relativeRoot);
                         if (original != replacement) { p.objectReferenceValue = replacement; changed = true; }
                     }
@@ -1163,6 +1167,7 @@ namespace AvatarTools.Obfuscation.Editor
         private Object CloneAsset(Object original, Transform relativeRoot)
         {
             if (original == null || owned.Contains(original)) return original;
+            if (sharedAssets.TryGetValue(original, out var imported)) return imported;
             if (original is AnimationClip proxy && IsProxy(proxy))
             {
                 // Upstream optimizers can hand us temporary copies of SDK marker clips.
@@ -1178,7 +1183,6 @@ namespace AvatarTools.Obfuscation.Editor
             bool namedAsset = original is RuntimeAnimatorController || original is BlendTree || original is AvatarMask ||
                 original is AnimationClip || original is Mesh || original is Material || original is Texture2D ||
                 original is Avatar || original is AudioClip || original is Shader || original is VRCExpressionsMenu || original is VRCExpressionParameters;
-            if (sharedAssets.TryGetValue(original, out var imported)) return imported;
             if (!animationObject && !namedAsset) return original;
             // Expression parameters and menu bindings must follow controller parameters
             // even when the user wants to keep the names of the assets themselves.
@@ -1202,8 +1206,8 @@ namespace AvatarTools.Obfuscation.Editor
             {
                 if (!animationAssets.TryGetValue(relativeRoot, out map))
                     animationAssets[relativeRoot] = map = new Dictionary<Object, Object>();
+                else if (map.TryGetValue(original, out var existing)) return existing;
             }
-            if (map.TryGetValue(original, out var existing)) return existing;
             Object copy;
             try { copy = original is Shader shader ? CopyShader(shader) : CreateAssetCopy(original); }
             catch (OperationCanceledException) { throw; }
@@ -1265,15 +1269,16 @@ namespace AvatarTools.Obfuscation.Editor
             }
         }
 
-        private void RewriteMaterialReferences(Material source, Material copy, Transform relativeRoot)
+        private void RewriteMaterialReferences(Material source, Material copy, Transform relativeRoot, int[] properties = null)
         {
             // In-place SDK rewrites must capture every slot before changing the shader.
-            var properties = source.GetTexturePropertyNameIDs();
+            properties = properties ?? source.GetTexturePropertyNameIDs();
             var textures = new TextureSlot[properties.Length];
             for (int i = 0; i < properties.Length; i++) textures[i] = new TextureSlot(source, properties[i]);
-            if (source.shader != null)
+            var sourceShader = source.shader;
+            if (sourceShader != null)
             {
-                var shader = (Shader)CloneAsset(source.shader, relativeRoot);
+                var shader = (Shader)CloneAsset(sourceShader, relativeRoot);
                 if (copy.shader != shader) copy.shader = shader;
             }
             // SDK completion revisits owned materials in place. Unity's native
@@ -1300,28 +1305,33 @@ namespace AvatarTools.Obfuscation.Editor
             {
                 var p = read.GetIterator();
                 var walker = new SerializedReferenceWalker(source);
+                bool changed = false;
                 while (walker.Next(p))
                 {
                     // Names have already been assigned on the new asset. Copying all
                     // source strings again would silently restore m_Name on materials,
                     // controllers, BlendTrees and expression assets.
-                    if (p.propertyPath == "m_Name") continue;
                     if (p.propertyType == SerializedPropertyType.String)
                     {
-                        var targetString = write.FindProperty(p.propertyPath);
-                        if (targetString != null) targetString.stringValue = MapSerializedString(source, p, relativeRoot);
+                        string path = p.propertyPath;
+                        if (path == "m_Name") continue;
+                        var targetString = write.FindProperty(path);
+                        if (targetString == null) continue;
+                        var mapped = MapSerializedString(source, p, relativeRoot, p.stringValue);
+                        if (targetString.stringValue != mapped) { targetString.stringValue = mapped; changed = true; }
                         continue;
                     }
                     if (p.propertyType != SerializedPropertyType.ObjectReference) continue;
                     var original = p.objectReferenceValue;
                     if (original == null) continue;
                     var replacement = CloneAsset(original, relativeRoot);
-                    // Always overwrite from source: Instantiate can implicitly clone some children
-                    // while continuing to share others. Source traversal gives one consistent graph.
+                    // Always resolve from source, including implicit child copies. Avoid
+                    // rewriting matching fields already transferred by CopySerialized.
                     var target = write.FindProperty(p.propertyPath);
-                    if (target != null) target.objectReferenceValue = replacement;
+                    if (target != null && target.objectReferenceValue != replacement)
+                    { target.objectReferenceValue = replacement; changed = true; }
                 }
-                write.ApplyModifiedPropertiesWithoutUndo();
+                if (changed) write.ApplyModifiedPropertiesWithoutUndo();
             }
         }
 
@@ -1377,13 +1387,13 @@ namespace AvatarTools.Obfuscation.Editor
 
         private EditorCurveBinding MapBinding(EditorCurveBinding binding, Transform relativeRoot)
         {
+            var path = MapPath(binding.path, relativeRoot);
             if (IsShapeBinding(binding))
             {
-                var targets = ResolveRenderers(relativeRoot, sdkResourceCompletion ? MapPath(binding.path, relativeRoot) : binding.path);
+                var targets = ResolveRenderers(relativeRoot, sdkResourceCompletion ? path : binding.path);
                 if (targets.Count() == 1 && shapeRenames.TryGetValue(targets.First(), out var names) &&
                     names.TryGetValue(binding.propertyName.Substring(11), out var name)) binding.propertyName = "blendShape." + name;
             }
-            var path = MapPath(binding.path, relativeRoot);
             if (binding.type == typeof(Animator)) binding.propertyName = MapParameter(binding.propertyName);
             if (path != binding.path) { binding.path = path; report.RewrittenPaths++; }
             return binding;

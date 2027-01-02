@@ -49,6 +49,7 @@ namespace AvatarTools.Obfuscation.Editor
         private readonly bool clip;
         private HashSet<long> visited;
         private bool first;
+        internal bool HasManagedReferences => visited != null;
 
         internal SerializedReferenceWalker(Object target)
         {
@@ -116,7 +117,7 @@ namespace AvatarTools.Obfuscation.Editor
         // Count serialized slots while walking each owner once. Reusing a material
         // on two renderers does not create a second copy of its texture slots.
         internal static Object[] CollectDependencies(GameObject avatar, Dictionary<Texture, int> references,
-            Dictionary<Object, int> layoutUsers = null)
+            Dictionary<Object, int> layoutUsers = null, HashSet<Object> owned = null, HashSet<Object> closed = null)
         {
             var visited = new HashSet<Object>();
             var queue = new Queue<Object>(avatar.GetComponentsInChildren<Component>(true).Where(c => c != null && !(c is Transform) && !(c is AvatarBuildObfuscator)));
@@ -127,6 +128,19 @@ namespace AvatarTools.Obfuscation.Editor
                 if (current is Texture || current is AudioClip || current is Mesh || current is Avatar || current is Shader) continue;
                 if (!(current is Component || current is RuntimeAnimatorController || current is ScriptableObject || current is AnimationClip || current is Material ||
                     current is AnimatorStateMachine || current is AnimatorState || current is AnimatorTransitionBase || current is BlendTree)) continue;
+                // The SDK repair pass uses this same walker and ignores the same scene/script
+                // links. Only a native graph owner with exclusively owned dependencies is
+                // complete. A serialization callback can invalidate earlier observations.
+                bool checkOwner = false;
+                if (closed != null && owned != null)
+                {
+                    if (current is ISerializationCallbackReceiver) closed.Clear();
+                    var type = current.GetType();
+                    checkOwner = (type == typeof(AnimatorController) || type == typeof(AnimatorOverrideController) ||
+                        type == typeof(AnimationClip) || type == typeof(AnimatorStateMachine) ||
+                        type == typeof(AnimatorState) || type == typeof(AnimatorTransition) ||
+                        type == typeof(AnimatorStateTransition) || type == typeof(BlendTree)) && owned.Contains(current);
+                }
                 using (var serialized = new SerializedObject(current))
                 {
                     var property = serialized.GetIterator();
@@ -145,10 +159,14 @@ namespace AvatarTools.Obfuscation.Editor
                             references.TryGetValue(texture, out int count);
                             references[texture] = count + 1;
                         }
-                        if (dependency != null && !(dependency is GameObject || dependency is Component || dependency is MonoScript))
-                            queue.Enqueue(dependency);
+                        if (dependency == null || dependency is GameObject || dependency is Component || dependency is MonoScript) continue;
+                        queue.Enqueue(dependency);
+                        if (checkOwner && !owned.Contains(dependency)) checkOwner = false;
                     }
+                    // A managed child may implement callbacks independently of its host.
+                    if (closed != null && walker.HasManagedReferences) { closed.Clear(); checkOwner = false; }
                 }
+                if (checkOwner) closed.Add(current);
             }
             return visited.ToArray();
         }

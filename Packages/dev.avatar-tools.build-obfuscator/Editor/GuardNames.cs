@@ -113,65 +113,97 @@ namespace AvatarTools.Obfuscation.Editor
         private string MapParameter(string value)
         { return value != null && parameterNames.TryGetValue(value, out var result) ? result : value; }
 
-        private string MapSerializedString(Object owner, SerializedProperty p, Transform relativeRoot)
+        private string MapSerializedString(Object owner, SerializedProperty p, Transform relativeRoot, string value)
         {
-            var value = p.stringValue;
+            if (parameterNames.Count == 0 && hierarchyPaths.Count == 0) return value;
             var type = owner.GetType().FullName ?? "";
-            if (type.StartsWith("VRC.", StringComparison.Ordinal) && p.name == "SourcePath") return MapPath(value, relativeRoot);
-            if (owner is VRCExpressionParameters && p.name == "name" && p.propertyPath.StartsWith("parameters.", StringComparison.Ordinal))
-                return MapParameter(value);
-            if (owner is VRCExpressionsMenu && p.name == "name" &&
-                (p.propertyPath.Contains(".parameter.") || p.propertyPath.Contains(".subParameters."))) return MapParameter(value);
-            if (type.Contains("AvatarParameterDriver") && (p.name == "name" || p.name == "source") &&
-                p.propertyPath.StartsWith("parameters.", StringComparison.Ordinal)) return MapParameter(value);
-            if (type.StartsWith("VRC.SDK3.Dynamics.", StringComparison.Ordinal) && p.name == "parameter") return MapParameter(value);
+            string field = null;
+            if (hierarchyPaths.Count != 0 && type.StartsWith("VRC.", StringComparison.Ordinal))
+            {
+                field = p.name;
+                if (field == "SourcePath") return MapPath(value, relativeRoot);
+            }
+            // Most controller strings and visible labels are absent from the map.
+            // Only materialize field names and paths for plausible parameter uses.
+            if (value == null || !parameterNames.TryGetValue(value, out var mapped)) return value;
+            field = field ?? p.name;
+            if (owner is VRCExpressionParameters && field == "name" && p.propertyPath.StartsWith("parameters.", StringComparison.Ordinal))
+                return mapped;
+            if (owner is VRCExpressionsMenu && field == "name")
+            {
+                var path = p.propertyPath;
+                if (path.Contains(".parameter.") || path.Contains(".subParameters.")) return mapped;
+            }
+            if (type.Contains("AvatarParameterDriver") && (field == "name" || field == "source") &&
+                p.propertyPath.StartsWith("parameters.", StringComparison.Ordinal)) return mapped;
+            if (type.StartsWith("VRC.SDK3.Dynamics.", StringComparison.Ordinal) && field == "parameter") return mapped;
             // Unknown custom drivers are permitted in Aggressive; update explicit parameter
             // fields, but never indiscriminately replace all user-facing strings.
-            if (settings.GlobalMode == ProtectionMode.Aggressive && (p.name == "parameter" || p.name == "parameterName")) return MapParameter(value);
+            if (settings.GlobalMode == ProtectionMode.Aggressive && (field == "parameter" || field == "parameterName")) return mapped;
             return value;
+        }
+
+        private bool RemapParameter(string value, out string mapped)
+        {
+            mapped = MapParameter(value);
+            return mapped != value;
         }
 
         private void RewriteAnimatorNames(Object copy)
         {
             if (!namedAnimatorObjects.Add(copy)) return;
             bool graphNames = settings.RenameAnimatorInternals && (!unknownDriver || settings.GlobalMode == ProtectionMode.Aggressive);
+            bool parametersEnabled = parameterNames.Count != 0;
             if (copy is AnimatorController controller)
             {
-                var parameters = controller.parameters;
-                foreach (var p in parameters) p.name = MapParameter(p.name);
-                controller.parameters = parameters;
+                // Native array setters rewrite the entire table. Late SDK controllers
+                // often reference only protocol names or already remapped parameters.
+                if (parametersEnabled)
+                {
+                    var parameters = controller.parameters;
+                    bool changed = false;
+                    foreach (var p in parameters)
+                        if (RemapParameter(p.name, out var name)) { p.name = name; changed = true; }
+                    if (changed) controller.parameters = parameters;
+                }
                 if (graphNames)
                 {
                     var layers = controller.layers;
+                    bool changed = false;
                     foreach (var layer in layers)
                         if (!sdkResourceCompletion || !UsernameNameGenerator.IsGeneratedName(layer.name))
-                        { layer.name = NewName(); report.RenamedAnimatorNames++; }
-                    controller.layers = layers;
+                        { layer.name = NewName(); report.RenamedAnimatorNames++; changed = true; }
+                    if (changed) controller.layers = layers;
                 }
                 // The graph has been deep-copied. Do this before a containing
                 // AnimatorOverrideController binds its copied clip keys.
                 if (settings.ReorderAnimator) ReorderAnimatorController(controller);
             }
-            if (copy is AnimatorState state)
+            if (parametersEnabled && copy is AnimatorState state)
             {
-                state.speedParameter = MapParameter(state.speedParameter);
-                state.cycleOffsetParameter = MapParameter(state.cycleOffsetParameter);
-                state.mirrorParameter = MapParameter(state.mirrorParameter);
-                state.timeParameter = MapParameter(state.timeParameter);
+                if (RemapParameter(state.speedParameter, out var name)) state.speedParameter = name;
+                if (RemapParameter(state.cycleOffsetParameter, out name)) state.cycleOffsetParameter = name;
+                if (RemapParameter(state.mirrorParameter, out name)) state.mirrorParameter = name;
+                if (RemapParameter(state.timeParameter, out name)) state.timeParameter = name;
             }
-            if (copy is AnimatorTransitionBase transition)
+            if (parametersEnabled && copy is AnimatorTransitionBase transition)
             {
                 var conditions = transition.conditions;
-                for (int i = 0; i < conditions.Length; i++) conditions[i].parameter = MapParameter(conditions[i].parameter);
-                transition.conditions = conditions;
+                bool changed = false;
+                for (int i = 0; i < conditions.Length; i++)
+                    if (RemapParameter(conditions[i].parameter, out var name)) { conditions[i].parameter = name; changed = true; }
+                if (changed) transition.conditions = conditions;
             }
-            if (copy is BlendTree tree)
+            if (parametersEnabled && copy is BlendTree tree)
             {
-                tree.blendParameter = MapParameter(tree.blendParameter);
-                tree.blendParameterY = MapParameter(tree.blendParameterY);
+                if (RemapParameter(tree.blendParameter, out var name)) tree.blendParameter = name;
+                if (RemapParameter(tree.blendParameterY, out name)) tree.blendParameterY = name;
                 var children = tree.children;
-                for (int i = 0; i < children.Length; i++) children[i].directBlendParameter = MapParameter(children[i].directBlendParameter);
-                tree.children = children;
+                bool changed = false;
+                for (int i = 0; i < children.Length; i++)
+                    if (RemapParameter(children[i].directBlendParameter, out name))
+                    { children[i].directBlendParameter = name; changed = true; }
+                if (changed) tree.children = children;
             }
             if (graphNames && (copy is AnimatorState || copy is AnimatorStateMachine || copy is AnimatorTransitionBase))
             {

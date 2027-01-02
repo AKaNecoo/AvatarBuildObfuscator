@@ -116,6 +116,8 @@ namespace AvatarTools.Obfuscation.Validation
             untouched.SetOverrideTag("ABOBatch", "source");
             EditorUtility.SetDirty(untouched);
             Check(new BuildAuditCompletion().OnPreprocessAvatar(root), "SDK completion failed");
+            Check(SdkWork(processor, "SdkDirtyObjects") == 3 && SdkWork(processor, "SdkSaveFiles") == 3,
+                "Unrelated file included or a generated file omitted from the save batch");
             Check(EditorUtility.IsDirty(untouched) && before.SequenceEqual(File.ReadAllBytes(unrelated)),
                 "Batch saved a non-owned asset");
             for (int i = 0; i < copies.Length; i++)
@@ -175,6 +177,8 @@ namespace AvatarTools.Obfuscation.Validation
             foreach (var copy in copies) EditorUtility.SetDirty(copy);
             EditorUtility.SetDirty(source);
             Check(new BuildAuditCompletion().OnPreprocessAvatar(root), "SDK completion failed");
+            Check(SdkWork(processor, "SdkDirtyObjects") == 2 && SdkWork(processor, "SdkSaveFiles") == 1,
+                "Two dirty subassets should queue one file");
             Check(EditorUtility.IsDirty(source) && copies.All(c => !EditorUtility.IsDirty(c)),
                 "SDK saved a dirty input or did not flush both dirty subassets");
             Check(copies[0].GetTexture("_ReflectionColorTex") == texture &&
@@ -191,10 +195,14 @@ namespace AvatarTools.Obfuscation.Validation
             var finish = typeof(GuardProcessor).GetMethod("FinishSdkBuild", BindingFlags.Instance | BindingFlags.NonPublic);
             finish.Invoke(processor, null);
             var secondSave = File.ReadAllBytes(path);
+            Check(SdkWork(processor, "SdkDirtyObjects") == 1 && SdkWork(processor, "SdkSaveFiles") == 1,
+                "The second edit should queue only the changed subasset's file");
             Check(!firstSave.SequenceEqual(secondSave) && copies[1].shader == copiedShader &&
                 copies[1].GetTexture("_MatCapBlendMask") == texture && !EditorUtility.IsDirty(copies[1]),
                 "Repeated completion missed the changed subasset or reused a stale shader mapping");
             finish.Invoke(processor, null);
+            Check(SdkWork(processor, "SdkDirtyObjects") == 0 && SdkWork(processor, "SdkSaveFiles") == 0,
+                "An unchanged graph queued a save");
             Check(secondSave.SequenceEqual(File.ReadAllBytes(path)) && EditorUtility.IsDirty(source) &&
                 sourceBytes.SequenceEqual(File.ReadAllBytes(sourcePath)) && shaderBytes.SequenceEqual(File.ReadAllBytes(shaderPath)) &&
                 first.mainTexture == source && second.mainTexture == source, "Clean pass or source data changed");

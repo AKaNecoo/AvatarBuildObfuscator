@@ -594,23 +594,39 @@ namespace AvatarTools.Obfuscation.Editor
                 Debug.LogWarning("[Avatar Build Obfuscator] SDK metadata readback found inconsistent or missing labels. Check the build copy.");
         }
 
+        // Per-invocation test diagnostics only. No asset identities or paths in reports.
+        internal int SdkClosedOwners, SdkReopenedOwners, SdkDirtyObjects, SdkSaveFiles;
+
         private void RefreshOwnedReferences()
         {
-            // An owned menu/material may have received a new source reference.
-            // Never write into unowned source objects reached through the graph.
-            foreach (var asset in BuildMetadataInspection.Dependencies(root))
+            // Always start after component replacement, with the live SDK graph. Reuse
+            // only negative results of this walk, never a dirty flag or an earlier pass.
+            SdkClosedOwners = SdkReopenedOwners = 0;
+            var closed = new HashSet<Object>();
+            foreach (var asset in BuildMetadataInspection.CollectDependencies(root, null, owned: owned, closed: closed))
             {
                 if (!owned.Contains(asset)) continue;
                 if (asset is Material material)
                 {
-                    if (NeedsMaterialRefresh(material)) RewriteMaterialReferences(material, material, root.transform);
+                    if (NeedsMaterialRefresh(material, out var properties))
+                    {
+                        // Cloning can run savers and import callbacks. Later owners must
+                        // see their edits even if the edited objects are still clean.
+                        closed.Clear();
+                        RewriteMaterialReferences(material, material, root.transform, properties);
+                    }
                 }
                 else if (!(asset is Texture || asset is Mesh || asset is Avatar || asset is AudioClip || asset is Shader))
-                    RewriteOwnedAssetReferences(asset);
+                {
+                    if (closed.Contains(asset)) { SdkClosedOwners++; continue; }
+                    SdkReopenedOwners++;
+                    if (asset is ISerializationCallbackReceiver) closed.Clear();
+                    if (RewriteOwnedAssetReferences(asset)) closed.Clear();
+                }
             }
         }
 
-        private bool NeedsMaterialRefresh(Material material)
+        private bool NeedsMaterialRefresh(Material material, out int[] properties)
         {
             // Mirror only the identity cases of CloneAsset. Read the current
             // shader and all live slots on every pass, even for clean materials.
@@ -618,8 +634,18 @@ namespace AvatarTools.Obfuscation.Editor
             bool Unchanged(Object value) => value == null || owned.Contains(value) ||
                 sharedAssets.TryGetValue(value, out var mapped) && mapped == value;
 
-            if (!Unchanged(material.shader)) return true;
-            foreach (int property in material.GetTexturePropertyNameIDs())
+            properties = null;
+            var shader = material.shader;
+            if (!Unchanged(shader))
+            {
+                // A built-in or non-source shader may be intentionally shared without
+                // a dictionary entry. Test the live contract again, never cache its
+                // previous path/name or bypass a prepared replacement or lock check.
+                if (sharedAssets.ContainsKey(shader) || !settings.RenameAssets ||
+                    !RetainShaderContract(shader, AssetDatabase.GetAssetPath(shader))) return true;
+            }
+            properties = material.GetTexturePropertyNameIDs();
+            foreach (int property in properties)
                 if (!Unchanged(material.GetTexture(property))) return true;
             return false;
         }
@@ -631,8 +657,10 @@ namespace AvatarTools.Obfuscation.Editor
             // Never assume the container's own dirty flag covers its subassets.
             var saved = new HashSet<string>(StringComparer.Ordinal);
             var pending = new List<Object>();
+            SdkDirtyObjects = 0;
             foreach (var asset in owned) QueueDirty(asset);
             QueueDirty(sdkResourceContainer);
+            SdkSaveFiles = pending.Count;
 
             // Saving several separate NDMF files can trigger a full import cycle
             // for each one. Delay imports only while writing this fixed set of
@@ -650,13 +678,14 @@ namespace AvatarTools.Obfuscation.Editor
 
             void QueueDirty(Object asset)
             {
-                if (asset == null || !EditorUtility.IsPersistent(asset) || !EditorUtility.IsDirty(asset)) return;
+                if (asset == null || !EditorUtility.IsDirty(asset) || !EditorUtility.IsPersistent(asset)) return;
+                SdkDirtyObjects++;
                 string path = AssetDatabase.GetAssetPath(asset);
                 if (string.IsNullOrEmpty(path) || saved.Add(path)) pending.Add(asset);
             }
         }
 
-        private void RewriteOwnedAssetReferences(Object asset)
+        private bool RewriteOwnedAssetReferences(Object asset)
         {
             bool expressionGraph = asset is VRCExpressionsMenu || asset is VRCExpressionParameters;
             var relativeRoot = copiedAnimationRoots.TryGetValue(asset, out var animatorRoot) ? animatorRoot : root.transform;
@@ -669,8 +698,9 @@ namespace AvatarTools.Obfuscation.Editor
                     // A late control can have been appended to an already-owned menu.
                     if (expressionGraph && p.propertyType == SerializedPropertyType.String)
                     {
-                        string mapped = MapSerializedString(asset, p, root.transform);
-                        if (mapped != p.stringValue) { p.stringValue = mapped; changed = true; }
+                        var value = p.stringValue;
+                        string mapped = MapSerializedString(asset, p, root.transform, value);
+                        if (mapped != value) { p.stringValue = mapped; changed = true; }
                         continue;
                     }
                     if (p.propertyType != SerializedPropertyType.ObjectReference) continue;
@@ -681,6 +711,7 @@ namespace AvatarTools.Obfuscation.Editor
                     if (replacement != source) { p.objectReferenceValue = replacement; changed = true; }
                 }
                 if (changed) serialized.ApplyModifiedPropertiesWithoutUndo();
+                return changed || walker.HasManagedReferences;
             }
         }
 
@@ -754,13 +785,19 @@ namespace AvatarTools.Obfuscation.Editor
             return copy;
         }
 
-        private Shader CreateShaderCopy(Shader source, bool fileBacked)
+        private bool RetainShaderContract(Shader source, string path)
         {
-            string path = AssetDatabase.GetAssetPath(source);
             if (!path.EndsWith(".shader", StringComparison.OrdinalIgnoreCase) || !File.Exists(path) ||
                 source.name.StartsWith("VRChat/Mobile/", StringComparison.Ordinal) || source.name.StartsWith("Hidden/Internal", StringComparison.Ordinal) ||
                 source.name == "NadeVision/Depth Aware Nade")
-            { report.Note("内置/移动白名单/非源码 Shader 保留契约名称与实现"); return source; }
+            { report.Note("内置/移动白名单/非源码 Shader 保留契约名称与实现"); return true; }
+            return false;
+        }
+
+        private Shader CreateShaderCopy(Shader source, bool fileBacked)
+        {
+            string path = AssetDatabase.GetAssetPath(source);
+            if (RetainShaderContract(source, path)) return source;
             bool needsSource = RequiresShaderSourceFile(source) && !IsLockedShader(source);
             if (!needsSource)
             {
