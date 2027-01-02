@@ -32,7 +32,7 @@ namespace AvatarTools.Obfuscation.Validation
                 Run("Net texture growth, references " + test, () => GrowthReferences(test));
             foreach (string test in new[] { "exact", "mips", "reuse", "release", "work-limit", "same-name" })
                 Run("Net texture growth, boundary " + test, () => GrowthLimit(test));
-            foreach (string test in new[] { "mesh", "profile", "unknown-alias", "alias", "compressed" })
+            foreach (string test in new[] { "mesh", "profile", "swap", "unknown-alias", "alias", "compressed" })
                 Run("Net texture growth, material group " + test, () => GrowthMaterialGroup(test));
             foreach (string test in new[] { "layer", "rotated", "credit", "island" })
                 Run("Net texture growth, stages " + test, () => GrowthStages(test));
@@ -436,6 +436,17 @@ namespace AvatarTools.Obfuscation.Validation
                 skin.sharedMaterials = new[] { material, extra };
             }
             if (test == "profile") material.SetTexture("_MainColorAdjustMask", mask);
+            if (test == "swap")
+            {
+                // No renderer starts with this material. Its only owner is an object key.
+                BudgetRenderer(root, "Other", mask);
+                var swap = Track(new Material(Shader.Find("Unlit/Texture")) { mainTexture = source });
+                var clip = Track(new AnimationClip());
+                AnimationUtility.SetObjectReferenceCurve(clip, EditorCurveBinding.PPtrCurve("Other",
+                    typeof(SkinnedMeshRenderer), "m_Materials.Array.data[0]"),
+                    new[] { new ObjectReferenceKeyframe { time = 0, value = swap } });
+                Controller(root, clip);
+            }
             if (test == "alias") material.SetTexture("_BaseMap", mask);
             if (test == "unknown-alias") material.SetTexture("_BaseMap", Track(new RenderTexture(16, 16, 0)));
             if (test == "mesh" || test == "profile" || test == "compressed")
@@ -443,7 +454,7 @@ namespace AvatarTools.Obfuscation.Validation
             var uv = skin.sharedMesh.uv;
             var before = EditorJsonUtility.ToJson(material);
             var report = Process(root);
-            bool rejected = test == "profile" || test == "mesh";
+            bool rejected = test == "profile" || test == "mesh" || test == "swap";
             bool unknown = test == "unknown-alias";
             bool skip = rejected || unknown;
             CheckGrowth(report, test == "alias" ? -mask.GetRawTextureData<byte>().Length :
