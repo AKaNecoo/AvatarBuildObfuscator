@@ -50,7 +50,7 @@ VRChat Avatar 构建时混淆工具，自动处理 NDMF 构建副本，不覆盖
 
 可单独开启**烘焙恒定动画形变**，把默认值和所有已知动画始终一致的部分调整烘焙到网格。外部驱动需手动保留。
 
-**合成静态图层**（实验，默认关闭）按原顺序将 lilToon 2.4.1 的第二、第三主色图层中的一层或两层合入底图。仅处理 Windows D3D11 下符合条件的普通混合。支持同尺寸和通过画质检查的两倍尺寸差。第三层独立滚动时可只合成第二层。共用贴图的材质会一起检查。报告分别统计已合成的图层槽和不再独立引用的贴图。
+**合成静态图层**（实验，默认关闭）按原顺序将 lilToon 2.4.1 的第二、第三主色图层中的一层或两层合入底图。仅处理 Windows D3D11 下符合条件的普通混合。支持同尺寸和通过画质检查的两倍尺寸差。第三层独立滚动时可只合成第二层。共用贴图的材质会一起检查。报告分别统计已合成的图层槽和不再独立引用的贴图。标准 lilToon 的部分亮度动画可与静态合成和 UV 岛换位共用。改变图层、颜色、遮罩或 UV 的动画仍会阻止相应处理。
 
 **UV 岛换位**和**UV 与贴图旋转**均为实验功能，默认关闭。Windows D3D11 下优先移动兼容的 lilToon 2.4.1 或内置 Unlit 网格 UV 和贴图。局部换位先尝试上下或左右两半，再尝试中间半幅或边缘四分之一。两项同时开启时，符合条件的 lilToon 平铺主贴图及第二、第三层贴图可在旋转时沿水平、垂直或两个方向平移半幅。共享同一贴图的采样组需要兼容。报告会列出实际处理数量。整条区域无法交换时，还可尝试交换两块宽高各占贴图四分之一的小区域，保留其他部分。
 
@@ -137,7 +137,7 @@ Both modes preserve the shape table when animation addresses weights by index. N
 
 **Bake constant animated shapes** can fold an adjustment into the mesh when every known curve stays at the default value. Preserve any externally driven shapes.
 
-**Bake static layers** (experimental, off by default) bakes one or both eligible lilToon 2.4.1 color layers into the base in order. Requires Windows D3D11, normal blending and equal sizes or a supported 2× difference. An independently scrolling third layer can stay live above a baked second layer. Materials sharing textures are checked together. The report separates baked layer slots from distinct textures no longer referenced.
+**Bake static layers** (experimental, off by default) bakes one or both eligible lilToon 2.4.1 color layers into the base in order. Requires Windows D3D11, normal blending and equal sizes or a supported 2× difference. An independently scrolling third layer can stay live above a baked second layer. Materials sharing textures are checked together. The report separates baked layer slots from distinct textures no longer referenced. Selected brightness curves on stock lilToon now allow static baking and UV island moves. Layer, color, mask and UV animation still block those operations.
 
 **UV island shifts** and **UV / texture rotation** are experimental and off by default. On Windows D3D11, ABO first tries moving mesh UVs and textures together on supported lilToon 2.4.1 and built-in Unlit materials. For local shifts, ABO tries each half first, then the center half or an outer quarter. With both options enabled, eligible repeating lilToon main, second and third color maps can rotate with a half-tile shift along U, V or both. Groups sharing a texture must agree on the shift. See the build report for counts. If a full band cannot move, two patches each one quarter of the texture width and height can swap while the rest stays in place.
 
@@ -224,7 +224,7 @@ VRChat アバターのビルド時難読化ツールです。NDMF がコピー�
 
 **一定値のアニメーション形状をベイク** では、既知の全カーブが常に初期値と一致する調整をメッシュに反映できます。外部入力を使う形状は保持してください。
 
-**静的レイヤーを統合**（実験、既定で無効）は、lilToon 2.4.1 のメインカラー第2層・第3層の片方または両方を順番にベース画像へ統合します。Windows D3D11 の通常合成で、同じ解像度または条件を満たす2倍の解像度差に対応します。第3層だけが独立してスクロールする場合、第2層だけを統合できます。画像を共有するマテリアルはまとめて確認します。統合したスロット数と参照がなくなった画像数を別々に表示します。
+**静的レイヤーを統合**（実験、既定で無効）は、lilToon 2.4.1 のメインカラー第2層・第3層の片方または両方を順番にベース画像へ統合します。Windows D3D11 の通常合成で、同じ解像度または条件を満たす2倍の解像度差に対応します。第3層だけが独立してスクロールする場合、第2層だけを統合できます。画像を共有するマテリアルはまとめて確認します。統合したスロット数と参照がなくなった画像数を別々に表示します。標準の lilToon では一部の明るさアニメーションと静的統合・UV アイランド移動を併用できます。レイヤー、色、マスク、UV が変化する場合は該当処理を見送ります。
 
 **UV アイランドの移動**と**UV・テクスチャ回転**は実験機能で、初期設定では無効です。Windows D3D11 では、対応する lilToon 2.4.1 と組み込み Unlit のメッシュ UV と画像を先に移動します。局所移動では上下・左右の半分を先に試し、次に中央半分または端の4分の1を試します。両方を有効にすると、条件を満たす lilToon の繰り返し画像（メインカラー、第2・第3レイヤー）を回転時に縦・横または両方向に半タイルずらせます。共有画像では各グループの設定に互換性が必要です。処理件数はビルドレポートで確認できます。帯全体を移動できない場合は、幅と高さがそれぞれ画像の 1/4 の領域を 2 か所だけ入れ替えます。
 

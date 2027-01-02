@@ -1,5 +1,33 @@
 # Testing and validation
 
+## 0.9.5-beta.8
+
+The unpacked VPM candidate passed 1268 tests in Gamma and 1268 tests in Linear (29 suites per color space) in Unity 6000.0.67f1 on Windows x64 with Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. Unity 2022.3.22f1 with Avatar SDK 3.10.7 passed 843 checks targeting Win64. Unity 2022.3.22f1 with Avatar SDK 3.10.7 passed 27 checks targeting Android. Unity 2022.3.22f1 with Avatar SDK 3.10.7 passed 26 checks targeting iOS. Lighting tests verify that actual animation curves survive stacked layer baking and island moves. Guards include changed opacity, blend mode, layer toggles, UVs, object references and unknown properties.
+
+**Texture coverage.** Paired tests on one saved Windows avatar produced 63 transformed textures across 29 materials, compared with 62 across 28 on 0.9.4. The net growth limit was 0 MiB in both builds. Neither version found a safe static layer bake or local island swap on this avatar. Dedicated fixtures cover those paths, including reloading a bundle with two materials sharing one composite.
+
+Two separate comparisons measured exact top-mip matches across five builds per version, using ten pairings of the same five builds.
+
+- In a controlled replay with 49 corresponding outputs and materials rebound to standard lilToon, 154 of 490 comparisons matched on 0.9.4 and 145 on this build. Both used the same five fixed seeds. This is a shader substitution test.
+- In randomized full builds, 539 of 680 comparisons matched on 0.9.4 and 537 on this build. The 68 sampled textures were matched by unambiguous renderer and material-slot use. The sample includes unchanged textures and excludes property blocks and ambiguous bindings. Neither measure establishes how difficult it is to recover an individual asset.
+
+**Timing.** One warm-up per version preceded five alternating pairs of local SDK Test builds. The table reports medians and ranges. The last column is the median of the five per-pair percentage changes. Times overlap and exclude network upload.
+
+| Windows SDK Test | 0.9.4 | 0.9.5-beta.8 | Paired change |
+|---|---:|---:|---:|
+| ABO (s) | 17.670 (17.510–18.341) | 17.341 (17.247–18.439) | -1.46% |
+| NDMF (s) | 48.107 (46.616–49.175) | 47.316 (46.236–49.191) | -0.81% |
+| Packaging (s) | 62.823 (60.928–64.893) | 63.048 (62.568–71.347) | +3.48% |
+| Local build (s) | 120.341 (118.893–123.158) | 120.626 (119.690–130.949) | +1.46% |
+| Local bundle (MiB) | 90.347 (90.313–90.403) | 90.347 (90.298–90.399) | +0.01% |
+| Peak process working set (MiB) | 6405.930 (6276.328–6453.254) | 6435.543 (6381.727–6609.348) | +2.54% |
+
+The small change in ABO time did not translate into a faster overall build. Hardware load and thermal conditions were not controlled.
+
+**Regression checks.** All 210 sampled silhouette pairs matched, including warm-ups. The largest per-frame mean absolute RGB difference was 0.226/255. Both versions retained 298 BlendShapes with no unresolved shape bindings or invalid viseme or eyelid references. Both had 33 unresolved float bindings, two texture slot differences on reload and two texture format estimation errors. The first scene dirty event came from an upstream animation pass. All 12,004 checked files in the fixture's model and package directories retained their hashes.
+
+The Unity 6 Inspector fixture logged one known TextCore font atlas assertion in each color space. The three language checks passed. Mobile checks used editor targets. No live delivery account, upload or VRChat client was involved.
+
 ## 0.9.5-beta.7
 
 The unpacked VPM candidate passed 306 tests in Linear (9 suites per color space) in Unity 6000.0.67f1 on Windows x64 with Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. Unity 2022.3.22f1 with Avatar SDK 3.10.7 passed 215 checks targeting Win64. Reference tests exercise cyclic animation graphs, late textures, material and menu edits during callbacks, dirty subassets sharing one file and repeated SDK completion.
