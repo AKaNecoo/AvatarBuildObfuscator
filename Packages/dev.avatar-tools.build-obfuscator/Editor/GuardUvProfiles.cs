@@ -530,7 +530,27 @@ namespace AvatarTools.Obfuscation.Editor
             return false;
         }
 
-        private static bool ProfileScalarSafe(Material material, string family, string property, ShaderPropertyType? type)
+        // Static baking and island moves are stricter than rotation. A color
+        // curve, layer switch or blend mode can change the composite even when
+        // the sampler stays fixed. Only reviewed lighting limits may pass here.
+        private bool BlocksStaticProcessing(UvInputs inputs, Renderer renderer, Material material)
+        {
+            if (!inputs.Animated.TryGetValue(renderer.transform, out var bindings)) return false;
+            if (inputs.OtherMaterialReferences.Contains(renderer.transform) ||
+                material.shader == null || !StandardLilPass(material.shader, out _)) return true;
+            var shader = material.shader;
+            foreach (var binding in bindings)
+            {
+                if (!binding.StartsWith("material.", StringComparison.Ordinal)) return true;
+                string key = binding.Substring(9);
+                int index = shader.FindPropertyIndex(key);
+                ShaderPropertyType? type = index < 0 ? (ShaderPropertyType?)null : shader.GetPropertyType(index);
+                if (ReviewedLighting("lilToon", key, type) != true) return true;
+            }
+            return false;
+        }
+
+        private static bool? ReviewedLighting(string family, string property, ShaderPropertyType? type)
         {
             // One renderer curve reaches all material slots. These exact lighting
             // controls are absent from the other two reviewed shader sources,
@@ -550,6 +570,15 @@ namespace AvatarTools.Obfuscation.Editor
                     return Lighting("Poiyomi", ShaderPropertyType.Float);
                 case "_GL_LevelMin": case "_GL_LevelMax": case "_GL_LevelTweak": case "_GL_BlendPower":
                     return Lighting(UnlitWFProfile);
+                default: return null;
+            }
+        }
+
+        private static bool ProfileScalarSafe(Material material, string family, string property, ShaderPropertyType? type)
+        {
+            if (ReviewedLighting(family, property, type) is bool lighting) return lighting;
+            switch (property)
+            {
                 // In the four Poiyomi emission passes strength multiplies the
                 // sampled color. Projection, pan, Center Out and ST stay guarded.
                 case "_EmissionStrength": case "_EmissionStrength1": case "_EmissionStrength2": case "_EmissionStrength3":

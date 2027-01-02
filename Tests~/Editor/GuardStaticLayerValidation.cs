@@ -16,6 +16,9 @@ namespace AvatarTools.Obfuscation.Validation
         {
             results = new Results();
             SharedLayerCases();
+            foreach (string mode in new[] { "layer", "island", "other-slot", "unlit", "opacity", "blend", "toggle",
+                "uv", "alias", "component", "unknown", "object-key" })
+                Run("Lighting curves with static textures: " + mode, () => StaticLightingCase(mode));
             Run("Static layer: exact linear channel reuse", LayerChannelReuse);
             foreach (string test in new[] { "second", "third", "linear", "bilinear", "variable", "off", "none", "selected",
                 "outside", "shared", "all-users", "excluded", "mask", "blend", "two", "lighting", "offset", "animated",
@@ -40,6 +43,66 @@ namespace AvatarTools.Obfuscation.Validation
             var json = JsonUtility.ToJson(results, true);
             File.WriteAllText(output, json);
             return json;
+        }
+
+        private static void StaticLightingCase(string mode)
+        {
+            bool island = mode == "island" || mode == "unlit" || mode == "uv" || mode == "alias";
+            bool allowed = mode == "layer" || mode == "island" || mode == "other-slot";
+            var root = Root();
+            var marker = root.GetComponent<AvatarBuildObfuscator>();
+            marker.bakeStaticLayers = !island;
+            marker.experimentalIslandLayout = island;
+            marker.renameAssets = false;
+            marker.limitTextureGrowth = true;
+            marker.textureGrowthMiB = 0;
+            var mesh = island ? IslandMesh("local") : Mesh();
+            var skin = Renderer(root, "Body", mesh);
+            var material = Track(new Material(Shader.Find(mode == "unlit" ? "Unlit/Texture" : "lilToon")));
+            skin.sharedMaterial = material;
+            var basis = island ? IslandImageInput("local") : LayerPixels(false, "second");
+            var first = LayerPixels(true, "second");
+            var last = LayerPixels(false, "third");
+            if (island) material.mainTexture = basis;
+            else SetLayerStack(material, basis, first, last, .72f, .61f);
+
+            string key;
+            switch (mode)
+            {
+                case "other-slot": key = "_GL_LevelMin"; break;
+                case "uv": key = "_MainTex_ST.y"; break;
+                case "alias": key = "_LightMinLimitExtra"; break;
+                case "component": key = "_GL_LevelMin.w"; break;
+                case "opacity": key = "_Color2nd.a"; break;
+                case "blend": key = "_Main2ndTexBlendMode"; break;
+                case "toggle": key = "_UseMain3rdTex"; break;
+                case "unknown": key = "_UnknownLight"; break;
+                default: key = "_LightMinLimit"; break;
+            }
+            var clip = SamplingCurves(root, "_AsUnlit", key, "_LightMaxLimit");
+            if (mode == "object-key")
+                AnimationUtility.SetObjectReferenceCurve(clip, EditorCurveBinding.PPtrCurve("Body",
+                    typeof(SkinnedMeshRenderer), "material._GL_BlendPower"),
+                    new[] { new ObjectReferenceKeyframe { value = LayerPixels(true, "independent") } });
+            var before = EditorJsonUtility.ToJson(material);
+            var uv = mesh.uv;
+            var report = Process(root);
+            Check(report.BakedLayers == (!island && allowed ? 2 : 0) && report.DetachedLayers == report.BakedLayers &&
+                report.LocalIslandMaterials == (island && allowed ? 1 : 0) && report.WrappedIslandMaterials == 0,
+                "Incorrect lighting dependency guard: " + string.Join(" / ", report.Notes));
+            Check(before == EditorJsonUtility.ToJson(material) && uv.SequenceEqual(mesh.uv), "Source changes");
+            if (!allowed)
+            {
+                Check(skin.sharedMaterial.mainTexture == basis && (!island || skin.sharedMesh.uv.SequenceEqual(uv)),
+                    "Partial texture change");
+                return;
+            }
+            var copy = root.GetComponent<Animator>().runtimeAnimatorController.animationClips.First();
+            var curve = AnimationUtility.GetCurveBindings(copy).Single(b => b.propertyName == "material." + key);
+            Check(Math.Abs(AnimationUtility.GetEditorCurve(copy, curve).Evaluate(.5f) - .5f) < .0001f,
+                "Lighting curve changed");
+            if (!island) CheckLayerPixels(new[] { basis, first, last }, (Texture2D)skin.sharedMaterial.mainTexture,
+                .72f, .61f, QualitySettings.activeColorSpace == ColorSpace.Linear);
         }
 
         private static void LayerChannelReuse()

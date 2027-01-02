@@ -30,7 +30,7 @@ namespace AvatarTools.Obfuscation.Editor
                         r is SkinnedMeshRenderer skin && settings.Exclusions.Contains(skin) ||
                         r is MeshRenderer mr && mr.additionalVertexStreams != null ||
                         r.GetComponent<Cloth>() != null || r.HasPropertyBlock() || AmbiguousShapePath(r.transform) ||
-                        inputs.Animated.ContainsKey(r.transform) || inputs.Swaps.Contains(r.transform))) continue;
+                        BlocksStaticProcessing(inputs, r, material) || inputs.Swaps.Contains(r.transform))) continue;
 
                 var meshes = users.Select(RenderMesh).Distinct().ToArray();
                 // Keep first-use order in meshes. Membership probes need no ordering.

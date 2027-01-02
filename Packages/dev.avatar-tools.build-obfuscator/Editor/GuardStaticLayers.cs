@@ -170,7 +170,7 @@ namespace AvatarTools.Obfuscation.Editor
                 if (inputs.SwapMaterials.Contains(material) || users.Any(r => settings.ExcludeUv.Contains(r) ||
                     r is SkinnedMeshRenderer skin && settings.Exclusions.Contains(skin) ||
                     !(r is SkinnedMeshRenderer || r is MeshRenderer) || r.GetComponent<Cloth>() != null ||
-                    r.HasPropertyBlock() || AmbiguousShapePath(r.transform) || inputs.Animated.ContainsKey(r.transform) || inputs.Swaps.Contains(r.transform)))
+                    r.HasPropertyBlock() || AmbiguousShapePath(r.transform) || BlocksStaticProcessing(inputs, r, material) || inputs.Swaps.Contains(r.transform)))
                 { report.Note("静态图层：共享使用者涉及排除、属性块、材质动画、替换或特殊渲染器"); continue; }
 
                 try
