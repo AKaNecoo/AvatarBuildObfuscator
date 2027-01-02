@@ -221,9 +221,11 @@ namespace AvatarTools.Obfuscation.Validation
                 Run("lilToon " + n + " decal retained", () => LayerGroup(n, "decal"));
                 Run("lilToon " + n + " non-default projection retained", () => LayerGroup(n, "projection"));
                 Run("lilToon " + n + " animated ST retained", () => LayerGroup(n, "animated"));
+                Run("lilToon " + n + " animated blend and alpha retain sampling", () => LayerGroup(n, "blend"));
                 Run("lilToon " + n + " unsupported wrap preserves primary", () => LayerGroup(n, "wrap"));
             }
-            foreach (string mode in new[] { "separate", "pan", "locked", "shared", "stochastic", "block" })
+            foreach (string mode in new[] { "separate", "pan", "locked", "shared", "stochastic", "block",
+                "lighting-block", "point-sampler", "mirror-sampler", "missing-sampler" })
             {
                 string captured = mode;
                 Run("Poiyomi grouped samplers " + mode, () => DetailGroup(captured));
@@ -231,7 +233,11 @@ namespace AvatarTools.Obfuscation.Validation
             foreach (string layer in new[] { "", "2nd" })
                 Run("lilToon visible emission map and mask " + (layer == "" ? "1st" : layer), () => EmissionGroup(true, layer, "visible"));
             foreach (string layer in new[] { "", "1", "2", "3" })
+            {
                 Run("Poiyomi visible emission map and mask " + (layer == "" ? "0" : layer), () => EmissionGroup(false, layer, "visible"));
+                Run("Poiyomi animated emission strength and light clamps " + (layer == "" ? "0" : layer),
+                    () => EmissionGroup(false, layer, "brightness"));
+            }
             foreach (string mode in new[] { "map-pan", "mask-pan", "projection", "animated", "block", "mirror-once", "excluded" })
             {
                 Run("lilToon emission " + mode, () => EmissionGroup(true, "2nd", mode));
@@ -243,6 +249,13 @@ namespace AvatarTools.Obfuscation.Validation
             Run("lilToon and Poiyomi share one rotated mask within scope", SharedEmissionMask);
             Run("Swap adds an animated UV consumer", () => EmissionGroup(true, "", "swap-st"));
             Run("Swap adds an indexed block consumer", () => EmissionGroup(false, "", "swap-block"));
+            foreach (string property in new[] { "_GL_LevelMin.x", "_GL_LevelMinExtra", "_MainTex_ST.x", "_Main2ndTex_UVMode",
+                "_Main3rdTexAngle", "_MainTex_TexelSize.x" })
+                Run("lilToon mixed lighting still retains " + property, () => UnsafeLightCurve("lilToon", property));
+            foreach (string property in new[] { "_LightingCap.x", "_EmissionStrength4", "_EmissionMaskUV", "_ShaderOptimizerEnabled",
+                "_MainTex_ST.y", "_MainPixelMode", "_DetailTexPan.x" })
+                Run("Poiyomi mixed lighting still retains " + property, () => UnsafeLightCurve(".poiyomi/Poiyomi Toon", property));
+            Run("An object reference cannot pass as a scalar curve", () => UnsafeLightCurve("lilToon", "_GL_LevelMax", true));
             Run("lilToon standard layer sampling", () => ProfileRendering("lilToon", "_MainTex"));
             Run("Poiyomi standard sampling", () => ProfileRendering(".poiyomi/Poiyomi Toon", "_MainTex"));
             Run("lilToon unsupported compressed mip layout", ProfileCompressedLayout);
@@ -271,6 +284,32 @@ namespace AvatarTools.Obfuscation.Validation
             }
         }
 
+        private static AnimationClip SamplingCurves(GameObject root, params string[] properties)
+        {
+            var clip = Track(new AnimationClip());
+            foreach (string property in properties)
+                AnimationUtility.SetEditorCurve(clip, EditorCurveBinding.FloatCurve("Body", typeof(SkinnedMeshRenderer),
+                    "material." + property), AnimationCurve.Linear(0, 0, 1, 1));
+            Controller(root, clip);
+            return clip;
+        }
+
+        private static void UnsafeLightCurve(string shader, string property, bool reference = false)
+        {
+            var f = ProfileFixture(shader, "_MainTex");
+            var clip = SamplingCurves(f.Item1, "_GL_LevelMin", "_LightingCap", "_LightMinLimit");
+            if (reference)
+                AnimationUtility.SetObjectReferenceCurve(clip, EditorCurveBinding.PPtrCurve("Body", typeof(SkinnedMeshRenderer),
+                    "material." + property), new[] { new ObjectReferenceKeyframe { value = f.Item4 } });
+            else
+                AnimationUtility.SetEditorCurve(clip, EditorCurveBinding.FloatCurve("Body", typeof(SkinnedMeshRenderer),
+                    "material." + property), AnimationCurve.Linear(0, 0, 1, 1));
+            var report = Process(f.Item1);
+            Check(report.TransformedUvMaterials == 0 && report.TransformedUvTextures == 0,
+                "A lighting curve hid an unsafe binding: " + property);
+            VerifyGroupSlot(f.Item3, f.Item2.sharedMaterial, "_MainTex", false);
+        }
+
         private static void LayerGroup(string layer, string mode)
         {
             var f = ProfileFixture("lilToon", "_MainTex");
@@ -285,16 +324,17 @@ namespace AvatarTools.Obfuscation.Validation
             if (mode == "projection") m.SetFloat(tex + "_UVMode", 4);
             if (mode == "decal") m.SetFloat(tex + "IsDecal", 1);
             if (mode == "wrap") overlay.wrapMode = TextureWrapMode.MirrorOnce;
-            if (mode == "animated")
+            if (mode == "animated") SamplingCurves(f.Item1, "_GL_LevelMin", tex + "_ST.x");
+            if (mode == "blend")
             {
-                var clip = Track(new AnimationClip());
-                AnimationUtility.SetEditorCurve(clip, EditorCurveBinding.FloatCurve("Body", typeof(SkinnedMeshRenderer),
-                    "material." + tex + "_ST.x"), AnimationCurve.Linear(0, 0, 1, 1));
-                Controller(f.Item1, clip);
+                SamplingCurves(f.Item1, "_GL_LevelMin", "_LightingMinLightBrightness", tex + "BlendMode", tex + "AlphaMode");
+                m.SetFloat(tex + "BlendMode", 1);
+                m.SetFloat(tex + "AlphaMode", 1);
             }
             string source = EditorJsonUtility.ToJson(m);
             var before = UvPixels(f.Item1);
-            if (mode == "independent")
+            bool change = mode == "independent" || mode == "blend";
+            if (change)
             {
                 m.SetTexture(tex, Texture2D.blackTexture);
                 var muted = UvPixels(f.Item1);
@@ -303,7 +343,6 @@ namespace AvatarTools.Obfuscation.Validation
             }
             var report = Process(f.Item1);
             var copy = f.Item2.sharedMaterial;
-            bool change = mode == "independent";
             Check(copy != m && source == EditorJsonUtility.ToJson(m), "Source material changed");
             VerifyGroupSlot(m, copy, tex, change);
             VerifyGroupSlot(m, copy, "_MainTex", mode == "wrap");
@@ -323,7 +362,11 @@ namespace AvatarTools.Obfuscation.Validation
             m.SetTextureOffset("_DetailTex", new Vector2(.34f, .11f));
             m.SetFloat("_DetailEnabled", 1);
             m.EnableKeyword("FINALPASS");
-            if (mode != "shared") m.SetFloat("_MainTexStochastic", 1);
+            bool sharedSampler = mode.EndsWith("-sampler", StringComparison.Ordinal);
+            if (mode != "shared" && !sharedSampler) m.SetFloat("_MainTexStochastic", 1);
+            if (mode == "point-sampler") f.Item4.filterMode = FilterMode.Point;
+            if (mode == "mirror-sampler") f.Item4.wrapModeU = TextureWrapMode.MirrorOnce;
+            if (mode == "missing-sampler") m.SetTexture("_MainTex", null);
             if (mode == "pan") m.SetVector("_DetailTexPan", Vector4.one);
             if (mode == "locked") m.SetFloat("_ShaderOptimizerEnabled", 1);
             if (mode == "stochastic") m.SetFloat("_DetailTexStochastic", 1);
@@ -332,6 +375,14 @@ namespace AvatarTools.Obfuscation.Validation
                 var block = new MaterialPropertyBlock();
                 block.SetVector("_DetailTex_ST", Vector4.one);
                 f.Item2.SetPropertyBlock(block);
+            }
+            if (mode == "lighting-block")
+            {
+                var block = new MaterialPropertyBlock();
+                block.SetFloat("_LightingMinLightBrightness", .375f);
+                block.SetFloat("_LightingCapEnabled", 1);
+                block.SetFloat("_LightingCap", .875f);
+                f.Item2.SetPropertyBlock(block, 0);
             }
             var before = UvPixels(f.Item1);
             if (mode == "shared")
@@ -344,15 +395,23 @@ namespace AvatarTools.Obfuscation.Validation
             string source = EditorJsonUtility.ToJson(m);
             var report = Process(f.Item1);
             var copy = f.Item2.sharedMaterial;
-            bool blocked = mode == "locked" || mode == "block";
+            bool blocked = mode == "locked" || mode == "block" || sharedSampler;
             bool changed = !blocked && mode != "pan" && mode != "stochastic";
             Check(source == EditorJsonUtility.ToJson(m), "Source material changed");
-            VerifyGroupSlot(m, copy, "_MainTex", mode == "shared");
+            if (mode == "missing-sampler") Check(copy.GetTexture("_MainTex") == null, "Missing main texture replaced");
+            else VerifyGroupSlot(m, copy, "_MainTex", mode == "shared");
             VerifyGroupSlot(m, copy, "_DetailTex", changed);
             VerifyGroupSlot(m, copy, "_AlphaMask", !blocked);
             VerifyGroupSlot(m, copy, "_DetailMask", !blocked);
             Check(copy.GetTexture("_AlphaMask") == copy.GetTexture("_DetailMask"), "Shared masks changed");
             Check(report.TransformedUvTextures == (blocked ? 0 : mode == "shared" ? 2 : 1), "Duplicate rotated texture");
+            if (mode == "lighting-block")
+            {
+                var block = new MaterialPropertyBlock();
+                f.Item2.GetPropertyBlock(block, 0);
+                Check(block.GetFloat("_LightingMinLightBrightness") == .375f && block.GetFloat("_LightingCap") == .875f &&
+                    block.GetFloat("_LightingCapEnabled") == 1, "Lighting block changed");
+            }
             Check(PixelDifference(before, UvPixels(f.Item1)) <= 3, "Poiyomi render changed");
         }
 
@@ -391,13 +450,10 @@ namespace AvatarTools.Obfuscation.Validation
             if (mode == "locked") m.SetFloat("_ShaderOptimizerEnabled", 1);
             if (mode == "mirror-once") f.Item4.wrapModeV = TextureWrapMode.MirrorOnce;
             if (mode == "animated" || mode == "animated-uv")
-            {
-                var clip = Track(new AnimationClip());
-                string control = mode == "animated" ? mask + "_ST.x" : map + "_UVMode";
-                AnimationUtility.SetEditorCurve(clip, EditorCurveBinding.FloatCurve("Body", typeof(SkinnedMeshRenderer),
-                    "material." + control), AnimationCurve.Linear(0, 0, 1, 1));
-                Controller(f.Item1, clip);
-            }
+                SamplingCurves(f.Item1, "_GL_LevelMin", mode == "animated" ? mask + "_ST.x" : map + "_UVMode");
+            if (mode == "brightness" || mode == "locked")
+                SamplingCurves(f.Item1, "_GL_LevelMin", "_LightMaxLimit", "_LightingMinLightBrightness",
+                    "_LightingCapEnabled", "_LightingCap", "_EmissionStrength" + layer);
             if (mode == "block")
             {
                 var block = new MaterialPropertyBlock();
@@ -429,8 +485,14 @@ namespace AvatarTools.Obfuscation.Validation
                 }
                 Controller(f.Item1, clip);
             }
-            Color32[] before = null;
-            if (mode == "visible")
+            Color32[] before = null, dimmed = null;
+            if (mode == "brightness")
+            {
+                m.SetFloat("_EmissionStrength" + layer, .25f);
+                dimmed = UvPixels(f.Item1);
+                m.SetFloat("_EmissionStrength" + layer, 1);
+            }
+            if (mode == "visible" || mode == "brightness")
             {
                 before = UvPixels(f.Item1);
                 foreach (string slot in new[] { map, mask })
@@ -464,6 +526,12 @@ namespace AvatarTools.Obfuscation.Validation
             Check(source == EditorJsonUtility.ToJson(m) && pixels.SequenceEqual(image.GetRawTextureData<byte>().ToArray()) &&
                 uv.SequenceEqual(f.Item2.sharedMesh.uv), "Source or mesh UV changed");
             if (before != null) Check(PixelDifference(before, UvPixels(f.Item1)) <= 3, "Emission sampling changed");
+            if (dimmed != null)
+            {
+                Check(PixelDifference(dimmed, before) > 10, "Emission strength did not affect the rendered output");
+                copy.SetFloat("_EmissionStrength" + layer, .25f);
+                Check(PixelDifference(dimmed, UvPixels(f.Item1)) <= 3, "Dimmed emission sampling changed");
+            }
         }
 
         private static void SharedEmissionMask()
@@ -520,6 +588,7 @@ namespace AvatarTools.Obfuscation.Validation
             Run("NonToon compressed base texture preserves rendered sampling", () => NonToonSimpleRendering(true));
             Run("NonToon non-default texture remains unchanged", NonToonPreserved);
             Run("UnlitWF independent second layer", () => ProfileRendering("UnlitWF/WF_UnToon_Opaque", "_TX2_MainTex"));
+            Run("Mixed light-limit curves respect each shader and lock state", MixedLightingSlots);
             Run("Retain very slow texture scrolling", () => ProfilePreserve("slow"));
             Run("lilToon unreadable compressed material renders identically", () => ProfileRendering("lilToon", "_MainTex", true));
             Run("Poiyomi unreadable compressed material renders identically", () => ProfileRendering(".poiyomi/Poiyomi Toon", "_MainTex", true));
@@ -950,6 +1019,51 @@ namespace AvatarTools.Obfuscation.Validation
                 Controller(f.Item1, clip); var before = UvPixels(f.Item1);
                 Check(Process(f.Item1).TransformedUvMaterials == 1 && PixelDifference(before, UvPixels(f.Item1)) <= 3, "Light clamp changed texture sampling");
             }
+        }
+
+        private static void MixedLightingSlots()
+        {
+            var f = ProfileFixture("UnlitWF/WF_UnToon_Opaque", "_TX2_MainTex");
+            var lil = Track(new Material(Shader.Find("lilToon")));
+            var poi = Track(new Material(Shader.Find(".poiyomi/Poiyomi Toon")));
+            poi.SetTexture("_AlphaMask", f.Item4);
+            var locked = Track(new Material(poi));
+            locked.SetFloat("_ShaderOptimizerEnabled", 1);
+            var unknown = Track(new Material(Shader.Find("Standard")));
+            var sources = new[] { f.Item3, lil, poi, locked, unknown };
+            foreach (var source in sources) source.SetTexture("_MainTex", f.Item4);
+            var before = UvPixels(f.Item1);
+            var originals = sources.Select(m => EditorJsonUtility.ToJson(m)).ToArray();
+            f.Item2.sharedMaterials = sources;
+            var clip = SamplingCurves(f.Item1, "_GL_LevelMin", "_GL_LevelMax", "_GL_LevelTweak", "_GL_BlendPower",
+                "_LightMinLimit", "_LightMaxLimit", "_AsUnlit", "_LightingMinLightBrightness", "_LightingCap", "_LightingCapEnabled");
+            var uv = f.Item2.sharedMesh.uv;
+            var report = Process(f.Item1);
+            var copies = f.Item2.sharedMaterials;
+            Check(report.TransformedUvMaterials == 3 && copies.Length == sources.Length && uv.SequenceEqual(f.Item2.sharedMesh.uv),
+                "Incorrect treatment of mixed renderer slots: " + string.Join(", ", report.Notes));
+            for (int i = 0; i < sources.Length; i++)
+            {
+                VerifyGroupSlot(sources[i], copies[i], "_MainTex", i == 1 || i == 2);
+                Check(originals[i] == EditorJsonUtility.ToJson(sources[i]), "Source material changed at " + i);
+            }
+            VerifyGroupSlot(f.Item3, copies[0], "_TX2_MainTex", true);
+            VerifyGroupSlot(poi, copies[2], "_AlphaMask", true);
+            VerifyGroupSlot(locked, copies[3], "_AlphaMask", false);
+            Check(copies[3].GetFloat("_ShaderOptimizerEnabled") == 1, "Lock state changed");
+            var output = f.Item1.GetComponent<Animator>().runtimeAnimatorController.animationClips.Single();
+            var bindings = AnimationUtility.GetCurveBindings(output);
+            Check(output != clip && bindings.Length == 10, "Missing build clip or light controls");
+            foreach (var binding in AnimationUtility.GetCurveBindings(clip))
+            {
+                var mapped = bindings.Single(b => b.type == binding.type && b.propertyName == binding.propertyName);
+                Check(binding.path == "Body" && f.Item1.transform.Find(mapped.path) == f.Item2.transform &&
+                    AnimationUtility.GetEditorCurve(clip, binding).keys.SequenceEqual(AnimationUtility.GetEditorCurve(output, mapped).keys),
+                    "Lighting binding or values changed: " + binding.propertyName);
+            }
+            f.Item2.sharedMaterials = new[] { copies[0] };
+            Check(before.Any(c => c.r != before[0].r) && PixelDifference(before, UvPixels(f.Item1)) <= 3,
+                "UnlitWF light controls changed second-layer sampling");
         }
 
         private static void ProfileShadowLut()

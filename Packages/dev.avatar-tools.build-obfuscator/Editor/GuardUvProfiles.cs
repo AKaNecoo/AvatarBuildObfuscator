@@ -31,7 +31,7 @@ namespace AvatarTools.Obfuscation.Editor
             internal BlockProperty[] BlockProperties;
             internal Dictionary<string, ShaderPropertyType?> AnimatedTypes;
 
-            internal void Classify()
+            internal void Classify(Shader active)
             {
                 switch (Package?.name)
                 {
@@ -44,7 +44,9 @@ namespace AvatarTools.Obfuscation.Editor
                         break;
                     case "com.poiyomi.toon":
                         Family = "Poiyomi";
-                        if (Package.version != "10.0.27" || !Path.Replace('\\', '/').Contains("/Shaders/10.0/Toon/Poiyomi Toon.shader"))
+                        if ((Package.version != "10.0.27" && Package.version != "10.0.33") || Source.name != ".poiyomi/Poiyomi Toon" ||
+                            Path.Replace('\\', '/') != "Packages/com.poiyomi.toon/_PoiyomiShaders/Shaders/10.0/Toon/Poiyomi Toon.shader" ||
+                            !UnlockedPoiyomiShader(Source) || active != Source && !UnlockedPoiyomiShader(active))
                             UnsupportedReason = LockedOrUnsupported;
                         break;
                     case "jp.lilxyzw.nontoon":
@@ -52,14 +54,25 @@ namespace AvatarTools.Obfuscation.Editor
                         UnsupportedReason = "基础贴图直接使用原始UV0；仅默认单贴图配置可经独立网格路线转换，其余保留";
                         break;
                     case "jp.whiteflare.unlitwf":
-                        Family = "UnlitWF（二层/背面贴图）";
+                        Family = UnlitWFProfile;
                         if (Package.version != "2.14.0" || Source.name != "UnlitWF/WF_UnToon_Opaque")
                             UnsupportedReason = "未验证版本或变体";
                         break;
                 }
             }
+
+            // A copied build shader may be renamed. Check the lock declaration on
+            // both schemas once, then check each material's value in ProfilePlan.
+            private static bool UnlockedPoiyomiShader(Shader shader)
+            {
+                int index = shader.FindPropertyIndex("_ShaderOptimizerEnabled");
+                return index >= 0 && !shader.name.StartsWith("Hidden/Locked/", StringComparison.Ordinal) &&
+                    shader.GetPropertyAttributes(index).Contains("ThryShaderOptimizerLockButton") &&
+                    shader.GetPropertyDefaultFloatValue(index) == 0;
+            }
         }
 
+        private const string UnlitWFProfile = "UnlitWF（二层/背面贴图）";
         private const string LockedOrUnsupported = "未验证版本、非标准或已锁定Shader";
         private static readonly string[] LilVariants = { "lilToon", "Hidden/lilToonCutout", "Hidden/lilToonTransparent",
             "Hidden/lilToonOutline", "Hidden/lilToonCutoutOutline", "Hidden/lilToonTransparentOutline" };
@@ -98,7 +111,7 @@ namespace AvatarTools.Obfuscation.Editor
                 }
                 catch (ArgumentException) { /* Invalid asset paths cannot identify a reviewed shader. */ }
             }
-            result.Classify();
+            result.Classify(shader);
             sampling.Shaders.Add(shader, result);
             return result;
         }
@@ -298,7 +311,7 @@ namespace AvatarTools.Obfuscation.Editor
 
         // Point samples at exact texel boundaries and asymmetric addressing do not
         // commute with a half-turn. Check the actual sampler, not just the image.
-        private static bool EmissionSampler(Texture sampler) => sampler is Texture2D &&
+        private static bool HalfTurnSampler(Texture sampler) => sampler is Texture2D &&
             sampler.filterMode != FilterMode.Point && sampler.wrapModeU != TextureWrapMode.MirrorOnce &&
             sampler.wrapModeV != TextureWrapMode.MirrorOnce;
 
@@ -310,14 +323,14 @@ namespace AvatarTools.Obfuscation.Editor
             var main = material.GetTexture("_MainTex");
             var image = material.GetTexture(map);
             // Do not generate a second copy of a texture that must stay on the main slot.
-            if ((!keepMain || image != main) && EmissionSampler(image) && !VectorActive(material, map + "_ScrollRotate") &&
+            if ((!keepMain || image != main) && HalfTurnSampler(image) && !VectorActive(material, map + "_ScrollRotate") &&
                 !Active(material, map + "_UVMode", prefix + "ParallaxDepth"))
                 IndependentSlot(groups, material, map);
 
             // LIL_FEATURE_ANIMATE_EMISSION_MASK_UV chooses uv0 or uvMain. Both
             // branches apply the mask's own ST last when ScrollRotate is zero.
             // The input is unchanged only because the main group is retained.
-            if (keepMain && EmissionSampler(main) && material.GetTexture(mask) != main &&
+            if (keepMain && HalfTurnSampler(main) && material.GetTexture(mask) != main &&
                 !VectorActive(material, mask + "_ScrollRotate"))
                 IndependentSlot(groups, material, mask);
         }
@@ -393,7 +406,10 @@ namespace AvatarTools.Obfuscation.Editor
             {
                 if (Active(material, "_ShaderOptimizerEnabled"))
                 { reason = LockedOrUnsupported; return null; }
-                // Each sample uses its own poiUV(..., ST). Do not change the shared sampler.
+                // The alpha, detail and emission slots have separate poiUV(..., ST)
+                // but use the main sampler, including the 10.0.33 depth pass.
+                if (!HalfTurnSampler(material.GetTexture("_MainTex")))
+                { reason = "主贴图采样器缺失、点采样或 MirrorOnce"; return null; }
                 if (!VectorActive(material, "_AlphaMaskPan") && !Active(material, "_AlphaMaskUV")) IndependentSlot(groups, material, "_AlphaMask");
                 if (Active(material, "_DetailEnabled"))
                 {
@@ -401,14 +417,14 @@ namespace AvatarTools.Obfuscation.Editor
                         if (!VectorActive(material, property + "Pan") && !Active(material, property + "Stochastic", property + "UV"))
                             IndependentSlot(groups, material, property);
                 }
-                if (allowEmission && EmissionSampler(material.GetTexture("_MainTex")))
+                if (allowEmission)
                     foreach (string layer in new[] { "", "1", "2", "3" })
                         PoiyomiEmission(groups, material, layer);
                 if (VectorActive(material, "_MainTexPan") || Active(material, "_MainTexStochastic", "_MainPixelMode", "_VideoEffectsEnable", "_ScreenSpaceMesh"))
                 { reason = "主贴图滚动、随机采样、像素化、视频或屏幕空间契约"; return null; }
                 AddSlot(plan, material, "_MainTex", UvCompensation.Primary);
             }
-            else if (family == "UnlitWF（二层/背面贴图）")
+            else if (family == UnlitWFProfile)
             {
                 // Main ST also drives procedural effects and vertex outline width: retain it.
                 AddSlot(plan, material, "_TX2_MainTex", UvCompensation.Primary);
@@ -505,7 +521,7 @@ namespace AvatarTools.Obfuscation.Editor
                 if (!block.HasProperty(property.Id) && !(property.Type == ShaderPropertyType.Texture &&
                     (block.HasProperty(property.St) || block.HasProperty(property.TexelSize)))) continue;
                 // Safety depends on this material's current emission and outline maps.
-                if (family == "lilToon" && LilScalarSafe(material, property.Name, property.Type)) continue;
+                if (ProfileScalarSafe(material, family, property.Name, property.Type)) continue;
                 report.Note("实验 UV：保留材质属性块覆盖 " + property.Name);
                 return true;
             }
@@ -514,11 +530,43 @@ namespace AvatarTools.Obfuscation.Editor
             return false;
         }
 
+        private static bool ProfileScalarSafe(Material material, string family, string property, ShaderPropertyType? type)
+        {
+            // One renderer curve reaches all material slots. These exact lighting
+            // controls are absent from the other two reviewed shader sources,
+            // including their undeclared uniforms. Missing properties in general
+            // are not safe: texture ST, for example, is not a ShaderLab property.
+            bool Lighting(string owner, ShaderPropertyType expected = ShaderPropertyType.Range) =>
+                family == owner ? type == expected :
+                !type.HasValue && (family == "lilToon" || family == "Poiyomi" || family == UnlitWFProfile);
+
+            switch (property)
+            {
+                case "_AsUnlit": case "_LightMinLimit": case "_LightMaxLimit":
+                    return Lighting("lilToon");
+                case "_LightingMinLightBrightness": case "_LightingCap":
+                    return Lighting("Poiyomi");
+                case "_LightingCapEnabled":
+                    return Lighting("Poiyomi", ShaderPropertyType.Float);
+                case "_GL_LevelMin": case "_GL_LevelMax": case "_GL_LevelTweak": case "_GL_BlendPower":
+                    return Lighting(UnlitWFProfile);
+                // In the four Poiyomi emission passes strength multiplies the
+                // sampled color. Projection, pan, Center Out and ST stay guarded.
+                case "_EmissionStrength": case "_EmissionStrength1": case "_EmissionStrength2": case "_EmissionStrength3":
+                    return family == "Poiyomi" && type == ShaderPropertyType.Range;
+                default:
+                    return family == "lilToon" && type.HasValue && LilScalarSafe(material, property, type.Value);
+            }
+        }
+
         private static bool LilScalarSafe(Material material, string property, ShaderPropertyType type)
         {
             if (type != ShaderPropertyType.Float && type != ShaderPropertyType.Range && type != ShaderPropertyType.Int) return false;
             if (property == "_OutlineVectorUVMode" && material.HasProperty("_OutlineVectorTex") &&
                 material.GetTexture("_OutlineVectorTex") != null) return false;
+            // lil_common_frag applies these to already sampled layer colors.
+            if (property == "_Main2ndTexBlendMode" || property == "_Main3rdTexBlendMode" ||
+                property == "_Main2ndTexAlphaMode" || property == "_Main3rdTexAlphaMode") return true;
             if (property.StartsWith("_Main2ndTex", StringComparison.Ordinal) ||
                 property.StartsWith("_Main3rdTex", StringComparison.Ordinal)) return false;
             // These controls can invalidate the reviewed texture-coordinate/compile-branch
@@ -538,6 +586,7 @@ namespace AvatarTools.Obfuscation.Editor
             internal readonly List<Material> Materials = new List<Material>();
             internal readonly Dictionary<Material, List<Renderer>> Users = new Dictionary<Material, List<Renderer>>();
             internal readonly Dictionary<Transform, List<string>> Animated = new Dictionary<Transform, List<string>>();
+            internal readonly HashSet<Transform> OtherMaterialReferences = new HashSet<Transform>();
             internal bool HasMaterialCurves;
             internal readonly HashSet<Transform> Swaps = new HashSet<Transform>();
             internal readonly HashSet<Material> SwapMaterials = new HashSet<Material>();
@@ -615,6 +664,7 @@ namespace AvatarTools.Obfuscation.Editor
                         if (keys.All(k => k.value == null || k.value is Material)) return;
                     }
                     if (target == null) return;
+                    if (objectCurve) inputs.OtherMaterialReferences.Add(target);
                     if (!inputs.Animated.TryGetValue(target, out var properties))
                         inputs.Animated.Add(target, properties = new List<string>());
                     if (!properties.Contains(property)) properties.Add(property);
@@ -625,6 +675,8 @@ namespace AvatarTools.Obfuscation.Editor
         private bool MaterialAnimated(UvInputs inputs, Renderer renderer, Material material, string family)
         {
             if (!inputs.Animated.TryGetValue(renderer.transform, out var properties)) return false;
+            if (inputs.OtherMaterialReferences.Contains(renderer.transform))
+            { report.Note("实验 UV：保留材质对象引用动画"); return true; }
             foreach (string binding in properties)
             {
                 if (binding.StartsWith("material.", StringComparison.Ordinal))
@@ -643,9 +695,9 @@ namespace AvatarTools.Obfuscation.Editor
                         info.AnimatedTypes.Add(property, type);
                     }
                     if (type == ShaderPropertyType.Color) continue;
+                    if (dot < 0 && ProfileScalarSafe(material, family, property, type)) continue;
                     if (family == "lilToon")
                     {
-                        if (type.HasValue && LilScalarSafe(material, property, type.Value)) continue;
                         // Unknown uniforms can still drive sampling, e.g. _MainTex_ST.
                         if (!type.HasValue && new[] { "_CustomGravitySize", "_DPSOrificeChannel", "_Envelope", "_LeftHand", "_RightHand",
                             "_LeftFoot", "_RightFoot", "_HeadEnabled", "_LimbVisibility", "_Strength", "_HeadContact" }.Contains(property)) continue;
