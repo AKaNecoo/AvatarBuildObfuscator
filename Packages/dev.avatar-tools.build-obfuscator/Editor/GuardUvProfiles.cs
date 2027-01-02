@@ -119,9 +119,11 @@ namespace AvatarTools.Obfuscation.Editor
         // Mesh UVs/tangents and unrelated projection maps are left untouched by this route.
         private void TransformProfileTextures(RendererIndex renderers, UvInputs inputs, RotationCache cache)
         {
-            if (GraphicsSettings.currentRenderPipeline != null || unknownDriver && !settings.HasSubtreeOverrides && settings.Mode == ProtectionMode.Conservative)
-            { report.Note("实验 UV：Shader适配仅支持内置渲染管线；保守模式保留未知驱动"); return; }
+            if (unknownDriver && !settings.HasSubtreeOverrides && settings.Mode == ProtectionMode.Conservative)
+            { report.Note("实验 UV：保守模式保留未知驱动"); return; }
             var meshes = new HashSet<Mesh>();
+            var blocked = textureGrowth != null ? new List<List<UvSlot>>() : null;
+            var counted = textureGrowth != null ? new HashSet<Material>() : null;
             var deferred = CanShiftProfiles(inputs)
                 ? new List<(string family, List<List<UvSlot>> groups, List<Renderer> users)>() : null;
             if (deferred != null) cache.Shifts = new RotationShifts(this, inputs);
@@ -172,17 +174,89 @@ namespace AvatarTools.Obfuscation.Editor
             }
             if (deferred != null)
                 foreach (var item in deferred) ApplyProfile(item.family, item.groups, item.users);
+            // Groups sharing a texture can each exceed the cap in isolation even
+            // when the last replacement releases the entire original. Only retry
+            // refused groups. Successful independent operations stay committed.
+            if (blocked != null && blocked.Count != 0)
+            {
+                foreach (var batch in LinkedProfiles(blocked, cache))
+                {
+                    var slots = batch.Count == 1 ? batch[0] : batch.SelectMany(x => x).ToList();
+                    if (batch.Count > 1 && slots.Select(s => (s.Material, s.Property)).Distinct().Count() != slots.Count)
+                    {
+                        report.TextureGrowthUnknownSkips++;
+                        report.Note("贴图净增量：多个采样组写入同一材质属性，保留本组");
+                        continue;
+                    }
+                    if (!TryRotateGroup("共享采样 " + slots[0].Property, slots, cache, groupCount: batch.Count)) continue;
+                    if (batch.Count > 1)
+                    {
+                        int Uses(List<UvSlot> group) => group.Where(s => s.Texture != null).Select(s => s.Texture).Distinct().Count();
+                        report.ReusedUvTextures += batch.Sum(Uses) - Uses(slots);
+                    }
+                    foreach (var group in batch)
+                    {
+                        var material = group[0].Material;
+                        RecordProfile(material, "共享", inputs.Users[material]);
+                    }
+                }
+            }
             report.TransformedUvMeshes += meshes.Count;
 
             void ApplyProfile(string family, List<List<UvSlot>> groups, List<Renderer> users)
             {
                 bool changed = false;
                 foreach (var group in groups)
-                    changed |= TryRotateGroup(family + " " + group[0].Property, group, cache);
-                if (!changed) return;
+                {
+                    Action defer = null;
+                    if (blocked != null) defer = () => blocked.Add(group);
+                    changed |= TryRotateGroup(family + " " + group[0].Property, group, cache, deferGrowth: defer);
+                }
+                if (changed) RecordProfile(groups[0][0].Material, family, users);
+            }
+
+            void RecordProfile(Material material, string family, List<Renderer> users)
+            {
+                if (counted != null && !counted.Add(material)) return;
                 report.TransformedUvMaterials++;
                 foreach (var renderer in users) { var mesh = RenderMesh(renderer); if (mesh != null) meshes.Add(mesh); }
                 report.Note("实验 UV：已转换" + family + "材质采样及关联贴图；未修改网格UV、未添加运行时解密");
+            }
+        }
+
+        // Only uncached outputs connect transactions. The shift planner has
+        // already reconciled all inputs in each such connected component.
+        private static IEnumerable<List<List<UvSlot>>> LinkedProfiles(List<List<UvSlot>> groups, RotationCache cache)
+        {
+            var users = new Dictionary<Texture2D, List<int>>();
+            for (int i = 0; i < groups.Count; i++)
+                foreach (var slot in groups[i])
+                {
+                    if (slot.Texture == null || cache.Outputs.ContainsKey(slot.Texture)) continue;
+                    if (!users.TryGetValue(slot.Texture, out var indices))
+                        users.Add(slot.Texture, indices = new List<int>());
+                    indices.Add(i);
+                }
+
+            var seen = new bool[groups.Count];
+            for (int i = 0; i < groups.Count; i++)
+            {
+                if (seen[i]) continue;
+                var batch = new List<List<UvSlot>> { groups[i] };
+                seen[i] = true;
+                for (int j = 0; j < batch.Count; j++)
+                    foreach (var slot in batch[j])
+                    {
+                        if (slot.Texture == null || !users.TryGetValue(slot.Texture, out var indices)) continue;
+                        users.Remove(slot.Texture);
+                        foreach (int next in indices)
+                        {
+                            if (seen[next]) continue;
+                            seen[next] = true;
+                            batch.Add(groups[next]);
+                        }
+                    }
+                yield return batch;
             }
         }
 

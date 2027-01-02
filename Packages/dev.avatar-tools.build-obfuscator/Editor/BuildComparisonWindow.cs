@@ -11,7 +11,7 @@ using UnityEngine.UIElements;
 
 namespace AvatarTools.Obfuscation.Editor
 {
-    public sealed class BuildComparisonWindow : EditorWindow
+    public sealed partial class BuildComparisonWindow : EditorWindow
     {
         private InspectorLanguage language;
         private GameObject source;
@@ -61,16 +61,23 @@ namespace AvatarTools.Obfuscation.Editor
             poses.RegisterValueChangedCallback(e => samplePoses = e.newValue);
             poses.style.flexGrow = 1;
             controls.Add(poses);
-            run = new Button(() => { run.SetEnabled(false); root.schedule.Execute(Run); })
+            run = new Button(() => ScheduleCheck(Run))
                 { text = T("构建并检查", "Build and inspect", "ビルドして検査") };
             run.style.minWidth = 150;
             controls.Add(run);
+            AddDiagnosisControls(root);
             var statusScroll = new ScrollView(); statusScroll.style.maxHeight = 112; statusScroll.style.flexShrink = 0; root.Add(statusScroll);
             status = new Label { enableRichText = false }; status.style.whiteSpace = WhiteSpace.Normal; statusScroll.Add(status);
             views = new VisualElement();
             views.style.flexShrink = 0;
             root.Add(views);
             var row = new VisualElement(); row.style.flexDirection = FlexDirection.Row; row.style.flexGrow = 1; row.style.flexBasis = 0; row.style.minHeight = 0; row.style.marginTop = 6; root.Add(row);
+            previewRow = row;
+            diagnosisView = new ScrollView { name = "diagnosis-results" };
+            diagnosisView.style.flexGrow = 1;
+            diagnosisView.style.minHeight = 0;
+            diagnosisView.style.display = DisplayStyle.None;
+            root.Add(diagnosisView);
             baseline = Panel(row, out leftTarget, T("未混淆构建副本", "Baseline build copy", "難読化なしのコピー"));
             obfuscated = Panel(row, out rightTarget, T("混淆构建副本", "Obfuscated build copy", "難読化したコピー"));
             var mapColumn = new VisualElement { name = "difference-column" };
@@ -405,6 +412,12 @@ namespace AvatarTools.Obfuscation.Editor
 
         private void ClearSession()
         {
+            if (diagnosisView != null)
+            {
+                diagnosisView.Clear();
+                diagnosisView.style.display = DisplayStyle.None;
+                previewRow.style.display = DisplayStyle.Flex;
+            }
             if (baseline != null) baseline.image = obfuscated.image = null;
             if (heatmap != null)
             {
@@ -428,7 +441,6 @@ namespace AvatarTools.Obfuscation.Editor
 
         private void Run()
         {
-            run.SetEnabled(false);
             try
             {
                 ClearSession();
@@ -443,10 +455,10 @@ namespace AvatarTools.Obfuscation.Editor
                         SourceState(result.sourceFilesUnchanged) + " (" + result.sourceFilesChecked + ")") +
                     (string.IsNullOrEmpty(result.error) ? "" : "\n" + result.error) +
                     (result.status == "failed" ? "\n" + string.Join("\n", result.problems) : "");
-                if (result.status != "failed") ShowViews(result);
+                if (result.status == "failed" || result.status == "source-change-detected") ClearSession();
+                else ShowViews(result);
             }
             catch (Exception e) { status.text = e.Message; ClearSession(); }
-            finally { run.SetEnabled(true); }
         }
 
         private void OnDisable() => ClearSession();

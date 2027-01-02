@@ -37,18 +37,32 @@ namespace AvatarTools.Obfuscation.Editor
         private void TransformUvTextures(RendererIndex renderers)
         {
             report.TextureBudgetBytes = settings.TextureBudgetBytes;
+            report.TextureGrowthLimited = settings.LimitTextureGrowth;
+            if (report.TextureGrowthLimited) report.TextureGrowthLimitBytes = settings.TextureGrowthLimitBytes;
             var inputs = new UvInputs(renderers);
             if (inputs.Materials.Count == 0) return;
             IndexMaterialCurves(inputs, renderers);
             if (settings.LimitTextures && !inputs.Materials.Any(m => TextureTarget(m, inputs.Users[m])))
             { report.Note("重点贴图保护：没有匹配的材质或共享使用者未全部选中"); return; }
             samplingPackageQueries = samplingBlockScans = samplingAnimationQueries = 0;
+            if (settings.LimitTextureGrowth)
+            {
+                try { textureGrowth = new TextureGrowthTracker(root, settings.LayoutUv, report); }
+                catch (OperationCanceledException) { throw; }
+                catch (Exception ex)
+                {
+                    report.TextureGrowthUnknownSkips++;
+                    report.Note("贴图净增量：无法读取构建副本的贴图引用，跳过贴图实验 (" + ex.GetType().Name + ")");
+                    return;
+                }
+            }
             sampling = new SamplingIndex(sharedAssets);
             try { ApplyTextureStages(renderers, inputs); }
             finally
             {
                 var completed = sampling;
                 sampling = null;
+                textureGrowth = null;
                 foreach (var info in completed.Shaders.Values)
                     if (info.NonToonDefaults != null) Object.DestroyImmediate(info.NonToonDefaults);
             }

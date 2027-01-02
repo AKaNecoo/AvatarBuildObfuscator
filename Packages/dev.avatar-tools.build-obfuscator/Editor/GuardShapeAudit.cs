@@ -51,6 +51,7 @@ namespace AvatarTools.Obfuscation.Editor
                 var path = AnimationUtility.CalculateTransformPath(renderer.transform, root.transform);
                 var records = inputShapes[renderer] = new ShapeTrace[mesh.blendShapeCount];
                 bool ambiguous = AmbiguousShapePath(renderer.transform) || ResolveRenderers(root.transform, path).Count() != 1;
+                path = DeliveryInspection.ForReport(path);
                 settings.AccessoryNames.TryGetValue(renderer, out var selected);
                 for (int i = 0; i < records.Length; i++)
                 {
@@ -93,7 +94,7 @@ namespace AvatarTools.Obfuscation.Editor
                 report.ShapeClips.Add(new ShapeClipSite
                 {
                     clip = site.Clip.name, proxy = proxy,
-                    relativeRoot = AnimationUtility.CalculateTransformPath(site.Root, root.transform)
+                    relativeRoot = DeliveryInspection.ForReport(AnimationUtility.CalculateTransformPath(site.Root, root.transform))
                 });
             }
             trace.ambiguous |= ambiguous;

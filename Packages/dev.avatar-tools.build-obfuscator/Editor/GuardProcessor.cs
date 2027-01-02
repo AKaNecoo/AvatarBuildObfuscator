@@ -16,12 +16,15 @@ namespace AvatarTools.Obfuscation.Editor
     public sealed partial class GuardSettings
     {
         public ProtectionMode Mode;
+        internal readonly InspectorLanguage Language;
         public string UserName;
         public bool RenameAssets, FreezeShapes, RenameShapes, RenameHierarchy, RenameParameters, RenameAnimatorInternals, RenameBones, ReorderVertices;
         public bool ShuffleShapes, ShuffleHierarchy;
         public bool PreserveMmdCompatibility, RenameMmdObjectNames;
         public bool RandomizeEachBuild, AuditBuild, PruneEmptyShapes, EmbedNotice, EmbedFingerprint, TransformUv, LayoutUv, BakeLayers, MergeShapes, MergeProportional;
         internal readonly long TextureBudgetBytes;
+        internal readonly bool LimitTextureGrowth;
+        internal readonly long TextureGrowthLimitBytes;
         public bool BakeConstantDrives;
         public bool MergeRigidAccessories;
         public bool MergeSkinnedAccessories;
@@ -42,6 +45,7 @@ namespace AvatarTools.Obfuscation.Editor
         public GuardSettings(AvatarBuildObfuscator component)
         {
             Mode = component.mode;
+            Language = component.inspectorLanguage;
             UserName = UsernameNameGenerator.NormalizeUserName(component.userName);
             RenameAssets = component.renameAssets;
             FreezeShapes = component.freezeUnusedBlendShapes;
@@ -59,6 +63,8 @@ namespace AvatarTools.Obfuscation.Editor
             LayoutUv = component.experimentalIslandLayout;
             BakeLayers = component.bakeStaticLayers;
             TextureBudgetBytes = Mathf.Clamp(component.textureBudgetMiB, 1, 256) * 1024L * 1024;
+            LimitTextureGrowth = component.limitTextureGrowth;
+            TextureGrowthLimitBytes = Mathf.Clamp(component.textureGrowthMiB, 0, 256) * 1024L * 1024;
             CaptureTextureScope(component);
             MergeShapes = component.mergeSynchronizedBlendShapes;
             MergeProportional = MergeShapes && component.mergeProportionalBlendShapes;
@@ -106,6 +112,9 @@ namespace AvatarTools.Obfuscation.Editor
         public int RenamedGameObjects, PreservedGameObjects, RewrittenPaths;
         public int RenamedParameters, RenamedAnimatorNames, RebuiltAvatars, ReorderedMeshes, ImportedTextureCopies;
         public int NativeAudioCopies, NativeTextureCopies, GeneratedCrunchCopies;
+        public string TextureTarget;
+        public bool LightweightTextures, TextureExperimentsSkipped;
+        public int PlatformRetainedTextures;
         public int ShuffledShapeMeshes, ShuffledSiblingGroups, ReorderedGameObjects;
         public int PrunedEmptyShapes, RemovedEmptyShapeCurves, MergedShapePairs, TransformedUvMeshes;
         public int MergedShapeGroups, RemovedMergedShapeCurves;
@@ -120,12 +129,16 @@ namespace AvatarTools.Obfuscation.Editor
         public int SubtreeOverrides, ConservativeScopeRenderers, AggressiveScopeRenderers, ScopeFallbackRenderers;
         public long UvTextureBytes, LayerTextureBytes, TextureBudgetBytes;
         public int ReusedUvTextures, TextureBudgetSkips, UvRollbacks;
+        public bool TextureGrowthLimited;
+        public long TextureGrowthLimitBytes, TextureGrowthBytes;
+        public int TextureGrowthSkips, TextureGrowthUnknownSkips;
         public string BuildFingerprint, AuditStage, PackageVersion, Mode;
         public string AvatarName, SourceAvatarId, CreatedUtc;
         public int ReorderedBonePalettes, RemappedBoneEntries, OutputObjects, OutputMaterials, OutputTextures, OutputMeshes;
         public int CompactedBonePalettes, RemovedBoneEntries;
         public int MovedStateSlots, MovedMachineSlots;
         public int NoticeMaterials, FingerprintMaterials, MetadataMismatches;
+        public MetadataReadback MetadataCheck;
         public int NameCoverageVersion, NamedObjects, NamedResources, NamedShapeSlots;
         public int MappedObjects, MappedResources, MappedShapeSlots, SourceResourceReferences;
         public bool NoticeEnabled, FingerprintEnabled;
@@ -147,6 +160,7 @@ namespace AvatarTools.Obfuscation.Editor
             "，烘焙/移除 " + FrozenShapes + "，形变改名 " + RenamedShapes +
             (BakedConstantDrives > 0 ? "，恒定驱动烘焙/移除 " + BakedConstantDrives + "，移除对应曲线 " + RemovedConstantDriveCurves : "") +
             "，资源改名 " + RenamedAssets + "，对象改名 " + RenamedGameObjects +
+            (LightweightTextures ? "，贴图轻量处理 " + TextureTarget + "，保留原引用 " + PlatformRetainedTextures + " 个" : "") +
             "，对象保留 " + PreservedGameObjects + "，路径改写 " + RewrittenPaths +
             "，参数改名 " + RenamedParameters + "，动画内部改名 " + RenamedAnimatorNames +
             "，Avatar 重建 " + RebuiltAvatars + "，顶点重排 " + ReorderedMeshes +
@@ -157,6 +171,9 @@ namespace AvatarTools.Obfuscation.Editor
             (PreservedMmdShapeNames + RenamedMmdShapeNames > 0 ? "（形变名保留 " + PreservedMmdShapeNames + " / 改名 " + RenamedMmdShapeNames + "）" : "") +
             "，顺序变化对象 " + ReorderedGameObjects + "，复制对象 " + CopiedObjects +
             (BakedLayers > 0 ? "，静态图层合成 " + BakedLayers + "，独立引用已移除 " + DetachedLayers : "") +
+            (TextureGrowthLimited ? "，实验贴图净变化 " + TextureGrowthBytes + " 字节，上限 " +
+                TextureGrowthLimitBytes / (1024 * 1024) + " MiB，超限/无法计量跳过 " +
+                TextureGrowthSkips + "/" + TextureGrowthUnknownSkips : "") +
             (ShapeHintHits + Bc7RejectionHits > 0 ? "，缓存命中（形变 / BC7）" + ShapeHintHits + " / " + Bc7RejectionHits : "") +
             "，空形变移除 " + PrunedEmptyShapes + "，同步形变合并 " + MergedShapeGroups + " 组，减少 " + MergedShapePairs + " 个形变" + "，UV 变换网格 " + TransformedUvMeshes + "，骨骼索引表重排 " + ReorderedBonePalettes +
             (CompactedBonePalettes > 0 ? "，精简骨骼索引表 " + CompactedBonePalettes + " 个，移除未引用索引 " + RemovedBoneEntries + " 项" : "");
@@ -172,6 +189,12 @@ namespace AvatarTools.Obfuscation.Editor
     {
         private readonly GameObject root;
         private readonly GuardSettings settings;
+        private readonly TextureBuildPolicy texturePolicy;
+        private bool RotateUv => texturePolicy.AllowExperiments && settings.TransformUv;
+        private bool ProcessUv => texturePolicy.AllowExperiments && (settings.TransformUv || settings.LayoutUv);
+        private bool ProcessTextures => texturePolicy.AllowExperiments && (settings.TransformUv || settings.LayoutUv || settings.BakeLayers);
+        private bool TrackTextureCopies => settings.AuditBuild || (texturePolicy.AllowExperiments && settings.BakeLayers);
+        internal string TextureWarning { get; }
         private readonly Action<Object> saveAsset;
         private readonly UsernameNameGenerator names;
         private readonly GuardReport report = new GuardReport();
@@ -240,25 +263,36 @@ namespace AvatarTools.Obfuscation.Editor
         internal int ControllerClipReads, ClipSettingsReads, ObjectCurveReads;
 
         public GuardProcessor(GameObject buildCopy, GuardSettings configuration, Action<Object> saver = null)
-            : this(buildCopy, configuration, saver, true)
+            : this(buildCopy, configuration, saver, true, EditorUserBuildSettings.activeBuildTarget)
         { }
 
-        private GuardProcessor(GameObject buildCopy, GuardSettings configuration, Action<Object> saver, bool captureSourceAudit)
+        private GuardProcessor(GameObject buildCopy, GuardSettings configuration, Action<Object> saver,
+            bool captureSourceAudit, BuildTarget target)
         {
             root = buildCopy != null ? buildCopy : throw new ArgumentNullException(nameof(buildCopy));
             settings = configuration ?? throw new ArgumentNullException(nameof(configuration));
+            texturePolicy = TextureBuildPolicy.Capture(target);
             settings.ResolveBuildScopes(root, report);
             names = new UsernameNameGenerator(settings.UserName, settings.RandomizeEachBuild ? UsernameNameGenerator.NewBuildSalt() : null);
             report.BuildFingerprint = names.BuildFingerprint();
             report.Randomized = settings.RandomizeEachBuild;
             report.Mode = settings.HasSubtreeOverrides ? "Mixed (" + settings.Mode + ")" : settings.Mode.ToString();
-            report.AvatarName = root.name;
+            report.AvatarName = DeliveryInspection.ForReport(root.name);
             report.CreatedUtc = DateTime.UtcNow.ToString("o");
             report.NoticeEnabled = settings.EmbedNotice;
             report.FingerprintEnabled = settings.EmbedFingerprint;
             report.VertexPermutationEnabled = settings.ReorderVertices;
             report.BonePaletteEnabled = settings.ProcessBonePalettes;
-            report.UvEnabled = settings.TransformUv || settings.LayoutUv;
+            report.TextureTarget = target.ToString();
+            report.LightweightTextures = !texturePolicy.AllowExperiments;
+            report.TextureExperimentsSkipped = report.LightweightTextures &&
+                (settings.TransformUv || settings.LayoutUv || settings.BakeLayers);
+            report.UvEnabled = ProcessUv;
+            if (report.TextureExperimentsSkipped)
+            {
+                TextureWarning = texturePolicy.ExperimentHelp(settings.Language);
+                report.Note(TextureWarning);
+            }
             if (settings.EmptyTextureScope) report.Note("重点贴图保护：范围为空，跳过图层合成和 UV 处理");
             report.ShapeMergeEnabled = settings.MergeShapes;
             report.SelectedAccessoryShapes = settings.AccessoryNames.Values.Sum(names => names.Count);
@@ -275,15 +309,15 @@ namespace AvatarTools.Obfuscation.Editor
         }
 
         internal static GuardProcessor PrepareNdmfBuild(GameObject buildCopy, GuardSettings configuration,
-            Action<Object> saver, string generatedFolder, bool windowsStandalone)
+            Action<Object> saver, string generatedFolder, BuildTarget target)
         {
-            var processor = new GuardProcessor(buildCopy, configuration, saver, false)
+            var processor = new GuardProcessor(buildCopy, configuration, saver, false, target)
             {
                 DeferUnlockedShaderNames = true,
-                UseNativeImportedAudio = windowsStandalone,
-                AllowGeneratedCrunchCopies = windowsStandalone && SupportsNativeTextureCopies,
-                UseNativeImportedTextures = windowsStandalone && SupportsNativeTextureCopies && !configuration.TransformUv
+                UseNativeImportedAudio = target == BuildTarget.StandaloneWindows64
             };
+            processor.AllowGeneratedCrunchCopies = processor.texturePolicy.AllowNativeCopies;
+            processor.UseNativeImportedTextures = processor.texturePolicy.AllowNativeCopies && !configuration.TransformUv;
             // The source capture and import preparation read the same graph here.
             // Keep the snapshot local so later public calls always see fresh references.
             processor.PrepareImportedAssets(generatedFolder, processor.CaptureAuditSnapshot("source-audit"));
@@ -360,12 +394,12 @@ namespace AvatarTools.Obfuscation.Editor
             foreach (var pair in objectNames) pair.Key.name = pair.Value;
             ApplyRebuiltAvatars();
             if (settings.ShuffleHierarchy) ApplySiblingOrder();
-            if (settings.ReorderVertices || settings.ProcessBonePalettes || settings.TransformUv || settings.LayoutUv || settings.BakeLayers)
+            if (settings.ReorderVertices || settings.ProcessBonePalettes || ProcessTextures)
             {
                 var index = new RendererIndex(root);
                 if (settings.ReorderVertices) TimeStage("vertex-order", () => ReorderMeshes(index));
                 if (settings.ProcessBonePalettes) TimeStage("bone-palettes", () => ReorderBonePalettes(index));
-                if (settings.TransformUv || settings.LayoutUv || settings.BakeLayers) TimeStage("uv-textures", () => TransformUvTextures(index));
+                if (ProcessTextures) TimeStage("uv-textures", () => TransformUvTextures(index));
             }
             TimeStage("metadata", () => EmbedBuildMetadata());
             if (settings.AuditBuild) AuditOutput("ndmf-pass");
@@ -694,13 +728,13 @@ namespace AvatarTools.Obfuscation.Editor
                     if (binding.propertyName == "m_Mesh" || frames.Any(f => f.value is Mesh))
                     {
                         hasAnimatedMeshReferences = true;
-                        if (settings.TransformUv)
+                        if (RotateUv)
                         {
                             var target = binding.path.Length == 0 ? site.Root : site.Root.Find(binding.path);
                             if (target == null || AmbiguousShapePath(target)) unknownUvMeshTarget = true;
                             else uvMeshTargets.Add(target);
                         }
-                        if (settings.TransformUv || settings.ProcessBonePalettes)
+                        if (RotateUv || settings.ProcessBonePalettes)
                             foreach (var frame in frames)
                                 if (frame.value is Mesh replacement) animatedMeshInputs.Add(replacement);
                         foreach (var renderer in ResolveRenderers(site.Root, binding.path)) meshSwaps.Add(renderer);
@@ -1151,8 +1185,11 @@ namespace AvatarTools.Obfuscation.Editor
             bool rewriteExpressions = parameterNames.Count != 0 &&
                 (original is VRCExpressionsMenu || original is VRCExpressionParameters);
             if (!settings.RenameAssets && !animationObject && !rewriteExpressions &&
-                !(original is Mesh mesh && (settings.ReorderVertices || settings.TransformUv || settings.LayoutUv || NeedsPaletteCopy(mesh))) &&
-                !((settings.EmbedNotice || settings.EmbedFingerprint || settings.TransformUv || settings.LayoutUv || settings.BakeLayers) && original is Material)) return original;
+                !(original is Mesh mesh && (settings.ReorderVertices || ProcessUv || NeedsPaletteCopy(mesh))) &&
+                !((settings.EmbedNotice || settings.EmbedFingerprint || ProcessTextures) && original is Material)) return original;
+            if (original is Texture2D mobile && texturePolicy.Mobile &&
+                (!mobile.isReadable || !texturePolicy.CanCopy(mobile.format, false)))
+                return RetainMobileTexture(mobile);
             if (original is Texture2D texture && (!texture.isReadable || IsCrunch(texture)))
             {
                 report.Note(!sdkResourceCompletion && AllowGeneratedCrunchCopies && texture.isReadable && settings.RenameAssets
@@ -1179,7 +1216,7 @@ namespace AvatarTools.Obfuscation.Editor
             if (copy == original) return original;
             if (!(copy is Shader)) copy.name = settings.RenameAssets && namedAsset ? NewName() : original.name;
             map[original] = copy; // Register before walking cyclic state machines or menus.
-            if ((settings.AuditBuild || settings.BakeLayers) && original is Texture input && copy is Texture output)
+            if (TrackTextureCopies && original is Texture input && copy is Texture output)
                 TrackTextureCopy(input, output, false);
             if (animationObject) copiedAnimationRoots[copy] = relativeRoot;
             nadena.dev.ndmf.ObjectRegistry.TryRegisterReplacedObject(nadena.dev.ndmf.ObjectRegistry.GetReference(original), copy);
@@ -1388,6 +1425,7 @@ namespace AvatarTools.Obfuscation.Editor
 
         private Object CreateAssetCopy(Object source)
         {
+            if (texturePolicy.Mobile && source is Texture2D image) return CopyMobileTexture(image);
             Object copy;
             // Instantiate recursively duplicates Unity's native strong references inside NDMF's
             // temporary controller graphs and can emit kStrongPPtrMask assertions. CopySerialized

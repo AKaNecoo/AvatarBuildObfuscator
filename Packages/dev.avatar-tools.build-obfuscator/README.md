@@ -26,6 +26,8 @@ VRChat Avatar 构建时混淆工具，自动处理 NDMF 构建副本，不覆盖
 
 组件可打开可搜索的构建报告、核对声明与指纹，或生成临时副本做构建对照。对照检查可切换姿势、筛选差异并定位部件，橙圈标出最大位置差或法线差。关闭窗口后清理副本，实际功能仍需在 VRChat 内测试。支持蒙皮骨骼索引表重排（保留第 0 项）、按 Renderer 保留处理项，以及不含身份信息的设置预设。
 
+**按症状排查** 可在对照窗口中检查手势或换装、MMD、表情或口型、材质或 UV、蒙皮问题。最多构建 4 次，只在临时副本上关闭相关选项。结果用于缩小排查范围，仍需在游戏里复测。可在进度窗口取消排查，当前单次构建结束后停止并清理副本。
+
 材质差异会标明槽位和贴图属性。选择渲染器可单独对照隐藏的衣物。热图用黄色到红色表示逐像素 RGB 差异，默认忽略不超过 3/255 的变化。动态 Shader 也可能造成差异，热图仅供目视检查。
 
 支持“用户名＋`Ì/Í/Î/Ï`”名称混淆、固定／未使用 BlendShape 烘焙移除，以及形变、同级对象和顶点顺序重排。保守保护未知依赖，激进允许未知兼容风险。
@@ -54,12 +56,20 @@ VRChat Avatar 构建时混淆工具，自动处理 NDMF 构建副本，不覆盖
 
 **生成贴图预算** 由三项贴图实验共用，默认 256 MiB，可调至 1–256 MiB。相同输入的旋转结果可跨材质复用。超出预算时只跳过当前组。预算包含中间贴图及各级 Mip，实际下载大小和显存占用请另行检查。
 
+贴图实验仅在 Windows 编辑器使用 D3D11、内置渲染管线并以 Windows x64 为目标时运行。Android 和 iOS 保留不兼容的原图，其他混淆照常处理。
+
+**限制贴图净增量**默认关闭。开启后可设 0–256 MiB，初始值 32 MiB。设为 0 时，仅允许贴图实验后仍被引用的贴图总量估算不增加。原图还有其他引用时仍计入。共用贴图的材质可合并计算，符合上限时一起旋转。此上限不控制下载大小。
+
 **仅保护指定贴图范围** 适用于图层合成、UV 岛换位和旋转。可选材质或 Renderer。共享材质需直接指定，或选中全部使用者。列表为空时跳过处理。
 
 **本地构建缓存**默认开启。重复构建时，ABO 会复查大型网格中已知有变化的顶点，并跳过相同 BC7 贴图已确认会超出画质容差的重压缩。可在组件中按工程关闭或清空缓存。
 **本版优化**　减少网格和动画的重复分析，优化贴图旋转、临时内存和 SDK 批量保存。实际耗时取决于模型和导入设置。
 
 **原创溯源** 默认关闭。开启「嵌入交付水印」后，填写制作者或沿用权利人，上传前核对 SDK 昵称。确认上传构建后，两项名称会随模型公开，代传会记录你的账号。Play 和本地测试跳过。可用「读取模型中的交付信息」检查构建副本或已导入模型。水印可被修改或删除，无法证明身份或泄露责任。
+
+展开**原创溯源与交付预检**可核对公开前缀、声明和 MMD 风险。启用交付水印后，请在上传前检查 SDK 昵称。预览期间昵称变化会提示，同名账号无法区分。
+
+构建报告可按完整的 32 位小写十六进制指纹查找本机记录。SDK 收尾时会检查声明、指纹和交付信息是否缺失或冲突。确认删除单条历史后，最近一次构建快照仍会保留。
 
 实验旋转支持部分 lilToon 2.4.1、Poiyomi 10.0.27、UnlitWF 2.14.0，以及已验证的 NonToon 0.3.0 默认单贴图配置。具体范围见仓库兼容说明。即使主贴图保留，符合条件的 lilToon 第二、第三层贴图和 Poiyomi 透明遮罩、细节贴图仍可独立旋转。两者的部分静态发光贴图和遮罩也支持独立旋转。
 
@@ -95,6 +105,8 @@ Open **Bundle size and texture memory** to check texture copies, shared referenc
 
 Open searchable build reports, inspect notices/fingerprints, or compare temporary builds from the component. Switch poses and filter issues to inspect matched parts. An orange ring marks the largest position or normal difference. Closing the window removes the copies. Test in VRChat as well. Supports bone palette shuffling with index 0 fixed, per-renderer preservation and identity-free operation presets.
 
+**Diagnose** in the comparison window checks gestures or outfits, MMD, facial expressions or lip sync, materials or UVs, and skinning. Up to four builds disable related settings on trial copies only. Use the results to narrow the search and retest in VRChat. Cancel in the progress window to stop after the current build and clear the copies.
+
 Material issues identify the affected slot and texture property. Select a renderer to inspect hidden clothing. The heatmap shows per-pixel RGB differences from yellow to red and ignores differences up to 3/255 by default. Animated shaders can also cause differences. Use the heatmap for visual review.
 
 Supports username + `Ì/Í/Î/Ï` names, baking/removing supported fixed or unused BlendShapes, and morph/sibling/vertex order shuffling. Conservative protects unknown dependencies; Aggressive accepts unknown compatibility risks.
@@ -123,12 +135,20 @@ Both modes preserve the shape table when animation addresses weights by index. N
 
 **Texture budget** is shared by the three texture experiments (1–256 MiB, default 256). Materials can reuse a rotation of the same input. Groups that exceed the remaining budget are skipped. The budget includes intermediate textures and all mip levels. Check download size and GPU memory separately.
 
+Texture experiments require a Windows x64 target, the Windows editor with D3D11, and the built-in render pipeline. Android and iOS retain unsupported textures while other obfuscation can still run.
+
+**Limit net texture growth** defaults off. Choose 0–256 MiB (initial value 32). At zero, texture experiments may not increase the estimated total of referenced textures. Originals still in use count toward the total. Materials sharing a texture can rotate together when their combined change fits. This does not cap download size.
+
 **Limit texture processing** covers layer baking, UV island shifts and rotation. List a material or all renderers using it. Empty lists select nothing.
 
 **Local build cache** is on by default. On repeat builds, ABO rechecks known nonzero vertices on large meshes and skips BC7 recompression when the same input previously failed the quality check. Disable or clear the cache for this project in the component.
 **Performance update** Reduce repeated mesh and animation scans, accelerate texture rotation and batch saves of generated assets during SDK completion. Actual timings depend on the avatar and import settings.
 
 **Delivery watermark** is off by default. Enter the creator or reuse the rights holder, then check the SDK display name. A confirmed upload build makes both names public. Uploading for someone else records your account. Play and local tests skip the watermark. Use **Inspect a built avatar** on a build copy or imported model. Marks can be changed or removed and cannot prove identity or responsibility for a leak.
+
+Open **Delivery watermark and preflight** to review the public prefix, notice and MMD risks. With delivery enabled, verify the SDK name before uploading. The preview flags changed display names but cannot distinguish accounts with identical names.
+
+Search local build reports with the full 32-character lowercase hexadecimal fingerprint. The SDK completion check flags missing or conflicting notices, fingerprints and delivery labels. Deleting one history entry leaves the latest snapshot intact.
 
 Experimental rotation covers selected lilToon 2.4.1, Poiyomi 10.0.27 and UnlitWF 2.14.0 configurations, plus the reviewed NonToon 0.3.0 default single-texture setup; see the repository compatibility matrix. Eligible lilToon second and third layers, Poiyomi alpha masks and detail maps can rotate independently. Both shaders also support selected static emission maps and masks, even when the main texture stays unchanged.
 
@@ -164,6 +184,8 @@ VRChat アバターのビルド時難読化ツールです。NDMF がコピー�
 
 コンポーネントからレポート検索・声明と識別子の照合・一時ビルド比較ができます。ポーズを切り替え、差分を絞り込んで対象を確認できます。位置または法線の差が最大の点をオレンジの円で示します。ウィンドウを閉じると一時コピーを削除します。検査は VRChat 内のテストの代わりにはなりません。ボーン表の並べ替え（先頭は固定）・Renderer ごとの保持・名義情報を含まないプリセットに対応します。
 
+比較画面の **原因を切り分ける** では、ジェスチャー・着替え、MMD、表情・リップシンク、マテリアル・UV、スキニングを調べられます。最大 4 回のビルドで試験用コピーの関連設定だけをオフにします。結果を参考に VRChat 内で再確認してください。進捗画面でキャンセルすると、進行中のビルドが終わり次第停止し、コピーを削除します。
+
 マテリアルの差分にはスロットとテクスチャのプロパティが表示されます。レンダラーを選ぶと非表示の衣装も確認できます。差分図では画素ごとの RGB の差を黄から赤で示し、初期設定では 3/255 以下の差を無視します。動的なシェーダーでも差が生じるため、目視確認にお使いください。
 
 「ユーザー名＋`Ì/Í/Î/Ï`」の名前、対応可能な固定・未使用 BlendShape のベイクと除去、形状・兄弟・頂点順の並べ替えに対応します。保守は未知の依存を保護し、積極は未知の互換性リスクを許容します。
@@ -192,12 +214,20 @@ VRChat アバターのビルド時難読化ツールです。NDMF がコピー�
 
 **生成テクスチャ予算** は3つのテクスチャ実験で共有します（1～256 MiB、既定値 256）。同じ入力の回転結果はマテリアル間で再利用します。予算を超えたグループのみスキップします。中間出力と全ミップを含むため、ダウンロードサイズと実際の VRAM 使用量は別途ご確認ください。
 
+テクスチャ実験には Windows x64 向けのビルド、Windows エディターの D3D11 とビルトインレンダーパイプラインが必要です。Android と iOS では未対応のテクスチャを保持し、他の難読化を続けます。
+
+**テクスチャの純増量を制限** は既定で無効です。0～256 MiB（初期値 32）で指定します。0 では処理後も参照されるテクスチャの推定合計が増える変更を見送ります。元画像が使われていれば合計に含めます。テクスチャを共有するマテリアルは、合計が上限内に収まれば一緒に回転できます。ダウンロードサイズの上限ではありません。
+
 **テクスチャ処理の範囲を限定** はレイヤー統合、UV アイランドの移動、回転に適用されます。マテリアルを直接指定するか、それを使うすべての Renderer を選択します。両リストが空の場合は処理しません。
 
 **ローカルビルドキャッシュ**は既定で有効です。再ビルド時は、大きなメッシュで前回変化があった頂点を再確認します。前回の再圧縮で画質の許容範囲を超えた BC7 テクスチャは、入力が同じなら再圧縮を省きます。コンポーネントからプロジェクト単位で無効化・消去できます。
 **今回の最適化**　メッシュとアニメーションの重複解析を減らし、テクスチャ回転と生成アセットの一括保存を高速化しました。効果はアバターとインポート設定によって異なります。
 
 **納品情報** は既定で無効です。制作者名を入力するか権利者名を使用し、SDK の表示名を確認してください。アップロード用ビルドと確認できた場合のみ両方の名前が公開されます。代理投稿では自分のアカウントが記録されます。Play とローカルテストは対象外です。**モデルの納品情報を確認** でビルドコピーや導入済みモデルを確認できます。透かしは改変・削除でき、本人や流出の責任を証明できません。
+
+**納品情報と事前チェック** で公開される接頭辞、宣言、MMD の注意点を確認できます。納品透かしを有効にした場合は、アップロード前に SDK の表示名をご確認ください。同じ表示名のアカウントは区別できません。
+
+32 桁の小文字の 16 進数でビルド履歴を検索できます。SDK 処理の最後に、宣言、識別子、納品情報の欠落や不一致を確認します。履歴を 1 件削除しても最新のスナップショットは残ります。
 
 実験的な回転は lilToon 2.4.1・Poiyomi 10.0.27・UnlitWF 2.14.0 の一部設定と、検証済みの NonToon 0.3.0 標準・単一テクスチャ設定に対応します。詳細はリポジトリの対応表をご確認ください。メインテクスチャを保持する場合も、対象の lilToon 第2・第3レイヤーや Poiyomi のアルファマスクとディテールマップを個別に回転できます。両シェーダーの静的な発光マップとマスクも一部対応しています。
 

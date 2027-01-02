@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.9.4 — 2027-01-02
+
+- Optionally cap net texture growth and rotate shared textures together. Keep desktop texture experiments off on Android and iOS.
+- Review public delivery details before upload, verify metadata at SDK completion and look up local reports by full fingerprint.
+- Diagnose five types of compatibility issues on temporary copies and cancel between builds. See [testing and limits](TESTING.md#094).
+
+## 0.9.4-beta.6 — 2027-01-02
+
+- Rotate shared textures together when the combined result fits the net growth limit.
+- Cancel diagnosis between builds while keeping progress and source checks.
+
+## 0.9.4-beta.5 — 2027-01-02
+
+- Use temporary builds to narrow down five types of compatibility issues in the comparison window.
+
+## 0.9.4-beta.4 — 2027-01-02
+
+- Review public fields, stale avatar IDs and changes to the previewed SDK display name before delivery.
+
+## 0.9.4-beta.3 — 2027-01-02
+
+- Check metadata at SDK completion, find local builds by full fingerprint and remove individual history records.
+
+## 0.9.4-beta.2 — 2027-01-02
+
+- Respect the target platform when copying textures and skip desktop texture experiments on Android and iOS.
+
+## 0.9.4-beta.1 — 2027-01-02
+
+- Optionally limit net texture growth across layer baking, island moves and rotation.
+
 ## 0.9.3 — 2027-01-02
 
 - Extend synchronized and proportional BlendShape merging, remove cancelling groups when clip timing is preserved and optionally bake constant animation values.

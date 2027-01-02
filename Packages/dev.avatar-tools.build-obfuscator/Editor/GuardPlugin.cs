@@ -55,14 +55,18 @@ namespace AvatarTools.Obfuscation.Editor
                                 BuildComparison.TrackInMemoryCopy(asset);
                             },
                             string.IsNullOrEmpty(containerPath) ? null : System.IO.Path.GetDirectoryName(containerPath),
-                            UnityEditor.EditorUserBuildSettings.activeBuildTarget == UnityEditor.BuildTarget.StandaloneWindows64);
+                            UnityEditor.EditorUserBuildSettings.activeBuildTarget);
+                        if (processor.TextureWarning != null)
+                            Debug.LogWarning("[Avatar Build Obfuscator] " + processor.TextureWarning, context.AvatarRootObject);
                         using (context.OpenSerializationScope())
                         {
                             state.Report = processor.Run();
+                            BuildComparison.RecordDiagnosticPass(context.AvatarRootObject, state.Report);
                         }
                         Debug.Log("[Avatar Build Obfuscator] " + state.Report.Summary, context.AvatarRootObject);
                         foreach (var note in state.Report.Notes)
-                            Debug.Log("[Avatar Build Obfuscator] 跳过/保留：" + note, context.AvatarRootObject);
+                            if (note != processor.TextureWarning)
+                                Debug.Log("[Avatar Build Obfuscator] 跳过/保留：" + note, context.AvatarRootObject);
                     }
                 });
         }

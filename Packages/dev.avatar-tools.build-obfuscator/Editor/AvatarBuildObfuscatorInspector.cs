@@ -15,7 +15,8 @@ namespace AvatarTools.Obfuscation.Editor
         private bool showExperiments;
         private bool showCache;
         private string cacheStatus;
-        private bool showDelivery;
+        [System.NonSerialized] private bool showDelivery;
+        [System.NonSerialized] private readonly DeliveryPreflight.NameReview nameReview = new DeliveryPreflight.NameReview();
         private double nextPreviewUpdate;
         private bool showSubtreeModes;
         private ObfuscationPreset preset;
@@ -36,6 +37,7 @@ namespace AvatarTools.Obfuscation.Editor
         }
         private void OnDisable()
         {
+            nameReview.Reset();
             PackageUpdates.Changed -= Repaint;
             EditorApplication.update -= RefreshDeliveryPreview;
         }
@@ -43,10 +45,14 @@ namespace AvatarTools.Obfuscation.Editor
         private void RefreshDeliveryPreview()
         {
             if (!showDelivery || EditorApplication.timeSinceStartup < nextPreviewUpdate ||
+                PreviewPaused || EditorGUIUtility.editingTextField || GUIUtility.hotControl != 0 ||
                 !(target is AvatarBuildObfuscator marker) || !marker.embedDeliveryWatermark) return;
             nextPreviewUpdate = EditorApplication.timeSinceStartup + 1;
             Repaint();
         }
+        private static bool PreviewPaused => EditorApplication.isPlayingOrWillChangePlaymode ||
+            Application.isPlaying || Application.isBatchMode || BuildPipeline.isBuildingPlayer;
+
         private SerializedProperty Property(string name)
         {
             if (!properties.TryGetValue(name, out var value)) properties[name] = value = serializedObject.FindProperty(name);
@@ -133,22 +139,43 @@ namespace AvatarTools.Obfuscation.Editor
         {
             string Text(string key) => InspectorLocalization.Text(key, language);
             showDelivery = EditorGUILayout.Foldout(showDelivery, Text("deliveryTitle"), true);
-            if (!showDelivery) return;
-            Field("embedDeliveryWatermark");
-            if (Property("embedDeliveryWatermark").boolValue)
+            if (showDelivery) Field("embedDeliveryWatermark");
+            if (showDelivery && Property("embedDeliveryWatermark").boolValue)
             {
                 Field("useRightsHolderForDelivery");
                 bool reuse = Property("useRightsHolderForDelivery").boolValue;
                 if (!reuse) Field("deliveryCreator");
                 else if (!Property("embedOwnershipNotice").boolValue) Field("rightsHolder");
-                var creator = DeliveryInspection.Clean(Property(reuse ? "rightsHolder" : "deliveryCreator").stringValue);
-                var account = DeliveryBuildRequest.DisplayName();
-                EditorGUILayout.LabelField(Text("deliveryPreview"), EditorStyles.boldLabel);
-                EditorGUILayout.LabelField(Text("deliveryCreator"), creator.Length > 0 ? creator : "—");
-                EditorGUILayout.LabelField(Text("deliveryAccount"), account.Length > 0 ? account : Text("deliveryUnavailable"));
-                if (creator.Length == 0 || account.Length == 0) Help("deliveryMissing", MessageType.Warning);
-                Help("deliveryHelp", MessageType.Info);
             }
+
+            var check = new DeliveryPreflight(serializedObject);
+            if (!check.Delivery) nameReview.Reset();
+            if (showDelivery) EditorGUILayout.HelpBox(check.Summary(language), MessageType.None);
+            string account = "";
+            if (check.CanPreview(showDelivery, PreviewPaused))
+            {
+                account = DeliveryBuildRequest.ReadDisplayName(out string issue);
+                if (issue != null) check.Warnings.Add(issue);
+            }
+            else if (showDelivery && check.Delivery && PreviewPaused) check.Warnings.Add("preflightPaused");
+
+            if (showDelivery && check.Delivery)
+            {
+                // Keep long names readable and render user-supplied markup literally.
+                var plain = new GUIStyle(EditorStyles.wordWrappedLabel) { richText = false };
+                EditorGUILayout.LabelField(Text("deliveryPreview"), EditorStyles.boldLabel);
+                GUILayout.Label(new GUIContent(Text("deliveryCreator") + " · " +
+                    (check.Creator.Length > 0 ? check.Creator : "—") + "\n" +
+                    Text("deliveryAccount") + " · " + (account.Length > 0 ? account : "—")), plain);
+                nameReview.Observe(account, Event.current.type == EventType.Repaint);
+            }
+            if (nameReview.Changed) check.Warnings.Add("preflightNameChanged");
+            if (check.Warnings.Count > 0)
+                EditorGUILayout.HelpBox(string.Join("\n", check.Warnings.ConvertAll(Text)), MessageType.Warning);
+            if (!showDelivery) return;
+            if (nameReview.Changed && account.Length > 0 && GUILayout.Button(Text("preflightAcknowledge")))
+                nameReview.Acknowledge(account);
+            if (check.Delivery) Help("deliveryHelp", MessageType.Info);
             if (GUILayout.Button(Text("deliveryInspect"))) BuildReportWindow.OpenInspection(language);
         }
 
@@ -257,6 +284,11 @@ namespace AvatarTools.Obfuscation.Editor
             DrawDelivery();
             DrawCache();
             showExperiments = EditorGUILayout.Foldout(showExperiments, InspectorLocalization.Text("experiments", language), true);
+            var policy = TextureBuildPolicy.Capture(EditorUserBuildSettings.activeBuildTarget);
+            bool textureExperiments = Property("experimentalUvTransform").boolValue || Property("experimentalIslandLayout").boolValue ||
+                Property("bakeStaticLayers").boolValue;
+            if (!policy.AllowExperiments && (policy.Mobile || textureExperiments || showExperiments))
+                EditorGUILayout.HelpBox(policy.ExperimentHelp(language), textureExperiments ? MessageType.Warning : MessageType.Info);
             if (showExperiments)
             {
                 Field("experimentalUvTransform");
@@ -269,6 +301,12 @@ namespace AvatarTools.Obfuscation.Editor
                 {
                     Field("textureBudgetMiB");
                     Help("textureBudgetHelp", MessageType.Info);
+                    Field("limitTextureGrowth");
+                    if (Property("limitTextureGrowth").boolValue)
+                    {
+                        Field("textureGrowthMiB");
+                        Help("textureGrowthHelp", MessageType.Info);
+                    }
                 }
                 Field("limitTextureProtection");
                 if (Property("limitTextureProtection").boolValue)

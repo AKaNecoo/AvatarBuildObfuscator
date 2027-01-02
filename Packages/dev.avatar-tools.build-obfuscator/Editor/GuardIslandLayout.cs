@@ -4,10 +4,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using UnityEditor;
 using UnityEngine;
 using UnityEngine.Experimental.Rendering;
-using UnityEngine.Rendering;
 using Object = UnityEngine.Object;
 
 namespace AvatarTools.Obfuscation.Editor
@@ -18,14 +16,12 @@ namespace AvatarTools.Obfuscation.Editor
 
         private void LayoutIslands(RendererIndex index, UvInputs inputs)
         {
-            if (unknownDriver || hasAnimatedMeshReferences || inputs.UnresolvedMaterialCurve ||
-                GraphicsSettings.currentRenderPipeline != null || SystemInfo.graphicsDeviceType != GraphicsDeviceType.Direct3D11 ||
-                EditorUserBuildSettings.activeBuildTarget != BuildTarget.StandaloneWindows64)
-            { report.Note("UV 岛：需要 Windows D3D11 内置管线，无未知驱动、动态网格或未解析的材质动画"); return; }
+            if (unknownDriver || hasAnimatedMeshReferences || inputs.UnresolvedMaterialCurve)
+            { report.Note("UV 岛：遇到未知驱动、动态网格或未解析的材质动画，保留原图"); return; }
 
             var streams = new HashSet<Mesh>(index.All.OfType<MeshRenderer>().Select(r => r.additionalVertexStreams));
-            Dictionary<Texture, int> references = null;
-            var layoutUsers = new Dictionary<Object, int>();
+            Dictionary<Texture, int> references = textureGrowth?.References;
+            var layoutUsers = textureGrowth?.LayoutUsers ?? new Dictionary<Object, int>();
             foreach (var material in inputs.Materials)
             {
                 var users = inputs.Users[material];
@@ -47,6 +43,7 @@ namespace AvatarTools.Obfuscation.Editor
                 IslandMeshLayout[] layouts;
                 Vector2[][] uv;
                 IslandMove move;
+                TextureGrowthPlan growth = null;
                 try
                 {
                     slots = IslandSlots(material);
@@ -65,6 +62,8 @@ namespace AvatarTools.Obfuscation.Editor
                         meshes.Any(m => !layoutUsers.TryGetValue(m, out int n) || n != index.ByMesh[m].Count())) continue;
                     if (textures.Any(t => !references.TryGetValue(t, out int count) || count != slots.Values.Count(s => s == t)))
                     { report.Note("UV 岛：贴图有其他引用，保留以免增加副本"); continue; }
+                    if (textureGrowth != null && !textureGrowth.TryPlan("UV 岛", slots.Keys.Select(p => (material, p)),
+                        textures, out growth)) continue;
                     layouts = meshes.Select(m => new IslandMeshLayout(m)).ToArray();
                     move = ChooseIslandMove(layouts, textures);
                     if (move == null) continue;
@@ -99,10 +98,11 @@ namespace AvatarTools.Obfuscation.Editor
                     report.Note("UV 岛：写入失败，已恢复网格和材质");
                     continue;
                 }
+                growth?.Commit(slots.Values.Select(t => staged[t]));
                 foreach (var pair in staged)
                 {
                     Own(pair.Value);
-                    if (settings.AuditBuild || settings.BakeLayers) TrackTextureCopy(pair.Key, pair.Value, true);
+                    if (TrackTextureCopies) TrackTextureCopy(pair.Key, pair.Value, true);
                     if (TryBlockFormat(pair.Key.format, out _)) report.LosslessCompressedUvTextures++;
                     report.UvTextureBytes += TexturePayloadBytes(pair.Value);
                 }

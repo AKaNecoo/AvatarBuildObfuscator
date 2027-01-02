@@ -90,6 +90,8 @@ namespace AvatarTools.Obfuscation.Validation
             m.textureProtectionRenderers = new Renderer[] { renderer };
             m.limitTextureProtection = true;
             m.textureBudgetMiB = 19;
+            m.limitTextureGrowth = consent;
+            m.textureGrowthMiB = 7;
             m.userName = "LocalProfile"; m.deliveryCreator = "Creator"; m.rightsHolder = "Holder";
             m.rightsContact = "contact"; m.usageRestrictions = "usage";
             m.embedDeliveryWatermark = m.useRightsHolderForDelivery = consent;
@@ -106,7 +108,8 @@ namespace AvatarTools.Obfuscation.Validation
             saved.options.Add(null);
             saved.options.Add(new ObfuscationPreset.Option { property = "renameAssets", enabled = true });
             saved.options.Add(new ObfuscationPreset.Option { property = "renameAssets", enabled = false });
-            foreach (string field in new[] { "userName", "textureBudgetMiB", "embedDeliveryWatermark", "limitTextureProtection", "subtreeModes", "unknown" })
+            foreach (string field in new[] { "userName", "textureBudgetMiB", "textureGrowthMiB", "limitTextureGrowth",
+                "embedDeliveryWatermark", "limitTextureProtection", "subtreeModes", "unknown" })
                 saved.options.Add(new ObfuscationPreset.Option { property = field, enabled = !consent });
 
             using (var target = new SerializedObject(m))
@@ -125,6 +128,7 @@ namespace AvatarTools.Obfuscation.Validation
                 Check(m.embedDeliveryWatermark == consent && m.useRightsHolderForDelivery == consent && m.deliveryCreator == "Creator" &&
                     m.userName == "LocalProfile" && m.rightsHolder == "Holder" && m.usageRestrictions == "usage" && m.rightsContact == "contact" &&
                     !m.embedBuildFingerprint && !m.embedOwnershipNotice && m.textureBudgetMiB == 19 && m.limitTextureProtection &&
+                    m.limitTextureGrowth == consent && m.textureGrowthMiB == 7 &&
                     m.textureProtectionRenderers.Single() == renderer && m.preserveGameObjects.Single() == renderer.transform &&
                     m.inspectorLanguage == InspectorLanguage.Japanese && m.subtreeModes.Single().root == renderer.transform &&
                     m.accessoryShapeSelections.Single().names.Single() == "Badge" && m.preserveParameters.Single() == "Costume" &&
@@ -196,7 +200,11 @@ namespace AvatarTools.Obfuscation.Validation
             var text = type.GetMethod("Text", BindingFlags.NonPublic | BindingFlags.Static);
             var saved = Track(ScriptableObject.CreateInstance<ObfuscationPreset>());
             saved.Capture(Root().GetComponent<AvatarBuildObfuscator>());
-            var keys = new[] { "profiles", "profile", "profileOn", "profileOff", "profileLimited", "presetNeedsScope", "profileMmdRisk", "profileWatermarkOff" }
+            Check(saved.options.All(o => o.property != "limitTextureGrowth" && o.property != "textureGrowthMiB"),
+                "Captured a local texture growth budget");
+            var keys = new[] { "profiles", "profile", "profileOn", "profileOff", "profileLimited", "presetNeedsScope",
+                "profileMmdRisk", "profileWatermarkOff", "limitTextureGrowth", "textureGrowthMiB", "textureGrowthHelp" }
+                .Concat(new[] { "mobileTextureHelp", "texturePlatformHelp" })
                 .Concat(new[] { "Saved", "Quick", "Daily", "Mmd", "Focus", "Delivery" }.SelectMany(x => new[] { "profile" + x, "profile" + x + ".tip" }))
                 .Concat(saved.options.Select(x => x.property));
             foreach (var key in keys)

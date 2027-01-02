@@ -2,8 +2,10 @@
 // Copyright (c) 2026 Avatar Build Obfuscator contributors
 
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using AvatarTools.Obfuscation.Editor;
 using UnityEditor;
 using UnityEngine;
@@ -35,6 +37,8 @@ namespace AvatarTools.Obfuscation.Validation
             }
             Run("Metadata scanner matches materials and hierarchy", MetadataScanner);
             Run("Metadata scanner rejects path-like fingerprints", InvalidFingerprint);
+            Run("Metadata readback distinguishes duplicate, inconsistent and removed fields", MetadataConflicts);
+            Run("Local history lookup validates full IDs and deletes only the selected fixture", LocalHistorySelection);
             Run("Preset apply cannot overwrite identity or object references", PresetIsolation);
             Run("Only the exact constant optimizer duration sentinel is classified", DurationPlaceholder);
             Run("Comparison samples all group members and unrelated renderers together", CompareMergedShapes);
@@ -69,6 +73,16 @@ namespace AvatarTools.Obfuscation.Validation
             Run("Hidden shape replay restores original weights", () => ComparePeak("shape"));
             Run("Hierarchy audit records the rule that protected each path", HierarchyAudit);
             Run("Humanoid fallback identifies skinning and skeleton paths", HumanoidFallbackAudit);
+            Run("Diagnosis 01 - symptom options exclude identity and disabled operations", DiagnosisPlans);
+            Run("Diagnosis 02 - no enabled options skips both comparisons", DiagnosisDisabled);
+            Run("Diagnosis 03 - live source and invalid selection are rejected for overrides", DiagnosisSourceGuard);
+            Run("Diagnosis 04 - two NDMF comparisons isolate MMD settings and reports", DiagnosisMmd);
+            Run("Diagnosis 05 - NDMF skin trial changes actual palette work on copies only", DiagnosisSkin);
+            Run("Diagnosis 06 - unresolved NDMF baseline bindings stay separate", DiagnosisBindings);
+            Run("Diagnosis 07 - missing evidence and coverage changes prevent attribution", DiagnosisEvidence);
+            Run("Diagnosis 08 - diagnosis controls and results in three languages", DiagnosisPanel);
+            Run("Diagnosis 09 - cancellation before, between and after builds releases copies", DiagnosisCancel);
+            Run("Diagnosis 10 - cancellation cannot hide a source change", DiagnosisCancelSource);
             Directory.CreateDirectory(Path.GetDirectoryName(output));
             File.WriteAllText(output, JsonUtility.ToJson(results, true)); return JsonUtility.ToJson(results, true);
         }
@@ -507,6 +521,96 @@ namespace AvatarTools.Obfuscation.Validation
             var root = Root(); var r = Renderer(root, "Body", Mesh()); r.sharedMaterial = Track(new Material(Shader.Find("Unlit/Color")));
             r.sharedMaterial.SetOverrideTag(GuardProcessor.FingerprintTag, "../../outside");
             var result = BuildMetadataInspection.Inspect(root); Check(result.fingerprints.Count == 0 && result.matchingReports.Count == 0, "Untrusted metadata became a path");
+        }
+
+        private static void MetadataConflicts()
+        {
+            var root = Root();
+            var marker = root.GetComponent<AvatarBuildObfuscator>();
+            marker.auditBuild = marker.embedBuildFingerprint = marker.embedOwnershipNotice = true;
+            marker.randomizeEachBuild = true;
+            var renderer = Renderer(root, "Body", Mesh());
+            renderer.sharedMaterial = Track(new Material(Shader.Find("Unlit/Color")));
+            var processor = new GuardProcessor(root, new GuardSettings(marker), value => Track(value));
+            var report = processor.Run();
+            Check(report.MetadataCheck.Issues == 0, "Intact notice or fingerprint rejected");
+            var tag = root.GetComponentsInChildren<Transform>(true)
+                .Single(t => t.name == "BUILD_FINGERPRINT_" + report.BuildFingerprint);
+            var duplicate = new GameObject(tag.name);
+            duplicate.transform.SetParent(tag.parent);
+            var result = BuildMetadataInspection.Inspect(root);
+            Check(result.readback.DuplicateHierarchy && result.fingerprints.Count == 1 &&
+                result.matchingReports.Count == 0, "Identical hierarchy IDs looked unambiguous");
+            Object.DestroyImmediate(duplicate);
+            var material = renderer.sharedMaterial;
+            material.SetOverrideTag(GuardProcessor.FingerprintTag, Guid.NewGuid().ToString("N"));
+            result = BuildMetadataInspection.Inspect(root);
+            Check(result.readback.FingerprintConflict && result.readback.NoticeConflict &&
+                result.matchingReports.Count == 0, "Conflicting IDs were automatically matched");
+            material.SetOverrideTag(GuardProcessor.FingerprintTag, report.BuildFingerprint);
+            material.SetOverrideTag(GuardProcessor.NoticeTag, "not a notice");
+            result = BuildMetadataInspection.Inspect(root);
+            Check(result.readback.InvalidNotices == 1 && !result.CanLookup, "Malformed material notice accepted");
+            material.SetOverrideTag(GuardProcessor.NoticeTag, "");
+            material.SetOverrideTag(GuardProcessor.FingerprintTag, "");
+            Object.DestroyImmediate(tag.parent.gameObject);
+            processor.AuditOutput("sdk-preprocess");
+            Check(report.MetadataCheck.MissingFingerprints == 2 && report.MetadataCheck.MissingNotices == 2 &&
+                report.MetadataMismatches > 0, "Lost material and hierarchy metadata went undetected");
+        }
+
+        private static void LocalHistorySelection()
+        {
+            // Only create synthetic files with exclusive names. Never delete an earlier
+            // test's history or the live snapshot, including on a failed assertion.
+            string folder = BuildMetadataInspection.ReportsFolder;
+            Directory.CreateDirectory(folder);
+            const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Static;
+            var lookup = typeof(BuildMetadataInspection).GetMethod("FindReports", flags);
+            var remove = typeof(BuildMetadataInspection).GetMethod("TryRemoveHistory", flags);
+            FileInfo[] Find(string query) => (FileInfo[])lookup.Invoke(null, new object[] { query });
+            string id = "a" + Guid.NewGuid().ToString("N").Substring(1);
+            var report = new GuardReport { BuildFingerprint = id, CreatedUtc = DateTime.UtcNow.ToString("o"),
+                PackageVersion = "unmanaged", AuditStage = "sdk-preprocess", Mode = "Conservative" };
+            bool Remove(FileInfo file) => (bool)remove.Invoke(null, new object[] { file, report });
+            var fixtures = new List<string>();
+            string Write(string text)
+            {
+                string path = Path.Combine(folder, id + "-" + Guid.NewGuid().ToString("N") + ".json");
+                using (var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write))
+                using (var writer = new StreamWriter(stream))
+                {
+                    fixtures.Add(path);
+                    writer.Write(text);
+                }
+                return path;
+            }
+            try
+            {
+                string json = JsonUtility.ToJson(report, true);
+                string first = Write(json), second = Write(json);
+                string mismatch = Write(json.Replace(id, Guid.NewGuid().ToString("N")));
+                string malformed = Write("{}");
+                var files = Find(id);
+                Check(files.Length == 2 && files.Any(f => f.FullName == first) && files.Any(f => f.FullName == second),
+                    "Lookup missed a repeat or trusted a mismatched report");
+                foreach (string bad in new[] { "", id.Substring(1), id.ToUpperInvariant(), id + "\n", "../" + id, id + ".json" })
+                    Check(Find(bad).Length == 0, "Noncanonical lookup input accepted");
+                Check(!Remove(new FileInfo(mismatch)) && !Remove(new FileInfo(malformed)) &&
+                    !Remove(new FileInfo(Path.Combine(folder, "latest.json"))) &&
+                    !Remove(new FileInfo(Path.Combine(Path.GetDirectoryName(folder), Path.GetFileName(first)))),
+                    "Unexpected or redirected record accepted for deletion");
+                var stale = files.Single(f => f.FullName == first);
+                File.AppendAllText(first, " ");
+                Check(!Remove(stale) && File.Exists(first), "A changed selection was deleted");
+                Check(Remove(files.Single(f => f.FullName == second)) && !File.Exists(second) &&
+                    Find(id).Single().FullName == first && File.Exists(mismatch) && File.Exists(malformed),
+                    "Deleting one history entry affected a different file");
+            }
+            finally
+            {
+                foreach (string path in fixtures) if (File.Exists(path)) File.Delete(path);
+            }
         }
 
         private static void PresetIsolation()

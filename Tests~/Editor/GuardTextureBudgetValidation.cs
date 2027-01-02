@@ -10,6 +10,8 @@ using AvatarTools.Obfuscation.Editor;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.Rendering;
+using VRC.SDK3.Avatars.Components;
+using VRC.SDK3.Avatars.ScriptableObjects;
 
 namespace AvatarTools.Obfuscation.Validation
 {
@@ -25,6 +27,17 @@ namespace AvatarTools.Obfuscation.Validation
             foreach (string test in new[] { "fits", "mips", "larger-budget", "too-large", "mesh-group", "profile-group",
                 "no-room", "reused", "layer", "island", "disabled", "legacy", "upper", "lower" })
                 Run("Texture budget " + test, () => RotationBudget(test));
+            foreach (string test in new[] { "default", "inactive", "zero", "menu", "animator", "excluded", "scope",
+                "same-material", "two-slots", "negative", "upper", "audit-off" })
+                Run("Net texture growth, references " + test, () => GrowthReferences(test));
+            foreach (string test in new[] { "exact", "mips", "reuse", "release", "work-limit", "same-name" })
+                Run("Net texture growth, boundary " + test, () => GrowthLimit(test));
+            foreach (string test in new[] { "mesh", "profile", "swap", "unknown-alias", "alias", "compressed" })
+                Run("Net texture growth, material group " + test, () => GrowthMaterialGroup(test));
+            foreach (string test in new[] { "shared", "linked-mask", "excluded", "separate", "shift", "work-cap", "mixed" })
+                Run("Shared texture cap, " + test, () => SharedProfileGrowth(test));
+            foreach (string test in new[] { "layer", "rotated", "credit", "island" })
+                Run("Net texture growth, stages " + test, () => GrowthStages(test));
             foreach (string test in new[] { "budget", "excluded", "raw", "blocks", "shared", "composite" })
                 Run("Streaming inputs staged on demand " + test, () => DeferredStreaming(test));
             Run("BC7 checks every channel across verification windows and the final partial window", Bc7VerificationEdges);
@@ -288,6 +301,266 @@ namespace AvatarTools.Obfuscation.Validation
                 follow.sharedMaterial.mainTexture == big.sharedMaterial.mainTexture, "Reuse charged again");
             else if (follow != null) Check((follow.sharedMaterial.mainTexture == small) == skipFollowing,
                 "Wrong decision for subsequent independent group");
+        }
+
+        private static void CheckGrowth(GuardReport report, long expected, int skipped = 0, int unknown = 0)
+        {
+            var copy = JsonUtility.FromJson<GuardReport>(JsonUtility.ToJson(report));
+            Check(copy.TextureGrowthLimited && copy.TextureGrowthBytes == expected &&
+                copy.TextureGrowthBytes <= copy.TextureGrowthLimitBytes && copy.TextureGrowthSkips == skipped &&
+                copy.TextureGrowthUnknownSkips == unknown, "Net change / skips / unknown: " +
+                copy.TextureGrowthBytes + " / " + copy.TextureGrowthSkips + " / " + copy.TextureGrowthUnknownSkips +
+                " " + string.Join(", ", report.Notes));
+            if (report.ResourceSnapshotVersion == 0) return;
+            long before = report.ResourceSnapshots.Single(s => s.stage == "input").knownTextureBytes;
+            long after = report.ResourceSnapshots.Single(s => s.stage == "ndmf").knownTextureBytes;
+            Check(after - before == expected, "Actual reachable mip delta " + (after - before) + " != " + expected);
+        }
+
+        private static void GrowthReferences(string test)
+        {
+            var f = UvFixture();
+            var root = f.Item1;
+            var marker = root.GetComponent<AvatarBuildObfuscator>();
+            Check(!marker.limitTextureGrowth && marker.textureGrowthMiB == 32, "Unsafe growth defaults");
+            marker.renameAssets = test == "menu";
+            marker.auditBuild = test != "audit-off";
+            marker.experimentalUvTransform = test != "inactive";
+            marker.limitTextureGrowth = test != "default";
+            marker.textureGrowthMiB = test == "negative" ? -5 : test == "upper" ? 999 : 0;
+            bool skip = true;
+            if (test == "menu")
+            {
+                var menu = Track(ScriptableObject.CreateInstance<VRCExpressionsMenu>());
+                menu.controls.Add(new VRCExpressionsMenu.Control { name = "Icon", icon = f.Item4, subMenu = menu });
+                root.AddComponent<VRCAvatarDescriptor>().expressionsMenu = menu;
+            }
+            else if (test == "animator")
+            {
+                var clip = Track(new AnimationClip());
+                AnimationUtility.SetAnimationEvents(clip, new[] { new AnimationEvent { time = 0, functionName = "Signal",
+                    objectReferenceParameter = f.Item4 } });
+                Controller(root, clip);
+            }
+            else if (test == "two-slots" || test == "same-material" || test == "zero")
+            {
+                if (test == "two-slots") f.Item2.sharedMaterials = new[] { f.Item3, Track(new Material(f.Item3)) };
+                if (test == "same-material") Renderer(root, "Shared", f.Item2.sharedMesh).sharedMaterial = f.Item3;
+                skip = false;
+            }
+            else
+            {
+                var other = BudgetRenderer(root, "Unchanged", f.Item4);
+                other.gameObject.SetActive(false);
+                if (test == "scope")
+                {
+                    marker.limitTextureProtection = true;
+                    marker.textureProtectionRenderers = new Renderer[] { f.Item2 };
+                }
+                else marker.excludeUvRenderers = new Renderer[] { other };
+                skip = test != "upper" && test != "default";
+            }
+            string before = EditorJsonUtility.ToJson(f.Item3);
+            var source = f.Item4.GetRawTextureData<byte>().ToArray();
+            var uv = f.Item2.sharedMesh.uv;
+            int saved = 0;
+            var report = new GuardProcessor(root, new GuardSettings(marker), asset =>
+            {
+                Track(asset);
+                if (asset is Texture2D) saved++;
+            }).Run();
+            Check(EditorJsonUtility.ToJson(f.Item3) == before && f.Item4.GetRawTextureData<byte>().ToArray().SequenceEqual(source),
+                "Touched a source asset");
+            Check(uv.SequenceEqual(f.Item2.sharedMesh.uv) == skip && report.TransformedUvTextures == (skip ? 0 : 1) &&
+                report.TextureBudgetSkips == 0 && report.UvRollbacks == 0 && (marker.renameAssets || saved == (skip ? 0 : 1)),
+                "Unexpected rotation or saved texture: " + string.Join(", ", report.Notes));
+            if (test == "default" || test == "inactive")
+            {
+                Check(!report.TextureGrowthLimited && report.TextureGrowthLimitBytes == 0 && report.TextureGrowthSkips == 0,
+                    "Growth limit activated without consent or without a texture stage");
+                return;
+            }
+            CheckGrowth(report, test == "upper" ? source.Length : 0, skip ? 1 : 0);
+            Check(report.TextureGrowthLimitBytes == (test == "upper" ? 256L * 1024 * 1024 : 0), "Growth clamp");
+            if (test == "audit-off") Check(report.ResourceSnapshots.Count == 0, "Growth enabled the resource audit");
+            if (test == "menu") Check(root.GetComponent<VRCAvatarDescriptor>().expressionsMenu.controls[0].icon ==
+                f.Item2.sharedMaterial.mainTexture, "Split the renamed menu icon");
+            if (test == "two-slots") Check(f.Item2.sharedMaterials.All(m => m.mainTexture == f.Item2.sharedMaterial.mainTexture),
+                "Failed to share a result within a single atomic group");
+        }
+
+        private static void GrowthLimit(string test)
+        {
+            const int mib = 1024 * 1024;
+            var root = Root();
+            var marker = root.GetComponent<AvatarBuildObfuscator>();
+            marker.auditBuild = marker.experimentalUvTransform = marker.limitTextureGrowth = true;
+            marker.renameAssets = false;
+            marker.textureGrowthMiB = 1;
+            marker.textureBudgetMiB = test == "work-limit" ? 1 : 8;
+            bool mips = test == "mips" || test == "work-limit";
+            var t = Track(new Texture2D(512, 512, TextureFormat.RGBA32, mips) { name = "Pattern" });
+            t.Apply();
+            var first = BudgetRenderer(root, "First", t);
+            var reuse = test == "reuse" || test == "release" ? BudgetRenderer(root, "Second", t) : null;
+            var next = test == "release" || test == "same-name" ? Track(new Texture2D(512, 512, TextureFormat.RGBA32, false)
+                { name = t.name }) : LayerPixels(false, "regular");
+            var follow = BudgetRenderer(root, "Independent", next);
+            var held = new System.Collections.Generic.List<Renderer>();
+            if (test != "release" && test != "work-limit") held.Add(BudgetRenderer(root, "KeepFirst", t));
+            if (test == "release" || test == "same-name") held.Add(BudgetRenderer(root, "KeepNext", next));
+            marker.excludeUvRenderers = held.ToArray();
+            var report = Process(root);
+            CheckGrowth(report, mips ? 0 : mib, test == "mips" || test == "same-name" ? 1 : 0);
+            Check(report.TextureBudgetSkips == (test == "work-limit" ? 1 : 0) &&
+                (first.sharedMaterial.mainTexture == t) == mips &&
+                (follow.sharedMaterial.mainTexture == next) == (test == "same-name"),
+                "Charged the wrong budget, skipped a later fit or reused by name");
+            if (reuse != null) Check(report.ReusedUvTextures == 1 && reuse.sharedMaterial.mainTexture ==
+                first.sharedMaterial.mainTexture, "Reuse was charged twice");
+        }
+
+        private static void GrowthMaterialGroup(string test)
+        {
+            var root = Root();
+            var marker = root.GetComponent<AvatarBuildObfuscator>();
+            marker.auditBuild = marker.experimentalUvTransform = marker.limitTextureGrowth = true;
+            marker.renameAssets = false;
+            marker.textureGrowthMiB = test == "compressed" ? 1 : 0;
+            var source = LayerPixels(false, test == "compressed" ? "solid-dxt5" : "regular");
+            var mask = LayerPixels(true, "regular");
+            var skin = BudgetRenderer(root, "Target", source, test == "mesh" ? "Unlit/Texture" : "lilToon");
+            var material = skin.sharedMaterial;
+            if (test == "mesh")
+            {
+                var extra = Track(new Material(material));
+                extra.mainTexture = mask;
+                skin.sharedMaterials = new[] { material, extra };
+            }
+            if (test == "profile") material.SetTexture("_MainColorAdjustMask", mask);
+            if (test == "swap")
+            {
+                // No renderer starts with this material. Its only owner is an object key.
+                BudgetRenderer(root, "Other", mask);
+                var swap = Track(new Material(Shader.Find("Unlit/Texture")) { mainTexture = source });
+                var clip = Track(new AnimationClip());
+                AnimationUtility.SetObjectReferenceCurve(clip, EditorCurveBinding.PPtrCurve("Other",
+                    typeof(SkinnedMeshRenderer), "m_Materials.Array.data[0]"),
+                    new[] { new ObjectReferenceKeyframe { time = 0, value = swap } });
+                Controller(root, clip);
+            }
+            if (test == "alias") material.SetTexture("_BaseMap", mask);
+            if (test == "unknown-alias") material.SetTexture("_BaseMap", Track(new RenderTexture(16, 16, 0)));
+            if (test == "mesh" || test == "profile" || test == "compressed")
+                marker.excludeUvRenderers = new Renderer[] { BudgetRenderer(root, "Keep", test == "compressed" ? source : mask) };
+            var uv = skin.sharedMesh.uv;
+            var before = EditorJsonUtility.ToJson(material);
+            var report = Process(root);
+            bool rejected = test == "profile" || test == "mesh" || test == "swap";
+            bool unknown = test == "unknown-alias";
+            bool skip = rejected || unknown;
+            CheckGrowth(report, test == "alias" ? -mask.GetRawTextureData<byte>().Length :
+                test == "compressed" ? source.GetRawTextureData<byte>().Length : 0, rejected ? 1 : 0, unknown ? 1 : 0);
+            Check(before == EditorJsonUtility.ToJson(material) && (skin.sharedMaterial.mainTexture == source) == skip &&
+                uv.SequenceEqual(skin.sharedMesh.uv) && report.TransformedUvTextures == (skip ? 0 : 1),
+                "Group was split or source changed");
+            if (test == "mesh") Check(skin.sharedMaterials[1].mainTexture == mask, "Second slot changed");
+            if (test == "profile") Check(skin.sharedMaterial.GetTexture("_MainColorAdjustMask") == mask &&
+                skin.sharedMaterial.mainTextureScale == Vector2.one, "Mask or ST changed");
+            if (unknown) Check(skin.sharedMaterial.GetTexture("_BaseMap") == material.GetTexture("_BaseMap"),
+                "Unknown alias was replaced");
+        }
+
+        private static void SharedProfileGrowth(string test)
+        {
+            var root = Root();
+            var marker = root.GetComponent<AvatarBuildObfuscator>();
+            marker.auditBuild = marker.experimentalUvTransform = marker.limitTextureGrowth = true;
+            marker.experimentalIslandLayout = test == "shift";
+            marker.renameAssets = false;
+            marker.textureGrowthMiB = 0;
+            marker.textureBudgetMiB = test == "work-cap" ? 1 : 8;
+            bool retained = test == "excluded" || test == "work-cap";
+            bool linked = test == "linked-mask";
+            var source = LayerPixels(false, test == "shift" ? "bilinear" : "regular");
+            var mask = LayerPixels(true, "regular");
+            var first = BudgetRenderer(root, "First", source, "lilToon");
+            var next = BudgetRenderer(root, "Next", source, "lilToon");
+            var last = linked ? BudgetRenderer(root, "Last", mask, "lilToon") : null;
+            if (linked) next.sharedMaterial.SetTexture("_MainColorAdjustMask", mask);
+            if (test == "work-cap")
+                foreach (var renderer in new[] { first, next })
+                {
+                    var large = Track(new Texture2D(400, 400, TextureFormat.RGBA32, false));
+                    large.Apply();
+                    renderer.sharedMaterial.SetTexture("_MainColorAdjustMask", large);
+                }
+            if (test == "excluded")
+                marker.excludeUvRenderers = new Renderer[] { BudgetRenderer(root, "Keep", source, "lilToon") };
+            var independent = test == "separate" || retained ? BudgetRenderer(root, "Separate", mask, "lilToon") : null;
+            if (test == "mixed")
+            {
+                first.sharedMaterial.SetFloat("_UseMain2ndTex", 1);
+                first.sharedMaterial.SetTexture("_Main2ndTex", mask);
+            }
+            var originals = new[] { first.sharedMaterial, next.sharedMaterial };
+            var serialized = originals.Select(m => EditorJsonUtility.ToJson(m)).ToArray();
+            var report = Process(root);
+            CheckGrowth(report, 0, test == "excluded" ? 1 : 0);
+            Check(serialized.SequenceEqual(originals.Select(m => EditorJsonUtility.ToJson(m))), "Source materials changed");
+            var a = first.sharedMaterial;
+            var b = next.sharedMaterial;
+            Check(a.mainTexture == b.mainTexture && (a.mainTexture == source) == retained &&
+                a.mainTextureScale == b.mainTextureScale && a.mainTextureOffset == b.mainTextureOffset &&
+                a.mainTextureScale == (retained ? Vector2.one : -Vector2.one), "Inconsistent shared rotation");
+            Check(report.TransformedUvMaterials == (retained ? 1 : 2 + (linked || test == "separate" ? 1 : 0)),
+                "Unexpected material count " + report.TransformedUvMaterials + " " + string.Join(", ", report.Notes));
+            if (!retained) Check(report.ReusedUvTextures == (linked ? 2 : 1), "Shared output not counted");
+            if (test == "shift") Check(report.ShiftedRotationGroups == 2, "Shift was not shared");
+            if (test == "work-cap") Check(report.TextureBudgetSkips == 1, "Combined work cap was bypassed");
+            if (linked) Check(b.GetTexture("_MainColorAdjustMask") == last.sharedMaterial.mainTexture &&
+                b.GetTexture("_MainColorAdjustMask") != mask, "Transitive mask was split");
+            if (independent != null) Check(independent.sharedMaterial.mainTexture != mask, "Unrelated group was lost");
+            if (test == "mixed") Check(a.GetTexture("_Main2ndTex") != mask, "Independent layer was lost");
+        }
+
+        private static void GrowthStages(string test)
+        {
+            var root = Root();
+            var marker = root.GetComponent<AvatarBuildObfuscator>();
+            marker.limitTextureGrowth = marker.auditBuild = true;
+            marker.renameAssets = false;
+            marker.textureGrowthMiB = 0;
+            if (test == "island")
+            {
+                marker.experimentalIslandLayout = true;
+                var panels = Renderer(root, "Panels", IslandMesh("unlit"));
+                panels.sharedMaterial = Track(new Material(Shader.Find("Unlit/Texture")));
+                panels.sharedMaterial.mainTexture = IslandImageInput("unlit");
+                var layout = Process(root);
+                CheckGrowth(layout, 0);
+                Check(layout.LocalIslandMaterials + layout.WrappedIslandMaterials == 1 && layout.UvTextureBytes > 0,
+                    "Equal-size island move rejected");
+                return;
+            }
+            marker.bakeStaticLayers = true;
+            marker.experimentalUvTransform = test != "layer";
+            var basis = LayerPixels(false, "regular");
+            var layer = BudgetRenderer(root, "Bake", basis, "lilToon");
+            layer.sharedMaterial.SetTexture("_Main2ndTex", LayerPixels(true, "regular"));
+            layer.sharedMaterial.SetFloat("_UseMain2ndTex", 1);
+            if (test == "credit")
+            {
+                var shared = LayerPixels(false, "regular");
+                BudgetRenderer(root, "Rotate", shared);
+                marker.excludeUvRenderers = new Renderer[] { BudgetRenderer(root, "Keep", shared) };
+            }
+            var report = Process(root);
+            long bytes = basis.GetRawTextureData<byte>().Length;
+            CheckGrowth(report, test == "credit" ? 0 : -bytes);
+            Check(report.BakedLayers == 1 && report.LayerTextureBytes == bytes &&
+                report.UvTextureBytes == bytes * (test == "layer" ? 0 : test == "rotated" ? 1 : 2),
+                "Lost a stage, charged an intermediate to net growth, or ignored earlier savings");
         }
 
         private static void DeferredStreaming(string test)

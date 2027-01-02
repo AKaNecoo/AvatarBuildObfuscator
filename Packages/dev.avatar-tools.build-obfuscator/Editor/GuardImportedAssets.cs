@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
+using Unity.Collections;
 using UnityEditor;
 using UnityEditor.Animations;
 using UnityEngine;
@@ -64,7 +65,7 @@ namespace AvatarTools.Obfuscation.Editor
             // write to its generated assets in one build. Prefer native audio on a
             // mixed graph, and keep the first route if the SDK adds resources later.
             bool useNativeAudio = UseNativeImportedAudio && report.NativeTextureCopies == 0;
-            bool useNativeTextures = UseNativeImportedTextures && report.NativeAudioCopies == 0 &&
+            bool useNativeTextures = UseNativeImportedTextures && texturePolicy.AllowNativeCopies && report.NativeAudioCopies == 0 &&
                 (!useNativeAudio || !sources.Any(asset => asset is AudioClip));
             var pending = new List<Tuple<Object, string, string>>();
             var generated = new List<(Texture2D source, string destination, string name)>();
@@ -86,11 +87,19 @@ namespace AvatarTools.Obfuscation.Editor
                     if (owned.Contains(asset) || sharedAssets.ContainsKey(asset)) continue;
                     if (asset is RenderTexture) continue;
                     bool main = AssetDatabase.IsMainAsset(asset);
-                    var crunch = !main && sdkResourceCompletion && AllowGeneratedCrunchCopies ? asset as Texture2D : null;
+                    var crunch = !main && sdkResourceCompletion && AllowGeneratedCrunchCopies &&
+                        texturePolicy.AllowNativeCopies ? asset as Texture2D : null;
                     if (!main && (crunch == null || !IsCrunch(crunch))) continue;
                     string path = AssetDatabase.GetAssetPath(asset);
                     var importer = main ? AssetImporter.GetAtPath(path) : null;
                     if (main && !(importer is TextureImporter || importer is AudioImporter)) continue;
+                    if (texturePolicy.Mobile && asset is Texture mobile &&
+                        (!(mobile is Texture2D image) || !texturePolicy.CanCopy(image.format, true) ||
+                         !CanCopyMobileImport(importer as TextureImporter)))
+                    {
+                        RetainMobileTexture(mobile);
+                        continue;
+                    }
                     if (!editing)
                     {
                         AssetDatabase.StartAssetEditing();
@@ -99,7 +108,7 @@ namespace AvatarTools.Obfuscation.Editor
                     if (watch.ElapsedMilliseconds >= nextProgressUpdate)
                     {
                         if (EditorUtility.DisplayCancelableProgressBar("Avatar Build Obfuscator",
-                            "复制构建资源 " + (i + 1) + "/" + sources.Length + "（完成后统一导入）", (float)i / sources.Length))
+                            texturePolicy.Target + " · 复制构建资源 " + (i + 1) + "/" + sources.Length + "（完成后统一导入）", (float)i / sources.Length))
                             throw new OperationCanceledException("用户取消了构建资源复制");
                         nextProgressUpdate = watch.ElapsedMilliseconds + 100;
                     }
@@ -148,12 +157,17 @@ namespace AvatarTools.Obfuscation.Editor
                     {
                         // Keep the source reference when even a compact independent copy
                         // cannot fit. Do not retry through Instantiate later in the pass.
-                        sharedAssets[asset] = asset;
+                        if (texturePolicy.Mobile && asset is Texture retained) RetainMobileTexture(retained);
+                        else sharedAssets[asset] = asset;
                         report.Note("构建输出目录过长，保留无法安全复制的贴图/音频；请缩短工程路径或 Avatar 根对象名称");
                         continue;
                     }
                     if (!AssetDatabase.CopyAsset(path, destination))
-                    { report.Note("导入资源无法复制，保留原资源：" + asset.GetType().Name); continue; }
+                    {
+                        if (texturePolicy.Mobile && asset is Texture retained) RetainMobileTexture(retained);
+                        report.Note("导入资源无法复制，保留原资源：" + asset.GetType().Name);
+                        continue;
+                    }
                     pending.Add(Tuple.Create(asset, destination, name));
                 }
             }
@@ -175,6 +189,12 @@ namespace AvatarTools.Obfuscation.Editor
             {
                 var asset = item.Item1; var destination = item.Item2;
                 var copy = AssetDatabase.LoadAssetAtPath(destination, asset.GetType());
+                if (texturePolicy.Mobile && asset is Texture2D mobile &&
+                    (!(copy is Texture2D candidate) || !SameMobileImport(mobile, candidate)))
+                {
+                    RetainMobileTexture(mobile);
+                    continue;
+                }
                 if (copy == null) throw new InvalidOperationException("新复制资源无法导入：" + destination);
                 if (asset is Texture2D a && copy is Texture2D b &&
                     (a.width != b.width || a.height != b.height || a.format != b.format || a.mipmapCount != b.mipmapCount ||
@@ -222,7 +242,7 @@ namespace AvatarTools.Obfuscation.Editor
         {
             copy.name = name;
             sharedAssets[source] = copy;
-            if ((settings.AuditBuild || settings.BakeLayers) && source is Texture input && copy is Texture output)
+            if (TrackTextureCopies && source is Texture input && copy is Texture output)
                 TrackTextureCopy(input, output, false);
             nadena.dev.ndmf.ObjectRegistry.TryRegisterReplacedObject(nadena.dev.ndmf.ObjectRegistry.GetReference(source), copy);
             Own(copy);
@@ -250,17 +270,20 @@ namespace AvatarTools.Obfuscation.Editor
             return parts.Length == 2 && parts.Contains(container) && parts.Contains(texture);
         }
 
+        private static bool SameTextureSettings(Texture2D source, Texture2D copy) =>
+            copy != null && copy != source && copy.width == source.width && copy.height == source.height &&
+            copy.format == source.format && copy.graphicsFormat == source.graphicsFormat &&
+            copy.mipmapCount == source.mipmapCount && copy.isReadable == source.isReadable &&
+            copy.streamingMipmaps == source.streamingMipmaps && copy.streamingMipmapsPriority == source.streamingMipmapsPriority &&
+            copy.ignoreMipmapLimit == source.ignoreMipmapLimit && copy.mipmapLimitGroup == source.mipmapLimitGroup &&
+            copy.filterMode == source.filterMode && copy.anisoLevel == source.anisoLevel && copy.mipMapBias == source.mipMapBias &&
+            copy.wrapModeU == source.wrapModeU && copy.wrapModeV == source.wrapModeV && copy.wrapModeW == source.wrapModeW &&
+            copy.alphaIsTransparency == source.alphaIsTransparency;
+
         private static bool SameCrunchTexture(Texture2D source, Texture2D copy)
         {
-            if (copy == null || copy == source || !copy.isReadable ||
-                copy.hideFlags != source.hideFlags || copy.imageContentsHash != source.imageContentsHash ||
-                copy.format != source.format || copy.graphicsFormat != source.graphicsFormat ||
-                copy.width != source.width || copy.height != source.height || copy.mipmapCount != source.mipmapCount ||
-                copy.streamingMipmaps != source.streamingMipmaps || copy.streamingMipmapsPriority != source.streamingMipmapsPriority ||
-                copy.ignoreMipmapLimit != source.ignoreMipmapLimit || copy.mipmapLimitGroup != source.mipmapLimitGroup ||
-                copy.filterMode != source.filterMode || copy.anisoLevel != source.anisoLevel || copy.mipMapBias != source.mipMapBias ||
-                copy.wrapModeU != source.wrapModeU || copy.wrapModeV != source.wrapModeV || copy.wrapModeW != source.wrapModeW ||
-                copy.alphaIsTransparency != source.alphaIsTransparency) return false;
+            if (!SameTextureSettings(source, copy) || !copy.isReadable ||
+                copy.hideFlags != source.hideFlags || copy.imageContentsHash != source.imageContentsHash) return false;
 #if UNITY_6000_0
             // Compare the native buffers in place. A managed array per texture would
             // temporarily duplicate both compressed mip chains on the GC heap.
@@ -296,17 +319,83 @@ namespace AvatarTools.Obfuscation.Editor
             report.GeneratedCrunchCopies++;
         }
 
-        private static bool SupportsNativeTextureCopies
+        private bool CanCopyMobileImport(TextureImporter importer)
         {
-            get
+            if (importer == null) return false;
+            var settings = importer.GetPlatformTextureSettings(texturePolicy.ImporterPlatform);
+            return !settings.overridden || texturePolicy.CanCopyOverride(settings.format);
+        }
+
+        private bool SameMobileImport(Texture2D source, Texture2D copy)
+        {
+            if (!SameTextureSettings(source, copy) || !source.imageContentsHash.isValid ||
+                source.imageContentsHash != copy.imageContentsHash ||
+                !(AssetImporter.GetAtPath(AssetDatabase.GetAssetPath(source)) is TextureImporter original) ||
+                !(AssetImporter.GetAtPath(AssetDatabase.GetAssetPath(copy)) is TextureImporter candidate)) return false;
+            var a = original.GetPlatformTextureSettings(texturePolicy.ImporterPlatform);
+            var b = candidate.GetPlatformTextureSettings(texturePolicy.ImporterPlatform);
+            return a.overridden == b.overridden && a.format == b.format && a.maxTextureSize == b.maxTextureSize &&
+                a.textureCompression == b.textureCompression && a.compressionQuality == b.compressionQuality &&
+                a.crunchedCompression == b.crunchedCompression && a.allowsAlphaSplitting == b.allowsAlphaSplitting;
+        }
+
+        private Texture RetainMobileTexture(Texture source)
+        {
+            // Also prevent CloneAsset or a repeated SDK pass from retrying via Instantiate.
+            sharedAssets[source] = source;
+            report.PlatformRetainedTextures++;
+            string format = source is Texture2D image ? image.format.ToString() : source.GetType().Name;
+            report.Note(texturePolicy.Target + "：无法验证 " + format + " 贴图的独立副本，保留原引用和名称。请检查目标平台的导入格式");
+            return source;
+        }
+
+        private Texture CopyMobileTexture(Texture2D source)
+        {
+            // Only uncompressed readable inputs get here. Imported textures must
+            // retain their platform importer, even when Read/Write is enabled.
+            string path = AssetDatabase.GetAssetPath(source);
+            if ((!string.IsNullOrEmpty(path) && AssetImporter.GetAtPath(path) is TextureImporter) ||
+                source.streamingMipmaps && (source.loadedMipmapLevel != 0 || source.requestedMipmapLevel > 0) ||
+                source.mipmapCount > 1 && source.activeMipmapLimit != 0)
+                return RetainMobileTexture(source);
+            Texture2D copy = null;
+            bool verified = false;
+            try
             {
-#if UNITY_6000_0
-                return Application.platform == RuntimePlatform.WindowsEditor &&
-                    SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Direct3D11;
-#else
-                return false;
-#endif
+                copy = Object.Instantiate(source);
+                verified = SameTextureSettings(source, copy) && SameMobilePixels(source, copy);
+                if (verified) return copy;
             }
+            catch (Exception e) when (e is UnityException || e is ArgumentException || e is InvalidOperationException)
+            {
+                // Unsupported generated inputs keep their original identity.
+            }
+            finally { if (!verified && copy != null && copy != source) Object.DestroyImmediate(copy); }
+            return RetainMobileTexture(source);
+        }
+
+        private static bool SameMobilePixels(Texture2D source, Texture2D copy)
+        {
+            var a = source.GetRawTextureData<byte>();
+            var b = copy.GetRawTextureData<byte>();
+            if (a.Length == 0 || a.Length != b.Length) return false;
+#if UNITY_6000_0
+            return a.AsReadOnlySpan().SequenceEqual(b.AsReadOnlySpan());
+#else
+            // Unity 2022 lacks the native span view. Compare bounded windows rather
+            // than allocating two managed copies of potentially large mip chains.
+            var left = new byte[Math.Min(a.Length, 64 * 1024)];
+            var right = new byte[left.Length];
+            for (int offset = 0; offset < a.Length;)
+            {
+                int count = Math.Min(left.Length, a.Length - offset);
+                NativeArray<byte>.Copy(a, offset, left, 0, count);
+                NativeArray<byte>.Copy(b, offset, right, 0, count);
+                if (!left.AsSpan(0, count).SequenceEqual(right.AsSpan(0, count))) return false;
+                offset += count;
+            }
+            return true;
+#endif
         }
 
         private Texture2D CopyImportedTexture(Texture2D source, TextureImporter importer)
@@ -330,15 +419,8 @@ namespace AvatarTools.Obfuscation.Editor
                 // Copy the serialized import result into a fresh build-owned texture.
                 copy = new Texture2D(2, 2, TextureFormat.RGBA32, false);
                 EditorUtility.CopySerialized(source, copy);
-                if (copy.imageContentsHash == hash &&
-                    copy.width == source.width && copy.height == source.height && copy.format == source.format &&
-                    copy.graphicsFormat == source.graphicsFormat && copy.mipmapCount == source.mipmapCount &&
-                    copy.isReadable == source.isReadable && copy.alphaIsTransparency == source.alphaIsTransparency &&
-                    copy.streamingMipmaps == source.streamingMipmaps && copy.streamingMipmapsPriority == source.streamingMipmapsPriority &&
-                    (!copy.streamingMipmaps || copy.loadedMipmapLevel == 0) && copy.ignoreMipmapLimit == source.ignoreMipmapLimit &&
-                    copy.mipmapLimitGroup == source.mipmapLimitGroup && copy.wrapModeU == source.wrapModeU &&
-                    copy.wrapModeV == source.wrapModeV && copy.wrapModeW == source.wrapModeW &&
-                    copy.filterMode == source.filterMode && copy.anisoLevel == source.anisoLevel && copy.mipMapBias == source.mipMapBias &&
+                if (copy.imageContentsHash == hash && SameTextureSettings(source, copy) &&
+                    (!copy.streamingMipmaps || copy.loadedMipmapLevel == 0) &&
                     // The importer marks source textures NotEditable. The clone is writable
                     // and must otherwise keep the same persistence flags.
                     ((copy.hideFlags ^ source.hideFlags) & ~HideFlags.NotEditable) == HideFlags.None)
@@ -424,10 +506,19 @@ namespace AvatarTools.Obfuscation.Editor
                     sdkResourceCompletion = false;
                 }
             }
-            bool delivered = EmbedDelivery(publish, displayName);
-            if (refresh || delivered) TimeStage("sdk-save", SaveDirtyAssets);
-            if (settings.AuditBuild) AuditOutput("sdk-preprocess");
-            else if (report.BakedLayers > 0) CheckLayerReferences(BuildMetadataInspection.Dependencies(root));
+            deliveryWritten = EmbedDelivery(publish, displayName, out string expectedAccount);
+            if (refresh || deliveryWritten) TimeStage("sdk-save", SaveDirtyAssets);
+            // Read the live SDK graph after generated assets are saved. Keep the expected
+            // display name local to this pass, including when no report is written.
+            if (settings.AuditBuild) WriteAuditReport("sdk-preprocess", expectedAccount);
+            else if (deliveryWritten || report.BakedLayers > 0)
+            {
+                var assets = BuildMetadataInspection.Dependencies(root);
+                if (report.BakedLayers > 0) CheckLayerReferences(assets);
+                if (deliveryWritten) ReadBackMetadata(assets.OfType<Material>(), expectedAccount);
+            }
+            if (report.MetadataMismatches != 0)
+                Debug.LogWarning("[Avatar Build Obfuscator] SDK metadata readback found inconsistent or missing labels. Check the build copy.");
         }
 
         private void RefreshOwnedReferences()

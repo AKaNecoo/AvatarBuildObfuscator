@@ -51,47 +51,63 @@ namespace AvatarTools.Obfuscation.Editor
             var toolbar = new Toolbar(); root.Add(toolbar);
             toolbar.Add(new ToolbarButton(RefreshHistory) { text = T("刷新报告", "Refresh reports", "レポートを更新") });
             toolbar.Add(new ToolbarButton(() => { if (File.Exists(selectedPath)) EditorUtility.RevealInFinder(selectedPath); }) { text = T("打开报告文件", "Reveal report file", "レポートファイルを表示") });
-            body = new VisualElement(); body.style.flexGrow = 1; root.Add(body);
+            AddHistoryControls(root, toolbar);
+            body = new VisualElement(); body.style.flexGrow = 1; body.style.minHeight = 0; root.Add(body);
             var inspection = new Foldout { name = "metadata-inspection", text = T("交付水印、声明与指纹核对", "Delivery, notice and fingerprint inspection", "納品情報・声明・識別子の照合"), value = false }; root.Add(inspection);
             var field = new ObjectField(T("构建副本／已导入模型", "Build copy / imported model", "ビルドコピー・導入済みモデル")) { name = "delivery-target", objectType = typeof(GameObject), allowSceneObjects = true, value = metadataTarget };
-            field.RegisterValueChangedCallback(e => { metadataTarget = e.newValue as GameObject; metadataStatus.text = ""; }); inspection.Add(field);
+            field.RegisterValueChangedCallback(e => { metadataTarget = e.newValue as GameObject; metadataStatus.text = ""; ClearModelLookup(); }); inspection.Add(field);
             inspection.Add(new Button(InspectMetadata) { text = T("检查并匹配本地记录", "Inspect and match local records", "検査してローカル記録と照合") });
             metadataStatus = new Label(T("仅核对所选对象；缺失不证明原产物未写入，匹配也不证明所有权。", "Inspects the selected object. Missing metadata may have been stripped; a match does not prove ownership.", "選択対象のみ検査します。欠落は出力時の未記録を意味せず、一致も所有権の証明ではありません。"));
             metadataStatus.enableRichText = false;
-            metadataStatus.style.whiteSpace = WhiteSpace.Normal; inspection.Add(metadataStatus);
+            metadataStatus.style.whiteSpace = WhiteSpace.Normal;
+            var status = new ScrollView(ScrollViewMode.Vertical);
+            status.style.maxHeight = 135;
+            status.Add(metadataStatus);
+            inspection.Add(status);
             RefreshHistory();
         }
 
         private void RefreshHistory()
         {
             body.Clear();
-            var files = BuildMetadataInspection.ReportHistory().OrderByDescending(f => f.LastWriteTimeUtc).ToArray();
-            string latest = Path.Combine(BuildMetadataInspection.ReportsFolder, "latest.json");
-            if (files.Length == 0 && File.Exists(latest)) files = new[] { new FileInfo(latest) };
-            if (files.Length == 0) { body.Add(new HelpBox(InspectorLocalization.Text("noAudit", language), HelpBoxMessageType.Info)); return; }
+            removeHistory.SetEnabled(false);
+            var files = HistorySelection();
+            if (files.Length == 0)
+            {
+                selectedPath = null;
+                selectedFile = null;
+                report = null;
+                if (fingerprintFilter == null) body.Add(new HelpBox(InspectorLocalization.Text("noAudit", language), HelpBoxMessageType.Info));
+                return;
+            }
             int index = Math.Max(0, Array.FindIndex(files, f => f.FullName == selectedPath));
             var choices = files.Select(f => f.LastWriteTime.ToString("yyyy-MM-dd HH:mm:ss") + " · " +
                 Path.GetFileNameWithoutExtension(f.Name)).ToList();
-            var history = new PopupField<string>(T("本地历史", "Local history", "ローカル履歴"), choices, index); body.Add(history);
-            var content = new VisualElement(); content.style.flexGrow = 1; body.Add(content);
-            history.RegisterValueChangedCallback(e => Load(files[history.index].FullName, content));
-            Load(files[index].FullName, content);
+            var history = new PopupField<string>(T("本地历史", "Local history", "ローカル履歴"), choices, index) { name = "local-history" }; body.Add(history);
+            var content = new VisualElement(); content.style.flexGrow = 1; content.style.minHeight = 0; body.Add(content);
+            history.RegisterValueChangedCallback(e => Load(files[history.index], content));
+            Load(files[index], content);
         }
 
-        private void Load(string path, VisualElement content)
+        private void Load(FileInfo file, VisualElement content)
         {
-            if (selectedPath != path)
+            if (selectedPath != file.FullName)
             {
                 selectedShape = -1;
                 ResetResourceView();
             }
-            selectedPath = path; content.Clear();
-            try
+            selectedPath = file.FullName;
+            selectedFile = file;
+            content.Clear();
+            removeHistory.SetEnabled(false);
+            if (!BuildMetadataInspection.TryReadReport(file, out report))
             {
-                report = JsonUtility.FromJson<GuardReport>(File.ReadAllText(path));
-                if (report == null || string.IsNullOrEmpty(report.BuildFingerprint)) throw new InvalidDataException("Invalid report");
+                content.Add(new HelpBox(T("无法读取这份报告，或文件名与报告指纹不符。",
+                    "Unreadable report or filename and fingerprint mismatch.",
+                    "レポートを読み取れないか、ファイル名と識別子が一致しません。"), HelpBoxMessageType.Warning));
+                return;
             }
-            catch (Exception e) { content.Add(new HelpBox(e.Message, HelpBoxMessageType.Error)); return; }
+            removeHistory.SetEnabled(BuildMetadataInspection.CanRemoveHistory(file, report));
             DrawReport(content);
         }
 
@@ -134,7 +150,9 @@ namespace AvatarTools.Obfuscation.Editor
             details.style.flexShrink = 1;
             content.Add(details);
             var heading = new Label((report.AvatarName ?? "") + " · " + report.Mode + " · " + report.PackageVersion + "\n" + report.CreatedUtc + "\n" + report.BuildFingerprint + " · " + report.AuditStage);
+            heading.enableRichText = false;
             heading.style.whiteSpace = WhiteSpace.Normal; details.Add(heading);
+            AddReadback(details);
             if (string.IsNullOrEmpty(report.CreatedUtc)) details.Add(new HelpBox(T("旧版报告未记录全部统计；缺少的字段不能按零处理量解读。", "Older reports lack some statistics. Missing fields do not indicate zero processing.", "旧版の記録には一部の統計がありません。欠落項目を処理件数ゼロと解釈しないでください。"), HelpBoxMessageType.Info));
             var summary = new Label(T("形变", "Shapes", "形状") + ": " + report.ShapesBefore + " → " + report.ShapesAfter +
                 "   |   " + T("资源改名", "Renamed assets", "アセット改名") + ": " + report.RenamedAssets +
@@ -174,10 +192,20 @@ namespace AvatarTools.Obfuscation.Editor
             if (report.CompactedBonePalettes > 0)
                 summary.text += "\n" + T("精简的骨骼表／减少槽位", "Compacted bone tables / slots removed", "整理したボーン表／削減項目") +
                     "  " + report.CompactedBonePalettes + " / " + report.RemovedBoneEntries;
+            if (!string.IsNullOrEmpty(report.TextureTarget))
+            {
+                summary.text += "\n" + T("贴图处理", "Texture handling", "テクスチャ処理") + "  " + report.TextureTarget + " · " +
+                    (report.LightweightTextures ? T("轻量", "Lightweight", "軽量") : T("标准", "Standard", "標準"));
+                if (report.TextureExperimentsSkipped)
+                    summary.text += "  " + T("当前平台跳过贴图实验", "Texture experiments skipped on this platform", "この環境ではテクスチャ実験をスキップ");
+                if (report.PlatformRetainedTextures > 0)
+                    summary.text += "\n" + T("移动端保留原引用的贴图", "Textures kept by mobile checks", "モバイル向けの確認で元の参照を保持したテクスチャ") +
+                        "  " + report.PlatformRetainedTextures;
+            }
             if (report.GeneratedCrunchCopies > 0)
                 summary.text += "\n" + T("NDMF Crunch 贴图独立副本", "Independent NDMF Crunch copies", "NDMF Crunch テクスチャの独立コピー") +
                     ": " + report.GeneratedCrunchCopies;
-            if (report.NativeTextureCopies > 0)
+            if (report.NativeTextureCopies > 0 || report.ImportedTextureCopies > 0)
                 summary.text += "\n" + T("原生贴图副本／文件导入副本", "Native / file-imported texture copies", "ネイティブ・ファイル経由のテクスチャ複製") +
                     ": " + report.NativeTextureCopies + " / " + report.ImportedTextureCopies;
             if (report.BakedLayers > 0)
@@ -200,6 +228,14 @@ namespace AvatarTools.Obfuscation.Editor
                 summary.text += "\n" + T("旋转结果复用次数／超预算跳过组数／回退组数",
                     "Rotation reuses / over-budget groups / rotation rollbacks", "回転結果の再利用・予算超過・回転の復元") +
                     ": " + report.ReusedUvTextures + " / " + report.TextureBudgetSkips + " / " + report.UvRollbacks;
+            }
+            if (report.TextureGrowthLimited)
+            {
+                summary.text += "\n" + T("实验贴图净变化／上限", "Net texture change / limit during experiments",
+                    "実験によるテクスチャ増減量・上限") + ": " + report.TextureGrowthBytes.ToString("+#,0;-#,0;0") +
+                    " B / " + report.TextureGrowthLimitBytes / (1024 * 1024) + " MiB";
+                summary.text += "\n" + T("跳过组数（超净增量上限／无法计量）", "Groups skipped (growth limit / unknown cost)",
+                    "スキップしたグループ（純増量超過・計測不能）") + ": " + report.TextureGrowthSkips + " / " + report.TextureGrowthUnknownSkips;
             }
             if (report.TransformedUvMaterials > 0)
             {
@@ -381,6 +417,7 @@ namespace AvatarTools.Obfuscation.Editor
                 case RetentionReason.Disabled: return T("形变改名已关闭", reason, "形状の改名が無効");
                 case RetentionReason.Layout: return T("形变结构不支持或处理回退", reason, "未対応の形状または処理の中断");
                 case RetentionReason.Crunch: return T("Crunch 贴图未取得通过验证的独立副本", reason, "検証済みの独立コピーがない Crunch テクスチャ");
+                case RetentionReason.MobileTexture: return T("移动端贴图未取得通过验证的独立副本", reason, "モバイル向けに確認済みのテクスチャコピーがありません");
                 case RetentionReason.ChangedAfterRename: return T("ABO 改名后名称再次变化", reason, "ABO による変更後に再改名");
                 case "Object added after initial scan": return T("初次扫描后新增对象", reason, "初回走査後に追加されたオブジェクト");
                 case "SDK/built-in identity contract": return T("SDK 或内置资源标识", reason, "SDK または組み込みアセットの識別子");
@@ -503,12 +540,18 @@ namespace AvatarTools.Obfuscation.Editor
             if (metadataTarget == null) { metadataStatus.text = T("请先选择对象。", "Select an object first.", "対象を選択してください。"); return; }
             try
             {
-                var result = BuildMetadataInspection.Inspect(metadataTarget);
+                var result = BuildMetadataInspection.Inspect(metadataTarget, null, false);
+                if (result.CanLookup) ShowFingerprint(result.fingerprints[0], true);
+                else ClearModelLookup();
                 metadataStatus.text = DeliveryText(result.delivery) + "\n" + T("材质：声明／指纹／总数", "Materials: notices / fingerprints / total", "マテリアル: 声明・識別子・合計") + " " + result.noticeMaterials + " / " + result.fingerprintMaterials + " / " + result.materials +
                     "\n" + T("层级：声明／指纹", "Hierarchy: notices / fingerprints", "階層: 声明・識別子") + " " + result.hierarchyNotices + " / " + result.hierarchyFingerprints +
-                    "\n" + string.Join("\n", result.fingerprints) + "\n" + T("匹配的本地报告／无效标识", "Matching local reports / invalid IDs", "一致する記録・無効な識別子") + ": " + result.matchingReports.Count + " / " + result.invalidFingerprints;
+                    "\n" + string.Join("\n", result.fingerprints.Take(6)) + (result.fingerprints.Count > 6 ? "\n…" : "") +
+                    (result.CanLookup ? "\n" + T("匹配的本地报告", "Matching local reports", "一致する記録") + " " + matchedHistoryCount :
+                        result.fingerprints.Count == 0 ? "" : "\n" + T("已跳过自动匹配，请手动核对完整指纹。",
+                            "Auto-match skipped. Check the full fingerprint manually.", "自動照合を省略しました。識別子を手動で確認してください。")) +
+                    (result.readback.Issues == 0 ? "" : "\n" + IssueSummary(result.readback));
             }
-            catch (Exception e) { metadataStatus.text = e.Message; }
+            catch (Exception) { metadataStatus.text = T("无法检查所选对象。", "Could not inspect this object.", "選択した対象を検査できません。"); }
         }
     }
 }

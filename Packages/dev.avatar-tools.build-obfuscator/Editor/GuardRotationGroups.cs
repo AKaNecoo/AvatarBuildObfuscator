@@ -35,7 +35,8 @@ namespace AvatarTools.Obfuscation.Editor
             public readonly Dictionary<Texture2D, uint> Rejected = new Dictionary<Texture2D, uint>();
         }
 
-        private bool TryRotateGroup(string label, List<UvSlot> plan, RotationCache cache, Mesh mesh = null)
+        private bool TryRotateGroup(string label, List<UvSlot> plan, RotationCache cache, Mesh mesh = null,
+            Action deferGrowth = null, int groupCount = 1)
         {
             var textures = plan.Where(s => s.Texture != null).Select(s => s.Texture).Distinct().ToArray();
             if (textures.Length == 0) return false;
@@ -44,6 +45,10 @@ namespace AvatarTools.Obfuscation.Editor
             { report.Note("实验 UV：" + label + "包含未支持格式、非自有或未完整加载的流送贴图、MirrorOnce或非有限坐标，保留"); return false; }
             long additional = textures.Where(t => !cache.Outputs.ContainsKey(t)).Sum(TexturePayloadBytes);
             if (!FitsTextureBudget(additional, label)) return false;
+            TextureGrowthPlan growth = null;
+            if (textureGrowth != null && !textureGrowth.TryPlan(label,
+                plan.Where(s => s.Texture != null).Select(s => (s.Material, s.Property)),
+                textures.Where(t => !cache.Outputs.ContainsKey(t)), out growth, deferGrowth)) return false;
             const string qualityReason = "BC7逐Mip画质阈值1/255未通过";
             foreach (var texture in textures)
                 if (!cache.Outputs.ContainsKey(texture) && cache.Rejected.TryGetValue(texture, out var version) && version == texture.updateCount)
@@ -73,7 +78,13 @@ namespace AvatarTools.Obfuscation.Editor
                 {
                     if (cache.Outputs.ContainsKey(texture)) continue;
                     uint before = texture.updateCount;
-                    try { pending[texture] = RotateProfileInput(texture, mesh == null ? plan[0].Material.shader : null, shift); }
+                    try
+                    {
+                        // Use the actual sampling shader for each BC7 quality cache key.
+                        var sampler = mesh != null ? null : groupCount == 1 ? plan[0].Material.shader :
+                            plan.First(s => s.Texture == texture).Material.shader;
+                        pending[texture] = RotateProfileInput(texture, sampler, shift);
+                    }
                     catch (Bc7QualityException)
                     {
                         // Only remember a measured quality rejection, never transient readback failures.
@@ -107,11 +118,12 @@ namespace AvatarTools.Obfuscation.Editor
                 return false;
             }
             // Do not publish, register or charge any output until every slot and UV is valid.
+            growth?.Commit(plan.Where(s => s.Texture != null).Select(s => s.Replacement));
             foreach (var pair in pending)
             {
                 Own(pair.Value);
                 cache.Outputs.Add(pair.Key, pair.Value);
-                if (settings.AuditBuild || settings.BakeLayers) TrackTextureCopy(pair.Key, pair.Value, true);
+                if (TrackTextureCopies) TrackTextureCopy(pair.Key, pair.Value, true);
                 report.TransformedUvTextures++;
                 if (TryBlockFormat(pair.Key.format, out _)) report.LosslessCompressedUvTextures++;
                 else if (!pair.Key.isReadable || BytesPerPixel(pair.Key.format) == 0) report.DecodedUvTextures++;
@@ -119,7 +131,7 @@ namespace AvatarTools.Obfuscation.Editor
             }
             if (shift != 0)
             {
-                report.ShiftedRotationGroups++;
+                report.ShiftedRotationGroups += groupCount;
                 report.ShiftedRotationTextures += pending.Count;
             }
             report.ReusedUvTextures += textures.Length - pending.Count;

@@ -5,9 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using UnityEditor;
 using UnityEngine;
-using UnityEngine.Rendering;
 using Object = UnityEngine.Object;
 
 namespace AvatarTools.Obfuscation.Editor
@@ -79,12 +77,10 @@ namespace AvatarTools.Obfuscation.Editor
 
         private void BakeLayers(UvInputs inputs)
         {
-            if (GraphicsSettings.currentRenderPipeline != null || unknownDriver || inputs.UnresolvedMaterialCurve ||
-                EditorUserBuildSettings.activeBuildTarget != BuildTarget.StandaloneWindows64 ||
-                SystemInfo.graphicsDeviceType != GraphicsDeviceType.Direct3D11)
-            { report.Note("静态图层：仅支持 Windows D3D11 内置管线，未知驱动或未解析的材质动画会保留原图"); return; }
+            if (unknownDriver || inputs.UnresolvedMaterialCurve)
+            { report.Note("静态图层：遇到未知驱动或未解析的材质动画，保留原图"); return; }
 
-            Dictionary<Texture, int> references = null;
+            Dictionary<Texture, int> references = textureGrowth?.References;
             foreach (var material in inputs.Materials)
             {
                 var users = inputs.Users[material];
@@ -102,6 +98,7 @@ namespace AvatarTools.Obfuscation.Editor
 
                 Texture2D output;
                 Texture2D basis, overlay;
+                TextureGrowthPlan growth = null;
                 try
                 {
                     if (!HasLayerPass(material.shader, layer) || !OrdinaryLayer(material, layer, out overlay))
@@ -122,6 +119,8 @@ namespace AvatarTools.Obfuscation.Editor
                     if (!references.TryGetValue(basis, out int a) || a != 1 ||
                         !references.TryGetValue(overlay, out int b) || b != 1)
                     { report.Note("静态图层：底图或图层还有独立引用，保留以免增加副本"); continue; }
+                    if (textureGrowth != null && !textureGrowth.TryPlan("静态图层 " + slot,
+                        new[] { (material, "_MainTex"), (material, slot) }, new[] { target }, out growth)) continue;
                     float opacity = material.GetColor("_Color" + layer).a;
                     output = WithStreamingInput(basis, aCopy =>
                         WithStreamingInput(overlay, bCopy => CompositeLayer(aCopy, bCopy, opacity)));
@@ -151,6 +150,7 @@ namespace AvatarTools.Obfuscation.Editor
                     report.Note("静态图层：材质写入失败，已恢复原图");
                     continue;
                 }
+                growth?.Commit(new[] { output });
                 Own(output);
                 if (settings.RenameAssets) report.RenamedAssets++;
                 report.LayerTextureBytes += TexturePayloadBytes(output);

@@ -45,6 +45,7 @@ namespace AvatarTools.Obfuscation.Editor
         public const string DuplicatePath = "Ambiguous renderer path";
         public const string Proxy = "SDK proxy animation binding";
         public const string Crunch = "Crunch texture without a verified independent copy";
+        public const string MobileTexture = "No verified texture copy for the mobile target";
         public const string ChangedAfterRename = "Name changed after ABO assignment";
         public const string Disabled = "Shape renaming disabled";
         public const string Layout = "Unsupported shape layout or processing fallback";
@@ -58,6 +59,7 @@ namespace AvatarTools.Obfuscation.Editor
         private readonly Dictionary<Object, string> assignedAssetNames = new Dictionary<Object, string>();
         private readonly HashSet<GameObject> metadataObjects = new HashSet<GameObject>();
         private string historyFileName;
+        private bool deliveryWritten;
         private Transform metadataContainer;
         private Transform MetadataContainer()
         {
@@ -108,12 +110,14 @@ namespace AvatarTools.Obfuscation.Editor
         private static bool GeneratedPath(string path) => path.StartsWith("Packages/nadena.dev.ndmf/__Generated/", StringComparison.Ordinal) ||
             path.StartsWith("Packages/com.vrcfury.temp/", StringComparison.Ordinal);
 
+        private string BuildNotice() => OwnershipNotice.Create(settings.RightsHolder, settings.RightsContact,
+            names.PublicLabel, settings.UsageRestrictions, settings.EmbedFingerprint ? report.BuildFingerprint : "");
+
         private void EmbedBuildMetadata(bool includeHierarchy = true)
         {
             if (!settings.EmbedNotice && !settings.EmbedFingerprint) return;
             string fingerprint = settings.EmbedFingerprint ? report.BuildFingerprint : "";
-            string notice = settings.EmbedNotice ? OwnershipNotice.Create(settings.RightsHolder, settings.RightsContact,
-                names.PublicLabel, settings.UsageRestrictions, fingerprint) : "";
+            string notice = settings.EmbedNotice ? BuildNotice() : "";
             // Every material in this set is independently owned. Tags are data, not shader instructions.
             foreach (var material in owned.OfType<Material>())
             {
@@ -135,10 +139,11 @@ namespace AvatarTools.Obfuscation.Editor
             if (settings.EmbedFingerprint) AddMetadataObject("BUILD_FINGERPRINT_" + fingerprint, container);
         }
 
-        // Runs only at SDK completion. Keep the account in this call, never in
+        // Runs only at SDK completion. Keep the account in that pass, never in
         // GuardSettings, the pending processor registry or the JSON report.
-        private bool EmbedDelivery(bool publish, Func<string> readDisplayName)
+        private bool EmbedDelivery(bool publish, Func<string> readDisplayName, out string expectedAccount)
         {
+            expectedAccount = null;
             if (!settings.EmbedDelivery || !publish) return false;
             string creator = DeliveryInspection.Clean(settings.DeliveryCreator);
             if (creator.Length == 0)
@@ -165,6 +170,7 @@ namespace AvatarTools.Obfuscation.Editor
                 material.SetOverrideTag(DeliveryInspection.AccountTag, account);
                 if (EditorUtility.IsPersistent(material)) EditorUtility.SetDirty(material);
             }
+            expectedAccount = account;
             return true;
         }
 
@@ -177,13 +183,15 @@ namespace AvatarTools.Obfuscation.Editor
             return child;
         }
 
-        public void AuditOutput(string stage)
+        public void AuditOutput(string stage) => WriteAuditReport(stage, null);
+
+        private void WriteAuditReport(string stage, string expectedAccount)
         {
             if (root == null) return;
-            TimeStage(stage == "sdk-preprocess" ? "sdk-output-audit" : "output-audit", () => CollectOutputAudit(stage));
+            TimeStage(stage == "sdk-preprocess" ? "sdk-output-audit" : "output-audit", () => CollectOutputAudit(stage, expectedAccount));
             try
             {
-                string folder = Path.Combine(Path.GetDirectoryName(Application.dataPath), "Library/AvatarBuildObfuscator/Reports");
+                string folder = BuildMetadataInspection.ReportsFolder;
                 Directory.CreateDirectory(folder);
                 string json = JsonUtility.ToJson(report, true);
                 // Deterministic names also produce a repeatable public fingerprint.
@@ -192,13 +200,36 @@ namespace AvatarTools.Obfuscation.Editor
                     historyFileName = report.BuildFingerprint + (report.Randomized ? "" : "-" + Guid.NewGuid().ToString("N")) + ".json";
                 File.WriteAllText(Path.Combine(folder, "latest.json"), json);
                 File.WriteAllText(Path.Combine(folder, historyFileName), json);
-                foreach (var old in BuildMetadataInspection.ReportHistory()
-                    .OrderByDescending(f => f.LastWriteTimeUtc).Skip(12)) old.Delete();
+                foreach (var old in BuildMetadataInspection.ReportHistory().OrderByDescending(f => f.LastWriteTimeUtc).Skip(12))
+                    if (BuildMetadataInspection.TryReadReport(old, out var history))
+                        BuildMetadataInspection.TryRemoveHistory(old, history);
             }
             catch (Exception e) { Debug.LogWarning("[Avatar Build Obfuscator] Local audit could not be written: " + e.Message); }
         }
 
-        private void CollectOutputAudit(string stage)
+        private void ReadBackMetadata(IEnumerable<Material> materials, string expectedAccount)
+        {
+            var metadata = BuildMetadataInspection.InspectCore(root, materials, false, owned,
+                settings.EmbedFingerprint ? report.BuildFingerprint : null,
+                settings.EmbedNotice ? BuildNotice() : null, deliveryWritten);
+            var check = metadata.readback;
+            if (deliveryWritten)
+            {
+                string creator = DeliveryInspection.Clean(settings.DeliveryCreator);
+                if (metadata.delivery.Creators.Any(value => value != creator) ||
+                    (expectedAccount != null && metadata.delivery.Accounts.Any(value => value != expectedAccount)))
+                    check.DeliveryConflict = true;
+                if (metadataContainer == null || metadataContainer.parent != root.transform)
+                    check.IncompleteDelivery = true;
+            }
+            if (metadata.fingerprints.Any(id => id != report.BuildFingerprint)) check.FingerprintConflict = true;
+            report.MetadataCheck = check;
+            report.NoticeMaterials = metadata.noticeMaterials;
+            report.FingerprintMaterials = metadata.fingerprintMaterials;
+            report.MetadataMismatches = check.Issues;
+        }
+
+        private void CollectOutputAudit(string stage, string expectedAccount)
         {
             var outputAssets = CaptureResourceStage(stage == "sdk-preprocess" ? "sdk" : "ndmf");
             if (report.BakedLayers > 0) CheckLayerReferences(outputAssets);
@@ -211,17 +242,14 @@ namespace AvatarTools.Obfuscation.Editor
             report.OutputMaterials = outputAssets.Count(a => a is Material);
             report.OutputTextures = outputAssets.Count(a => a is Texture);
             report.OutputMeshes = outputAssets.Count(a => a is Mesh);
-            var metadata = BuildMetadataInspection.InspectForAudit(root, outputAssets.OfType<Material>());
-            report.NoticeMaterials = metadata.noticeMaterials;
-            report.FingerprintMaterials = metadata.fingerprintMaterials;
-            report.MetadataMismatches = metadata.invalidFingerprints + metadata.fingerprints.Count(f => f != report.BuildFingerprint);
+            ReadBackMetadata(outputAssets.OfType<Material>(), expectedAccount);
             report.AuditStage = stage;
             report.AuditEntries.Clear();
             var identities = new List<(AuditEntry entry, Object source)>();
             void Audit(string category, Object asset, string path, string reason)
             {
-                var entry = new AuditEntry { category = category, type = asset.GetType().Name, name = asset.name,
-                    path = path, reason = reason, sourceGlobalId = "" };
+                var entry = new AuditEntry { category = category, type = asset.GetType().Name, name = DeliveryInspection.ForReport(asset.name),
+                    path = DeliveryInspection.ForReport(path), reason = reason, sourceGlobalId = "" };
                 report.AuditEntries.Add(entry);
                 try
                 {
@@ -233,7 +261,7 @@ namespace AvatarTools.Obfuscation.Editor
             }
             foreach (var t in root.GetComponentsInChildren<Transform>(true))
             {
-                if (metadataObjects.Contains(t.gameObject)) continue;
+                if (metadataObjects.Contains(t.gameObject) || DeliveryInspection.IsLabel(t.name)) continue;
                 report.OutputObjects++;
                 var name = t.name;
                 if (string.IsNullOrEmpty(name)) continue;
@@ -257,12 +285,15 @@ namespace AvatarTools.Obfuscation.Editor
                 var name = asset.name;
                 bool named = !string.IsNullOrEmpty(name);
                 if (named) report.NamedResources++;
+                bool retainedMobile = texturePolicy.Mobile && asset is Texture &&
+                    sharedAssets.TryGetValue(asset, out var mapped) && mapped == asset;
                 if (sourceAssets.Contains(asset.GetInstanceID()))
                 {
                     report.SourceResourceReferences++;
                     string path = AssetDatabase.GetAssetPath(asset);
                     Audit("source-resource-reference", asset, path, IsProxyAsset(asset, path) ? "SDK/built-in identity contract" :
                         !settings.RenameAssets ? "Resource naming disabled; source data retained" : asset is Shader ? "Fixed shader identity or unsupported shader source" :
+                        retainedMobile ? RetentionReason.MobileTexture :
                         asset is Texture2D texture && IsCrunch(texture) ? RetentionReason.Crunch :
                         "Unsupported, explicitly preserved or unavailable independent copy; see build notes");
                 }
@@ -278,6 +309,7 @@ namespace AvatarTools.Obfuscation.Editor
                         expected != null ? RetentionReason.ChangedAfterRename :
                         IsProxyAsset(asset, path) ? "SDK/built-in identity contract" :
                         !settings.RenameAssets ? "Resource naming disabled" :
+                        retainedMobile ? RetentionReason.MobileTexture :
                         asset is Texture2D retained && IsCrunch(retained) ? RetentionReason.Crunch :
                         "Renaming disabled or resource contract retained");
                 }
@@ -301,7 +333,7 @@ namespace AvatarTools.Obfuscation.Editor
                     }
                     if (path == null) path = AnimationUtility.CalculateTransformPath(r.transform, root.transform);
                     report.AuditEntries.Add(new AuditEntry { category = "retained-shape-name", type = "BlendShape", name = name,
-                        path = path, reason = ShapeRetentionReason(r, name) });
+                        path = DeliveryInspection.ForReport(path), reason = ShapeRetentionReason(r, name) });
                 }
             }
             foreach (var marker in root.GetComponentsInChildren<AvatarBuildObfuscator>(true))
