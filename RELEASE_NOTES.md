@@ -1,11 +1,11 @@
 ## 中文
 
-- 平铺主图最多支持 6 种布局，独立的第二、第三层最多 9 种。
+- 减少资源导入时的重复刷新，文件未就绪时自动重新读取。
 
 ## English
 
-- Use up to six repeat layouts on eligible main maps and nine on independent secondary layers.
+- Skip redundant asset refreshes and reload incomplete copy batches.
 
 ## 日本語
 
-- 対応するメイン画像は最大 6 通り、独立した第2・第3層は最大 9 通りの配置を選択できます。
+- アセットの重複更新を減らし、未読込のファイルがあれば一括で再確認します。

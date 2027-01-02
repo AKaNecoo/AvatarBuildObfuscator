@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.5-beta.6 — 2027-01-02
+
+- Skip redundant asset refreshes and reload incomplete copy batches.
+
 ## 0.9.5-beta.5 — 2027-01-02
 
 - Use up to six repeat layouts on eligible main maps and nine on independent secondary layers.
