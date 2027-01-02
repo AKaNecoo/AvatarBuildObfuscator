@@ -148,6 +148,7 @@ namespace AvatarTools.Obfuscation.Validation
             Run("An overlong output folder retains the original audio without aborting", () => ImportedAudioPath(true));
             Run("Generated-folder guard rejects package sources and traversal", GeneratedFolderGuard);
             Run("Imported assets use one batch instead of an import per file", BatchedImports);
+            Run("Deferred file discovery refreshes and reloads the complete batch once", DeferredFileImports);
             Run("Custom Shader copies preserve properties and source files", ShaderCopy);
             MaterialReferenceTests();
             Run("Serialized reference walk retains generated resource names", AssetNamesSurviveTraversal);
@@ -790,22 +791,98 @@ namespace AvatarTools.Obfuscation.Validation
             marker.shuffleGameObjectOrder=true;Process(root);
             Check(a.name=="A" && b.name=="B" && a.transform.GetSiblingIndex()==1 && b.transform.GetSiblingIndex()==0,"Shuffle requires rename or failed");
         }
+        private static int ImportCounter(GuardProcessor processor, string name) =>
+            (int)typeof(GuardProcessor).GetField(name, System.Reflection.BindingFlags.Instance |
+                System.Reflection.BindingFlags.NonPublic).GetValue(processor);
+
+        private static int FileBatchRefreshes(int files)
+        {
+#if UNITY_6000_0_OR_NEWER
+            return 0;
+#else
+            return files > 0 ? 1 : 0;
+#endif
+        }
+
+        private static string DescribeImports(GuardProcessor processor) =>
+            ", batches=" + ImportCounter(processor, "ImportBatches") +
+            ", loads=" + ImportCounter(processor, "ImportFileLoads") +
+            ", refreshes=" + ImportCounter(processor, "ImportRefreshes");
+
         private static void BatchedImports()
         {
-            string folder=Folder+"/Fixtures/Batch_"+Guid.NewGuid().ToString("N");Directory.CreateDirectory(folder);AssetDatabase.Refresh();
-            var root=Root();var d=root.AddComponent<VRCAvatarDescriptor>();var menu=Track(ScriptableObject.CreateInstance<VRCExpressionsMenu>());d.expressionsMenu=menu;
-            var texture=Track(new Texture2D(4,4,TextureFormat.RGBA32,false));
-            byte[] png=texture.EncodeToPNG();
-            for(int i=0;i<8;i++)File.WriteAllBytes(folder+"/Input"+i+".png",png);
+            string folder = Folder + "/Fixtures/Batch_" + Guid.NewGuid().ToString("N");
+            BatchImportObserver.Folder = folder + "/Generated";
+            Directory.CreateDirectory(BatchImportObserver.Folder);
+            var root = Root();
+            var descriptor = root.AddComponent<VRCAvatarDescriptor>();
+            var menu = Track(ScriptableObject.CreateInstance<VRCExpressionsMenu>());
+            var shared = Track(ScriptableObject.CreateInstance<VRCExpressionsMenu>());
+            descriptor.expressionsMenu = menu;
+            var texture = Track(new Texture2D(4, 4, TextureFormat.RGBA32, false));
+            byte[] png = texture.EncodeToPNG();
+            for (int i = 0; i < 8; i++) File.WriteAllBytes(folder + "/Input" + i + ".png", png);
             AssetDatabase.Refresh();
-            for(int i=0;i<8;i++)menu.controls.Add(new VRCExpressionsMenu.Control{name="Icon"+i,icon=AssetDatabase.LoadAssetAtPath<Texture2D>(folder+"/Input"+i+".png")});
-            var original=menu.controls.Select(c=>c.icon).ToArray();var processor=new GuardProcessor(root,new GuardSettings(root.GetComponent<AvatarBuildObfuscator>()),x=>Track(x));
-            BatchImportObserver.Folder=folder+"/Generated";Directory.CreateDirectory(BatchImportObserver.Folder);AssetDatabase.Refresh();
-            BatchImportObserver.Calls=0;BatchImportObserver.Files=0;BatchImportObserver.Enabled=true;
-            try{processor.PrepareImportedAssets(BatchImportObserver.Folder);}finally{BatchImportObserver.Enabled=false;}
-            Check(BatchImportObserver.Files==8 && BatchImportObserver.Calls==1,"Import batches="+BatchImportObserver.Calls+", files="+BatchImportObserver.Files);
-            var report=processor.Run();Check(report.ImportedTextureCopies==8,"Copied texture count wrong");
-            for(int i=0;i<8;i++)Check(d.expressionsMenu.controls[i].icon!=original[i] && menu.controls[i].icon==original[i],"Batch copy changed source or left source reference");
+            // Same pixels, eight different source identities, sixteen slots and a cycle.
+            for (int i = 0; i < 8; i++)
+            {
+                var source = AssetDatabase.LoadAssetAtPath<Texture2D>(folder + "/Input" + i + ".png");
+                menu.controls.Add(new VRCExpressionsMenu.Control { name = "Icon" + i, icon = source, subMenu = shared });
+                shared.controls.Add(new VRCExpressionsMenu.Control { name = "Also" + i, icon = source, subMenu = menu });
+            }
+            var original = menu.controls.Select(c => c.icon).ToArray();
+            var processor = new GuardProcessor(root, new GuardSettings(root.GetComponent<AvatarBuildObfuscator>()), x => Track(x));
+            BatchImportObserver.Calls = BatchImportObserver.Files = 0;
+            BatchImportObserver.Enabled = true;
+            try
+            {
+                processor.PrepareImportedAssets(BatchImportObserver.Folder);
+                processor.PrepareImportedAssets(BatchImportObserver.Folder);
+            }
+            finally { BatchImportObserver.Enabled = false; }
+            Check(BatchImportObserver.Files == 8 && BatchImportObserver.Calls == 1,
+                "Import batches=" + BatchImportObserver.Calls + ", files=" + BatchImportObserver.Files);
+            var report = processor.Run();
+            processor.PrepareImportedAssets(BatchImportObserver.Folder);
+            Check(ImportCounter(processor, "ImportBatches") == 1 && ImportCounter(processor, "ImportFileLoads") == 8 &&
+                ImportCounter(processor, "ImportRefreshes") == FileBatchRefreshes(8), "Unexpected file loads for eight menu icons" + DescribeImports(processor));
+            var copies = descriptor.expressionsMenu.controls.Select(c => c.icon).ToArray();
+            Check(report.ImportedTextureCopies == 8 && copies.Distinct().Count() == 8 &&
+                copies.Select(t => t.name).Distinct().Count() == 8, "Merged independent inputs or reused a generated name");
+            var linked = descriptor.expressionsMenu.controls[0].subMenu;
+            for (int i = 0; i < 8; i++)
+                Check(copies[i] != original[i] && linked.controls[i].icon == copies[i] &&
+                    linked.controls[i].subMenu == descriptor.expressionsMenu && menu.controls[i].icon == original[i] &&
+                    shared.controls[i].icon == original[i], "Batch copy changed a source or lost sharing");
+        }
+
+        private static void DeferredFileImports()
+        {
+            string folder = Folder + "/Fixtures/Deferred_" + Guid.NewGuid().ToString("N");
+            Directory.CreateDirectory(folder);
+            var root = Root();
+            var processor = new GuardProcessor(root, new GuardSettings(root.GetComponent<AvatarBuildObfuscator>()));
+            var texture = Track(new Texture2D(4, 4, TextureFormat.RGBA32, false));
+            byte[] png = texture.EncodeToPNG();
+            string first = folder + "/First.png", late = folder + "/Late.png";
+            File.WriteAllBytes(first, png);
+            AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
+            // A permanent miss after the first successful load triggers the retry.
+            // Leave the last file on disk only until the batch is refreshed.
+            File.WriteAllBytes(late, png);
+            var pending = new List<(Object source, string destination, string name, Object copy)>
+            {
+                (texture, first, "First", null), (texture, folder + "/Absent.png", "Absent", null),
+                (texture, late, "Late", null)
+            };
+            var load = typeof(GuardProcessor).GetMethod("LoadImportedFiles", System.Reflection.BindingFlags.Instance |
+                System.Reflection.BindingFlags.NonPublic);
+            bool refreshed = (bool)load.Invoke(processor, new object[] { pending, false });
+            Check(refreshed && ImportCounter(processor, "ImportRefreshes") == 1 &&
+                ImportCounter(processor, "ImportFileLoads") == 5, "Deferred discovery retried per file or reused pre-refresh handles");
+            Check(pending[0].copy != null && AssetDatabase.GetAssetPath(pending[0].copy) == first &&
+                pending[1].copy == null && pending[2].copy != null && AssetDatabase.GetAssetPath(pending[2].copy) == late,
+                "Deferred file discovery returned the wrong batch");
         }
         private static void AssetNamesSurviveTraversal()
         {
@@ -1376,6 +1453,8 @@ namespace AvatarTools.Obfuscation.Validation
             {
                 Check(copy == input && report.Notes.Any(x => x.Contains("输出目录过长")), "Overlong-folder fallback not reported or identity lost");
                 Check(!Directory.GetFiles(folder).Any(), "Unsafe copy was attempted");
+                Check(ImportCounter(processor, "ImportBatches") == 0 && ImportCounter(processor, "ImportRefreshes") == 0,
+                    "An impossible destination started a redundant import batch");
             }
             else
             {

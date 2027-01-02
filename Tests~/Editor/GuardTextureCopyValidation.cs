@@ -42,7 +42,7 @@ namespace AvatarTools.Obfuscation.Validation
                     () => NativeTextureCopy(selected, TextureImporterFormat.RGBA32, true, false, false, false));
                 Run("Imported audio keeps the native route when textures are also present: " + mode,
                     () => NativeTextureCopy(selected, TextureImporterFormat.DXT1, true, true, false, false, withAudio: true));
-                Run("Late SDK audio uses its importer when a native texture was already saved: " + mode,
+                Run("Late SDK audio respects the route used for earlier texture copies: " + mode,
                     () => NativeTextureCopy(selected, TextureImporterFormat.DXT1, true, true, false, true, withAudio: true, lateAudio: true));
             }
             Directory.CreateDirectory(Path.GetDirectoryName(output));
@@ -166,6 +166,9 @@ namespace AvatarTools.Obfuscation.Validation
             typeof(GuardProcessor).GetMethod("FinishSdkBuild", BindingFlags.NonPublic | BindingFlags.Instance).Invoke(processor, null);
             Check(report.GeneratedCrunchCopies == (copied ? 1 : 0) && output == renderer.sharedMaterial.mainTexture &&
                 output == descriptor.expressionsMenu.controls[0].icon, "Lost sharing or repeated an SDK copy");
+            Check(ImportCounter(processor, "ImportBatches") == (copied ? 1 : 0) &&
+                ImportCounter(processor, "ImportRefreshes") == (copied ? 1 : 0),
+                "A retained Crunch input or repeated completion triggered a redundant import batch");
             Check(source.name == "Optimizer_Texture" && material.mainTexture == source && menu.controls[0].icon == source &&
                 bytes.SequenceEqual(File.ReadAllBytes(path)) && meta.SequenceEqual(File.ReadAllBytes(path + ".meta")),
                 "Changed source container, importer, material or menu");
@@ -175,6 +178,9 @@ namespace AvatarTools.Obfuscation.Validation
             bool readable, bool normal, bool expectNative, bool late = false, bool mipmapped = true,
             bool withAudio = false, bool lateAudio = false)
         {
+            // Only the reviewed Unity 6 Windows target enables native texture
+            // copies. Older editors must preserve the importer even on D3D11.
+            expectNative &= GeneratedCrunchSupported;
             string folder = Folder + "/Fixtures/NativeTexture_" + Guid.NewGuid().ToString("N");
             Directory.CreateDirectory(folder + "/Generated");
             var input = Track(new Texture2D(32, 32, TextureFormat.RGBA32, false));
@@ -264,13 +270,18 @@ namespace AvatarTools.Obfuscation.Validation
                 var copiedAudio = speaker.clip;
                 Check(copiedAudio != null && copiedAudio != originalAudio && copiedAudio.loadType == originalAudio.loadType,
                     "Audio reference or import settings changed");
-                Check(report.NativeAudioCopies == (lateAudio ? 0 : 1) &&
-                    (AssetImporter.GetAtPath(AssetDatabase.GetAssetPath(copiedAudio)) is AudioImporter) == lateAudio,
+                bool audioImporter = lateAudio && expectNative;
+                Check(report.NativeAudioCopies == (audioImporter ? 0 : 1) &&
+                    (AssetImporter.GetAtPath(AssetDatabase.GetAssetPath(copiedAudio)) is AudioImporter) == audioImporter,
                     "Audio and texture copies did not keep independent routes");
             }
             finish.Invoke(processor, null);
             Check(copy == descriptor.expressionsMenu.controls[0].icon && report.NativeTextureCopies + report.ImportedTextureCopies == 1,
                 "Repeated SDK completion copied the texture again");
+            int files = (expectNative ? 0 : 1) + (lateAudio && expectNative ? 1 : 0);
+            Check(ImportCounter(processor, "ImportFileLoads") == files &&
+                ImportCounter(processor, "ImportRefreshes") == FileBatchRefreshes(files),
+                $"Unexpected file loads for {files} files" + DescribeImports(processor));
             Check(source.name == sourceName && source.imageContentsHash == sourceHash && sourceBytes.SequenceEqual(File.ReadAllBytes(path)) &&
                 sourceMeta.SequenceEqual(File.ReadAllBytes(path + ".meta")) && menu.controls[0].icon == (late ? null : source),
                 "Source texture, importer or menu changed");

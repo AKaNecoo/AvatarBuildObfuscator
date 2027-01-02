@@ -26,6 +26,8 @@ namespace AvatarTools.Obfuscation.Editor
         internal bool UseNativeImportedTextures;
         internal bool AllowGeneratedCrunchCopies;
         private readonly HashSet<Shader> deferredShaders = new HashSet<Shader>();
+        // Per-processor diagnostics. Never retain import results outside the current batch.
+        internal int ImportBatches, ImportFileLoads, ImportRefreshes;
 
         /// <summary>
         /// Run before opening NDMF's serialization scope: asset imports must be allowed
@@ -60,30 +62,65 @@ namespace AvatarTools.Obfuscation.Editor
                 deferredShaders.Clear();
             }
             dependencies = dependencies ?? BuildMetadataInspection.Dependencies(root);
-            var sources = dependencies.Where(x => x is Texture || x is AudioClip).ToArray();
+            // Count the whole dependency snapshot for progress and the mixed-graph
+            // rule. Keep its order, including when revisiting an existing SDK copy.
+            int sourceCount = 0, audioCount = 0;
+            foreach (var dependency in dependencies)
+            {
+                if (dependency is Texture) sourceCount++;
+                else if (dependency is AudioClip) { sourceCount++; audioCount++; }
+            }
             // The Windows NDMF saver can lose audio subassets when both native routes
             // write to its generated assets in one build. Prefer native audio on a
             // mixed graph, and keep the first route if the SDK adds resources later.
             bool useNativeAudio = UseNativeImportedAudio && report.NativeTextureCopies == 0;
             bool useNativeTextures = UseNativeImportedTextures && texturePolicy.AllowNativeCopies && report.NativeAudioCopies == 0 &&
-                (!useNativeAudio || !sources.Any(asset => asset is AudioClip));
-            var pending = new List<Tuple<Object, string, string>>();
+                (!useNativeAudio || audioCount == 0);
+            var pending = new List<(Object source, string destination, string name, Object copy)>();
             var generated = new List<(Texture2D source, string destination, string name)>();
             int nativeAudioBefore = report.NativeAudioCopies;
             int nativeTexturesBefore = report.NativeTextureCopies;
             var watch = System.Diagnostics.Stopwatch.StartNew();
-            long nextProgressUpdate = 0;
+            long nextProgressUpdate = 0, fileTicks = 0, nativeTicks = 0, importTicks = 0;
+            int index = 0, folderLength = 0;
             // CopyAsset normally refreshes and imports for every single file. Hundreds
             // of avatar textures/audio then repeatedly enter import/postprocessor work.
             // Queue copies as one batch and load the new objects only after imports.
             // A normal SDK pass often finds only existing copies. Do not enter
             // Unity's import/postprocessor cycle until a copy is actually eligible.
             bool editing = false;
+            void BeginCopy()
+            {
+                if (!editing)
+                {
+                    AssetDatabase.StartAssetEditing();
+                    editing = true;
+                    ImportBatches++;
+                }
+                if (watch.ElapsedMilliseconds < nextProgressUpdate) return;
+                if (EditorUtility.DisplayCancelableProgressBar("Avatar Build Obfuscator",
+                    texturePolicy.Target + " · 复制构建资源 " + index + "/" + sourceCount + "（完成后统一导入）", (float)(index - 1) / sourceCount))
+                    throw new OperationCanceledException("用户取消了构建资源复制");
+                nextProgressUpdate = watch.ElapsedMilliseconds + 100;
+            }
+            string Destination(string name, string extension)
+            {
+                if (folderLength == 0) folderLength = Path.GetFullPath(generatedFolder + "/").Length;
+                return ImportedAssetPath(generatedFolder, folderLength, name, extension);
+            }
+            bool CopyFile(string path, string destination)
+            {
+                BeginCopy();
+                long start = watch.ElapsedTicks;
+                try { return AssetDatabase.CopyAsset(path, destination); }
+                finally { fileTicks += watch.ElapsedTicks - start; }
+            }
             try
             {
-                for (int i = 0; i < sources.Length; i++)
+                foreach (var asset in dependencies)
                 {
-                    var asset = sources[i];
+                    if (!(asset is Texture || asset is AudioClip)) continue;
+                    index++;
                     if (owned.Contains(asset) || sharedAssets.ContainsKey(asset)) continue;
                     if (asset is RenderTexture) continue;
                     bool main = AssetDatabase.IsMainAsset(asset);
@@ -100,28 +137,16 @@ namespace AvatarTools.Obfuscation.Editor
                         RetainMobileTexture(mobile);
                         continue;
                     }
-                    if (!editing)
-                    {
-                        AssetDatabase.StartAssetEditing();
-                        editing = true;
-                    }
-                    if (watch.ElapsedMilliseconds >= nextProgressUpdate)
-                    {
-                        if (EditorUtility.DisplayCancelableProgressBar("Avatar Build Obfuscator",
-                            texturePolicy.Target + " · 复制构建资源 " + (i + 1) + "/" + sources.Length + "（完成后统一导入）", (float)i / sources.Length))
-                            throw new OperationCanceledException("用户取消了构建资源复制");
-                        nextProgressUpdate = watch.ElapsedMilliseconds + 100;
-                    }
                     if (crunch != null)
                     {
                         try
                         {
-                            if (!IsGeneratedCrunch(crunch, generatedFolder)) continue;
+                            if (!IsGeneratedCrunch(crunch, generatedFolder, path)) continue;
                             string label = NewName();
-                            string output = ImportedAssetPath(generatedFolder, label, ".asset");
+                            string output = Destination(label, ".asset");
                             if (output == null)
                                 report.Note("构建目录过长，无法独立复制生成的 Crunch 贴图，请缩短工程路径或 Avatar 根对象名称");
-                            else if (!File.Exists(output) && AssetDatabase.CopyAsset(path, output))
+                            else if (!File.Exists(output) && CopyFile(path, output))
                                 generated.Add((crunch, output, label));
                             else report.Note("生成的 Crunch 贴图无法在构建目录独立复制，保留原引用");
                         }
@@ -133,26 +158,34 @@ namespace AvatarTools.Obfuscation.Editor
                     }
                     if (useNativeAudio && asset is AudioClip audio)
                     {
+                        BeginCopy();
+                        long start = watch.ElapsedTicks;
                         var native = CopyImportedAudio(audio);
-                        if (native != null)
+                        bool copied = native != null;
+                        if (copied)
                         {
                             RegisterPreparedCopy(asset, native, NewName());
                             report.NativeAudioCopies++;
-                            continue;
                         }
+                        nativeTicks += watch.ElapsedTicks - start;
+                        if (copied) continue;
                     }
                     if (useNativeTextures && asset is Texture2D texture && importer is TextureImporter textureImporter)
                     {
+                        BeginCopy();
+                        long start = watch.ElapsedTicks;
                         var native = CopyImportedTexture(texture, textureImporter);
-                        if (native != null)
+                        bool copied = native != null;
+                        if (copied)
                         {
                             RegisterPreparedCopy(asset, native, NewName());
                             report.NativeTextureCopies++;
-                            continue;
                         }
+                        nativeTicks += watch.ElapsedTicks - start;
+                        if (copied) continue;
                     }
                     string name = NewName();
-                    string destination = ImportedAssetPath(generatedFolder, name, Path.GetExtension(path));
+                    string destination = Destination(name, Path.GetExtension(path));
                     if (destination == null)
                     {
                         // Keep the source reference when even a compact independent copy
@@ -162,13 +195,13 @@ namespace AvatarTools.Obfuscation.Editor
                         report.Note("构建输出目录过长，保留无法安全复制的贴图/音频；请缩短工程路径或 Avatar 根对象名称");
                         continue;
                     }
-                    if (!AssetDatabase.CopyAsset(path, destination))
+                    if (!CopyFile(path, destination))
                     {
                         if (texturePolicy.Mobile && asset is Texture retained) RetainMobileTexture(retained);
                         report.Note("导入资源无法复制，保留原资源：" + asset.GetType().Name);
                         continue;
                     }
-                    pending.Add(Tuple.Create(asset, destination, name));
+                    pending.Add((asset, destination, name, null));
                 }
             }
             finally
@@ -176,26 +209,33 @@ namespace AvatarTools.Obfuscation.Editor
                 // Always release import suspension, including user cancellation/errors.
                 if (editing)
                 {
+                    long start = watch.ElapsedTicks;
                     try { AssetDatabase.StopAssetEditing(); }
                     finally { EditorUtility.ClearProgressBar(); }
+                    importTicks = watch.ElapsedTicks - start;
                 }
             }
-            // In an Editor callback StopAssetEditing can defer discovery until the
-            // next refresh. Complete that single batch before loading replacements.
-            if (pending.Count > 0 || generated.Count > 0) AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
+            long loadStart = watch.ElapsedTicks;
+            bool refresh = generated.Count > 0;
+#if !UNITY_6000_0_OR_NEWER
+            // On 2022.3 the batch can finish before LoadAssetAtPath can find
+            // the destination. Refresh once, avoiding a guaranteed failed probe.
+            refresh |= pending.Count > 0;
+#endif
+            bool refreshed = LoadImportedFiles(pending, refresh);
             int crunchBefore = report.GeneratedCrunchCopies;
             foreach (var item in generated) RegisterCrunchCopy(item.source, item.destination, item.name);
             foreach (var item in pending)
             {
-                var asset = item.Item1; var destination = item.Item2;
-                var copy = AssetDatabase.LoadAssetAtPath(destination, asset.GetType());
+                var asset = item.source;
+                var copy = item.copy;
                 if (texturePolicy.Mobile && asset is Texture2D mobile &&
                     (!(copy is Texture2D candidate) || !SameMobileImport(mobile, candidate)))
                 {
                     RetainMobileTexture(mobile);
                     continue;
                 }
-                if (copy == null) throw new InvalidOperationException("新复制资源无法导入：" + destination);
+                if (copy == null) throw new InvalidOperationException("新复制资源无法导入：" + item.destination);
                 if (asset is Texture2D a && copy is Texture2D b &&
                     (a.width != b.width || a.height != b.height || a.format != b.format || a.mipmapCount != b.mipmapCount ||
                      a.isReadable != b.isReadable || a.graphicsFormat != b.graphicsFormat))
@@ -203,19 +243,25 @@ namespace AvatarTools.Obfuscation.Editor
                 // The native audio importer still rejects Windows paths >= 260 chars.
                 // Disk names may be compact; the build object's name retains the
                 // complete username prefix and 128-bit homoglyph name used by other assets.
-                RegisterPreparedCopy(asset, copy, item.Item3);
+                RegisterPreparedCopy(asset, copy, item.name);
                 if (asset is Texture) report.ImportedTextureCopies++;
             }
             watch.Stop();
+            string Seconds(long ticks) => ((double)ticks / System.Diagnostics.Stopwatch.Frequency).ToString("F3");
             report.Note("批量复制/导入 " + pending.Count + " 个贴图/音频，原生音频副本 " + (report.NativeAudioCopies - nativeAudioBefore) +
                 " 个，原生贴图副本 " + (report.NativeTextureCopies - nativeTexturesBefore) +
                 " 个，NDMF Crunch 副本 " + (report.GeneratedCrunchCopies - crunchBefore) +
-                " 个，用时 " + watch.Elapsed.TotalSeconds.ToString("F2") + " 秒");
+                " 个，用时 " + watch.Elapsed.TotalSeconds.ToString("F2") + " 秒" +
+                "（筛选与准备 " + Seconds(loadStart - nativeTicks - fileTicks - importTicks) +
+                "，原生复制与登记 " + Seconds(nativeTicks) + "，文件复制 " + Seconds(fileTicks) +
+                "，批量导入 " + Seconds(importTicks) + "，加载与校验 " + Seconds(watch.ElapsedTicks - loadStart) +
+                " 秒，补充刷新 " + (refreshed ? 1 : 0) + " 次）");
             // Source-reading optimizers cannot consume a Shader subasset in a binary
             // NDMF container. Import these independent source files before the caller
             // opens its serialization scope (which suspends asset imports).
-            foreach (var shader in dependencies.OfType<Shader>())
+            foreach (var dependency in dependencies)
             {
+                if (!(dependency is Shader shader)) continue;
                 if (owned.Contains(shader) || sharedAssets.ContainsKey(shader) || !RequiresShaderSourceFile(shader)) continue;
                 if (IsLockedShader(shader)) continue; // Its compiled data can be cloned directly.
                 if (DeferUnlockedShaderNames || sdkResourceCompletion)
@@ -238,6 +284,34 @@ namespace AvatarTools.Obfuscation.Editor
             }
         }
 
+        // StopAssetEditing normally completes the batch already. Some Editor
+        // callbacks defer discovery. Stage all loads before publishing a single
+        // replacement, then refresh at most once and reread the entire batch if
+        // any file is missing. Never reuse handles across a refresh. Generated
+        // Crunch subassets still require discovery of their whole containers.
+        private bool LoadImportedFiles(List<(Object source, string destination, string name, Object copy)> pending, bool refresh)
+        {
+            while (true)
+            {
+                if (refresh)
+                {
+                    ImportRefreshes++;
+                    AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
+                }
+                int i = 0;
+                for (; i < pending.Count; i++)
+                {
+                    var item = pending[i];
+                    ImportFileLoads++;
+                    item.copy = AssetDatabase.LoadAssetAtPath(item.destination, item.source.GetType());
+                    if (!refresh && item.copy == null) break;
+                    pending[i] = item;
+                }
+                if (i == pending.Count) return refresh;
+                refresh = true;
+            }
+        }
+
         private void RegisterPreparedCopy(Object source, Object copy, string name)
         {
             copy.name = name;
@@ -255,13 +329,12 @@ namespace AvatarTools.Obfuscation.Editor
         // NDMF persists a generated texture as a subasset of its own container.
         // Only revisit clean files after NDMF has finished saving. Never change
         // the original texture or attach another native copy to the audio saver.
-        private static bool IsGeneratedCrunch(Texture2D texture, string folder)
+        private static bool IsGeneratedCrunch(Texture2D texture, string folder, string path)
         {
             if (!folder.EndsWith("/_assets", StringComparison.Ordinal) || !texture.isReadable ||
                 !AssetDatabase.IsSubAsset(texture) || EditorUtility.IsDirty(texture) ||
                 !texture.imageContentsHash.isValid || texture.mipmapCount > 1 && !texture.streamingMipmaps)
                 return false;
-            string path = AssetDatabase.GetAssetPath(texture);
             if (!path.EndsWith(".asset", StringComparison.OrdinalIgnoreCase) ||
                 path.Substring(0, path.LastIndexOf('/') + 1) != folder + "/") return false;
             var container = AssetDatabase.LoadMainAssetAtPath(path);
@@ -456,12 +529,12 @@ namespace AvatarTools.Obfuscation.Editor
             }
         }
 
-        private static string ImportedAssetPath(string folder, string name, string extension)
+        private static string ImportedAssetPath(string folder, int folderLength, string name, string extension)
         {
             // Leave room below MAX_PATH for importer sidecars and unique-path suffixes.
             // Apply this budget on all hosts so the generated project stays portable.
             const int maxPath = 240, uniqueReserve = 8, minSuffix = 32; // 64 bits in the four-symbol alphabet.
-            int budget = maxPath - uniqueReserve - Path.GetFullPath(folder + "/").Length - extension.Length;
+            int budget = maxPath - uniqueReserve - folderLength - extension.Length;
             if (name.Length > budget)
             {
                 int separator = name.Length - UsernameNameGenerator.SuffixLength - 1;
