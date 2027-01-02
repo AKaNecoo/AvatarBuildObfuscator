@@ -261,6 +261,8 @@ The allowance excludes ordinary asset-name copies, temporary working buffers and
 
 **Limit net texture growth** is optional. The 0–256 MiB allowance (initially 32) is independent of the generated texture budget. Just before the texture passes, ABO inventories serialized references in the build copy. A group pays for unique new textures and earns credit only for the final detached reference to an input. Mip payloads are estimated from dimensions and graphics format. Reusing an output does not charge it twice. Counts change only after a successful group commit. Earlier savings can offset later additions, but a later possible saving cannot rescue an over-budget group. Unknown inputs stay unchanged. This estimate excludes later SDK or third-party changes, file compression, driver overhead and actual GPU residency. Both budgets are local settings.
 
+The texture policy captures the Unity build target for the current pass. Generated layer composites, island layouts, rotation, and desktop GPU readback require Windows x64, a Windows editor using Direct3D 11, and the built-in render pipeline. Android and iOS keep unsupported inputs instead of rebuilding them as desktop textures. Mobile import copies require a compatible format and importer contract. Runtime device behavior requires separate testing.
+
 ### UV island shifts
 
 This optional pass runs after static layer baking on the build copy. A successful layout takes precedence over rotation. If the material does not qualify, a separately enabled rotation may still run.

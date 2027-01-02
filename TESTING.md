@@ -1,5 +1,9 @@
 # Testing and validation
 
+## 0.9.4-beta.2
+
+The unpacked VPM candidate passed 295 tests in Linear (8 suites per color space) in Unity 6000.0.67f1 on Windows x64 with Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. Unity 2022.3.22f1 with Avatar SDK 3.10.7 passed 24 checks targeting Win64. Unity 2022.3.22f1 with Avatar SDK 3.10.7 passed 27 checks targeting Android. Unity 2022.3.22f1 with Avatar SDK 3.10.7 passed 26 checks targeting iOS. The platform suite checks the active editor target separately from injected combinations of host, target, graphics API and render pipeline. Importer tests inspect mip counts, streaming and native formats. No phone, headset or VRChat client was used. The 2022.3 editor imported RGBA32 and ASTC 6×6 on both mobile targets and ETC2 RGBA8 on Android. All retained six mip levels and streaming.
+
 ## 0.9.4-beta.1
 
 The unpacked VPM candidate passed 353 tests in Linear (7 suites per color space) in Unity 6000.0.67f1 on Windows x64 with Direct3D 11, Avatar SDK 3.11.0-beta.3 and NDMF 1.15.4. Unity 2022.3.22f1 with Avatar SDK 3.10.7 passed 291 checks targeting Win64. Tests cover retained and detached inputs, shared outputs, zero and exact limits, references from other assets, grouped changes, local presets and interactions between the three texture passes.
