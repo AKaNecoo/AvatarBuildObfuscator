@@ -1,11 +1,11 @@
 ## 中文
 
-- 增加 SDK 收尾水印核对、完整指纹查询和单条本地构建历史清理。
+- 新增交付预检，提醒公开信息、旧模型 ID 和预览期间的上传昵称变化。
 
 ## English
 
-- Check metadata at SDK completion, find local builds by full fingerprint and remove individual history records.
+- Review public fields, stale avatar IDs and changes to the previewed SDK display name before delivery.
 
 ## 日本語
 
-- SDK 処理後のメタデータ確認、識別子による検索、履歴の個別削除に対応しました。
+- 公開項目、古いアバター ID、プレビュー中の SDK 表示名の変更を納品前に確認できます。

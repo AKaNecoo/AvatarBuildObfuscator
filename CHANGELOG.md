@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.4-beta.4 — 2027-01-02
+
+- Review public fields, stale avatar IDs and changes to the previewed SDK display name before delivery.
+
 ## 0.9.4-beta.3 — 2027-01-02
 
 - Check metadata at SDK completion, find local builds by full fingerprint and remove individual history records.
