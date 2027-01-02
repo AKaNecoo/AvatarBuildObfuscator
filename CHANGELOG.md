@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.4-beta.1 — 2027-01-02
+
+- Optionally limit net texture growth across layer baking, island moves and rotation.
+
 ## 0.9.3 — 2027-01-02
 
 - Extend synchronized and proportional BlendShape merging, remove cancelling groups when clip timing is preserved and optionally bake constant animation values.
