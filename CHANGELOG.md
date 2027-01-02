@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.5-beta.7 — 2027-01-02
+
+- Reduce repeated animation reference scans and writes during SDK completion.
+
 ## 0.9.5-beta.6 — 2027-01-02
 
 - Skip redundant asset refreshes and reload incomplete copy batches.

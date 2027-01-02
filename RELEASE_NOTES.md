@@ -1,11 +1,11 @@
 ## 中文
 
-- 减少资源导入时的重复刷新，文件未就绪时自动重新读取。
+- 减少动画引用的重复扫描和写入，保留 SDK 收尾复查。
 
 ## English
 
-- Skip redundant asset refreshes and reload incomplete copy batches.
+- Reduce repeated animation reference scans and writes during SDK completion.
 
 ## 日本語
 
-- アセットの重複更新を減らし、未読込のファイルがあれば一括で再確認します。
+- SDK の最終処理でアニメーション参照の重複走査と書き込みを削減しました。
